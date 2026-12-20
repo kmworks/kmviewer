@@ -4,6 +4,8 @@
 //! book's cache folder and probed for pixel dimensions from their headers.
 
 use crate::natural::compare_natural;
+use crate::ocr::TextBlock;
+use crate::pdf_text;
 use encoding_rs::Encoding;
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -782,6 +784,14 @@ impl ComicArchive {
     pub fn known_sizes(&self) -> Option<&[(u32, u32)]> {
         match &self.backend {
             Backend::Pdf { sizes, .. } => Some(sizes),
+            _ => None,
+        }
+    }
+
+    /// Embedded text lines of PDF page `index` (`None` for non-PDF sources).
+    pub fn pdf_page_text(&self, index: usize) -> Option<Vec<TextBlock>> {
+        match &self.backend {
+            Backend::Pdf { pdf, .. } => Some(pdf_text::extract_page_text(pdf, index)),
             _ => None,
         }
     }

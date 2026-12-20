@@ -169,16 +169,18 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
           </LabeledRow>
         </Section>
 
-        <If when={platform.os === "macos"}>
-          <Section title="Text Recognition">
-            <SwitchRow
-              label="Recognize text on pages"
-              description="Select and copy text in pages and search the book with Find."
-              checked={prefs().liveText}
-              onChange={(liveText) => updatePreferences({ liveText })}
-            />
-          </Section>
-        </If>
+        <Section title={platform.os === "macos" ? "Text Recognition" : "Text Selection"}>
+          <SwitchRow
+            label={platform.os === "macos" ? "Recognize text on pages" : "Select text in PDFs"}
+            description={
+              platform.os === "macos"
+                ? "Select, copy and search text on pages (on-device OCR) and in PDFs."
+                : "Select, copy and search text in PDFs."
+            }
+            checked={prefs().liveText}
+            onChange={(liveText) => updatePreferences({ liveText })}
+          />
+        </Section>
 
         <Section title="Windows">
           <SwitchRow

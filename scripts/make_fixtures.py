@@ -155,6 +155,38 @@ def make_sample_lzh(dest: str) -> None:
         f.write(_lha_lh0_entry(b"p10.png", p2) + _lha_lh0_entry(b"p2.png", p1) + b"\x00")
 
 
+def make_text_pdf(dest: str) -> None:
+    """Two-page Helvetica PDF with an embedded text layer (no OCR needed)."""
+    streams = [
+        b"BT /F1 24 Tf 50 500 Td (HELLO KMVIEWER) Tj ET BT /F1 16 Tf 50 440 Td (THIS IS PAGE ONE) Tj ET",
+        b"BT /F1 20 Tf 40 520 Td (SECOND) Tj ( CHAPTER) Tj ET BT /F1 14 Tf 40 470 Td (NOTHING TO SEE) Tj ET",
+    ]
+    kids = " ".join(f"{4 + i * 2} 0 R" for i in range(len(streams)))
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(streams)} >>".encode(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i, stream in enumerate(streams):
+        objs.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + i * 2} 0 R >>".encode()
+        )
+        objs.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (i, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "wb") as f:
+        f.write(out)
+
+
 def make_demo_cbz(dest: str) -> None:
     palette = [
         ((36, 72, 160), (12, 18, 48)),
@@ -186,6 +218,8 @@ if __name__ == "__main__":
     print("wrote tests/fixtures/locked.cbz (password: pw1)")
     make_sample_lzh(os.path.join(root, "tests", "fixtures", "sample.lzh"))
     print("wrote tests/fixtures/sample.lzh")
+    make_text_pdf(os.path.join(root, "tests", "fixtures", "text.pdf"))
+    print("wrote tests/fixtures/text.pdf")
     if len(sys.argv) > 1:
         make_demo_cbz(sys.argv[1])
         print(f"wrote {sys.argv[1]}")

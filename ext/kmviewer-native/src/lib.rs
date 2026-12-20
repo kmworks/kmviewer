@@ -5,6 +5,7 @@
 mod archive;
 mod natural;
 mod ocr;
+mod pdf_text;
 mod store;
 
 pub use ocr::{PageText, TextBlock, TextSearchBatch, TextSearchHit};
@@ -697,20 +698,18 @@ impl ComicBook {
         .map_err(|e| format!("Failed to export page: {e}"))?
     }
 
-    /// Recognizes text on page `index` (cached on disk per page).
+    /// Returns the text lines of page `index` (cached on disk per page): read
+    /// directly from the PDF text layer for text PDFs, or recognized with
+    /// on-device OCR for image pages and scanned PDFs.
     pub async fn recognize_page_text(this: Instance<Self>, index: u32) -> Result<PageText, String> {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
         let (archive, book_cache) =
             this.with(|book| (book.current_archive(), book.book_cache.clone()));
-        let page = extract_on_worker(archive, index).await?;
-        let blocks = blocking(move || {
-            let cache_file = book_cache.join("ocr").join(format!("page-{index:05}.json"));
-            ocr::recognize_page(index, &page.path, &cache_file)
-        })
-        .await
-        .map_err(|e| format!("Text recognition failed: {e}"))??;
+        let blocks = blocking(move || page_text_blocks(&archive, &book_cache, index))
+            .await
+            .map_err(|e| format!("Text recognition failed: {e}"))??;
         Ok(PageText { index, blocks })
     }
 
@@ -741,15 +740,7 @@ impl ComicBook {
             let mut recognized_any = false;
             if !needle.is_empty() {
                 for index in start..end {
-                    let page = match archive.extract_page(index as usize) {
-                        Ok(page) => page,
-                        Err(e) => {
-                            first_error.get_or_insert(e);
-                            continue;
-                        }
-                    };
-                    let cache_file = book_cache.join("ocr").join(format!("page-{index:05}.json"));
-                    let blocks = match ocr::recognize_page(index, &page.path, &cache_file) {
+                    let blocks = match page_text_blocks(&archive, &book_cache, index) {
                         Ok(blocks) => {
                             recognized_any = true;
                             blocks
@@ -974,9 +965,44 @@ fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
+/// Text lines of one page: PDFs use their embedded text layer (cached under
+/// `text/`, without rasterizing); image pages and scanned PDFs without text
+/// fall back to on-device OCR where available (cached under `ocr/`).
+fn page_text_blocks(
+    archive: &ComicArchive,
+    book_cache: &Path,
+    index: u32,
+) -> Result<Vec<TextBlock>, String> {
+    if archive.format() == "pdf" {
+        let cache_file = book_cache
+            .join("text")
+            .join(format!("page-{index:05}.json"));
+        let cached = std::fs::read_to_string(&cache_file)
+            .ok()
+            .and_then(|json| serde_json::from_str::<Vec<TextBlock>>(&json).ok());
+        let blocks = cached.unwrap_or_else(|| {
+            let blocks = archive.pdf_page_text(index as usize).unwrap_or_default();
+            if let Some(parent) = cache_file.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Ok(json) = serde_json::to_vec(&blocks) {
+                let _ = std::fs::write(&cache_file, json);
+            }
+            blocks
+        });
+        if !blocks.is_empty() || !ocr::available() {
+            return Ok(blocks);
+        }
+    }
+    let page = archive.extract_page(index as usize)?;
+    let cache_file = book_cache.join("ocr").join(format!("page-{index:05}.json"));
+    ocr::recognize_page(index, &page.path, &cache_file)
+}
+
 fn clear_cached_pages(book_cache: &Path) {
     let _ = std::fs::remove_dir_all(book_cache.join("7z"));
     let _ = std::fs::remove_dir_all(book_cache.join("ocr"));
+    let _ = std::fs::remove_dir_all(book_cache.join("text"));
     if let Ok(entries) = std::fs::read_dir(book_cache) {
         for entry in entries.flatten() {
             let name = entry.file_name();

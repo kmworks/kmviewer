@@ -664,7 +664,8 @@ export function createReaderStore(host: ReaderHost) {
     },
 
     // Live Text & Find
-    ocrEnabled: () => ocrAvailable && host.liveTextEnabled(),
+    // Text PDFs carry their own text layer on every platform; image OCR needs macOS Vision.
+    ocrEnabled: () => host.liveTextEnabled() && (ocrAvailable || infoSignal()?.format === "pdf"),
     textSelection: () => selectionSignal(),
     isTextDragging: () => textDragSignal(),
     textMarquee: () => marqueeSignal(),
