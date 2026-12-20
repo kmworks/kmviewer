@@ -203,7 +203,7 @@ jobs:
           nsh package --target windows -o dist
           # Version-less name keeps /releases/latest/download/ links stable.
           mv dist/kmviewer.zip dist/kmviewer_windows_x64.zip
-          rm -rf dist/kmviewer
+          rm -rf dist/kmviewer dist/kmviewer.iss
 
       # --- Linux ---
       - name: Package Linux (tar.gz, deb, rpm + update archive)
