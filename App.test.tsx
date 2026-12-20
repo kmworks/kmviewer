@@ -289,6 +289,9 @@ test("center click toggles controls cleanly; Escape closes and Welcome keyboard 
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
   await app.waitFor("portrait");
+  // Start from a deterministic state regardless of progress saved by earlier tests.
+  await app.press("Single page (1)");
+  await app.keyboard.press("\\");
   await app.keyboard.press("home");
   await app.waitFor("1 / 6");
   const hudOpacity = () => app.viewStyle("id:reader-hud-tools")?.opacity;

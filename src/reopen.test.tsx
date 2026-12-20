@@ -25,7 +25,10 @@ test("reopening a window after closing all windows keeps the reader live", async
   const app = await open("../App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [portraitUri()]);
   await app.waitFor("portrait");
+  await app.press("Single page (1)");
+  await app.keyboard.press("\\");
   await app.keyboard.press("home");
+  await app.waitFor("1 / 6");
   await app.keyboard.press("space");
   await app.waitFor("2 / 6");
   await app.press("Close book");
