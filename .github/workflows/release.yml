@@ -198,25 +198,24 @@ jobs:
       # --- Windows ---
       - name: Package Windows
         if: matrix.kind == 'windows'
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
         run: |
           mkdir -p dist
           nsh package --target windows -o dist
-          cp dist/kmviewer.zip "dist/kmviewer_${VERSION}_windows_x64.zip"
-          rm -rf dist/kmviewer dist/kmviewer.zip
+          # Version-less name keeps /releases/latest/download/ links stable.
+          mv dist/kmviewer.zip dist/kmviewer_windows_x64.zip
+          rm -rf dist/kmviewer
 
       # --- Linux ---
       - name: Package Linux (tar.gz, deb, rpm + update archive)
         if: matrix.kind == 'linux'
         env:
-          VERSION: ${{ needs.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p dist
           nsh package --target linux --format deb -o dist
           nsh package --target linux --format rpm -o dist
-          mv dist/kmviewer.tar.gz "dist/kmviewer_${VERSION}_linux_${ARCH}.tar.gz"
+          # Version-less name keeps /releases/latest/download/ links stable.
+          mv dist/kmviewer.tar.gz "dist/kmviewer_linux_${ARCH}.tar.gz"
           rm -rf dist/kmviewer
 
       - name: List artifacts
