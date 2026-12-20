@@ -1,5 +1,7 @@
 # kmviewer Design Standards
 
+kmviewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/comic EPUB), PDF and text EPUB share one window, HUD and settings model.
+
 ## Targets
 
 - **Desktop first**: macOS, Windows, Linux. Pointer + keyboard interaction, compact controls (28–32pt), the system title bar in windowed mode (always draggable, window controls never overlap content; hidden by the OS in full screen where the floating HUD takes over), native application menus and shortcuts, drag-and-drop and file associations.
@@ -52,7 +54,10 @@
 - **Page actions**: Export Page (`⌘S`), Copy Page Image (`⇧⌘C`), Hide Page (`⌘⌫`), Book Info & Notes (`⌘I`), Filename Encoding submenu, Show in File Manager.
 - **Live Text & PDF text**: text PDFs read their embedded text layer directly on every platform (no OCR); image archives and scanned PDFs without text use on-device Vision OCR on macOS. The pointer turns into an I-beam over text; click selects one line, drag draws a `primary/20` marquee with `primary` border and selects every intersecting line (`primary/35`). A floating action pill (Copy / Speak / Clear) appears above the scrubber.
 - **RTL scrubber**: in right-to-left reading, the page scrubber mirrors (page 1 at the right end, last page at the left) and its paging buttons mirror with it so each chevron points where the thumb moves, matching `←` = next / `→` = previous.
-- **Find in Book (`⌘F`, macOS)**: centered floating glass pill (`440pt`) with an uncontrolled search field, scan progress / `n of total` counter, previous / next chevrons and close. Matching lines highlight in `reader-highlight/45`.
+- **Find in Book (`⌘F`)**: centered floating glass pill (`440pt`) with an uncontrolled search field, scan progress / `n of total` counter, previous / next chevrons and close. Matching lines highlight in `reader-highlight/45`. Text PDFs and EPUBs search their real text on every platform; comic archives use Vision OCR on macOS.
+- **Books (EPUB)**: text and rich fixed-layout EPUBs are typeset in Rust (`crates/mareader-epub` / `crates/mareader-reflow`, vendored MIT) to the viewport (half-width per page in Double mode) and composited onto theme paper (`epub-day-*`, `epub-sepia-*`, `epub-night-*` tokens). Theme changes recolor without re-typesetting; typography and viewport changes re-typeset while keeping the reading anchor; zooming re-renders at a higher scale so text stays sharp. `T` opens the Contents sheet (**Contents / Bookmarks / Pages** tabs); footnotes open in a `popover` card above the scrubber.
+- **Reader HUD organization**: the top-right pill stays compact — Find (when text is available), Thumbnails / Contents, **Display** (popover), Loupe (comics/PDF only, `zoomIn` icon), More (`⋯`), Full screen. The **Display** popover (`324pt`, `popover` surface) holds Layout / Direction / Fit / Cover alone / Rotation / Background for comics and Theme swatches / Flow / Pages per view / Font size / Line height / Margins / Font / Alignment for EPUBs. Page actions, encoding, Book Info, Show in File Manager and Settings live in **More**.
+- **Settings (`⌘,`)**: `660pt` dialog with a `148pt` sidebar (**General**, **Comics & PDF**, **Books (EPUB)**) reusing the same `ComicDisplayControls` / `EpubDisplayControls` as the Display popover; fonts are chosen in a filterable `EPUB Font` dialog (bundled + installed families).
 - **Windows**: one `ReaderStore` per `<Window>` (provided via `ReaderContext`); `⌘N` opens a new window, the Window menu lists open books, and open books are restored on launch when enabled.
 - **Dock menu (macOS)**: `Open File…`, `Open Folder…`, `New Window`, then a `Recent` section with the 10 most recent books (`No Recent Books` when empty), kept in sync with `recentBooks()` via `src/dockMenu.ts`.
 

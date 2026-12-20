@@ -4,7 +4,7 @@
 
 <img src="assets/icon.svg" alt="kmviewer icon" width="128" height="128">
 
-**A fast, native local comic reader for macOS, Windows, and Linux.**
+**A fast, native local comic and ebook reader for macOS, Windows, and Linux.**
 
 [![CI](https://github.com/kmworks/kmviewer/actions/workflows/ci.yml/badge.svg)](https://github.com/kmworks/kmviewer/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kmworks/kmviewer)](https://github.com/kmworks/kmviewer/releases/latest)
@@ -14,10 +14,10 @@
 
 </div>
 
-Built with [Native Shell (NSH)](https://nsh.dev) and Rust, kmviewer opens local comic archives and image folders directly — no server, no library import, no waiting. It renders with each platform's own native views and image decoders, and updates itself in place.
+Built with [Native Shell (NSH)](https://nsh.dev) and Rust, kmviewer opens local comic archives, image folders, PDFs and EPUBs directly — no server, no library import, no waiting. Comics and PDFs render with each platform's native image decoders, text EPUBs are typeset natively in pure Rust (no WebView), and the app updates itself in place.
 
 > [!NOTE]
-> **Early preview:** kmviewer is under active development. Expect rough edges, occasional bugs, and changes to behavior and saved settings between releases. EPUB is not supported yet. Bug reports and feedback are welcome in [Issues](https://github.com/kmworks/kmviewer/issues).
+> **Early preview:** kmviewer is under active development. Expect rough edges, occasional bugs, and changes to behavior and saved settings between releases. Bug reports and feedback are welcome in [Issues](https://github.com/kmworks/kmviewer/issues).
 
 ## Download
 
@@ -31,21 +31,23 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 
 ## Features
 
-- **Open anything local**: CBZ / ZIP, CBR / RAR (including multi-part), CB7 / 7Z, CBT / TAR, LHA / LZH, PDF (rendered in pure Rust), and folders of images — including password-protected archives and PDFs. Open via file dialog, drag-and-drop, command line, or **Open With** in Finder / File Explorer.
+- **Open anything local**: CBZ / ZIP, CBR / RAR (including multi-part), CB7 / 7Z, CBT / TAR, LHA / LZH, PDF (rendered in pure Rust), EPUB (both comic and text EPUBs), and folders of images — including password-protected archives and PDFs. Open via file dialog, drag-and-drop, command line, or **Open With** in Finder / File Explorer.
+- **Books (EPUB)**: text and fixed-layout EPUBs are typeset natively in pure Rust (`parley` + `vello_cpu`, no WebView) to fit the window, with Publisher / Day / Sepia / Night themes, font family (bundled Literata & Inter or any installed font), font size, line height, margins and alignment, single / double-page spreads and continuous scroll, right-to-left and vertical CJK layout, a table of contents, bookmarks, footnote popovers, full-text search, and exact reading-position anchors that survive font changes. Image-based comic EPUBs open straight in the paged image reader.
 - **Reading modes**: single page, double-page spreads (cover stands alone, wide landscape pages span automatically, shift by one page to fix misaligned spreads), and vertical continuous scroll for webtoons.
 - **Manga and Western directions**: right-to-left and left-to-right, applied consistently across spreads, arrow keys, swipe gestures, and click zones; books with `ComicInfo.xml` pick their declared direction on first open.
 - **Fit, zoom and rotate**: fit page, width, height, or original size (optionally never enlarging past the image's resolution); pinch or `Ctrl`/`⌘` + scroll to zoom around the pointer (0.25×–5×), drag to pan, double-click to zoom, scroll past the edge in Fit Width to turn the page, and rotate in 90° steps.
-- **Find pages fast**: full-window thumbnail overview (`T`), scrubber hover/drag thumbnail previews, Go to Page, and page rotation-aware layout.
+- **Find pages fast**: full-window thumbnail overview (`T`; Contents, Bookmarks and Pages for EPUB), scrubber hover/drag thumbnail previews, Go to Page, and page rotation-aware layout.
 - **Image loupe**: a circular magnifier that follows the pointer (`U`), with adjustable size and magnification.
 - **Page tools**: export any page to an image file (`⌘S`), copy a page image (`⇧⌘C`), hide pages you don't want to see (`⌘⌫`), read `ComicInfo.xml` metadata and bundled translation/release notes (`⌘I`), and re-read archives with a different filename encoding (Shift JIS, GBK, Big5, EUC-KR, …).
 - **Text selection & Find**: text PDFs use their own text layer on macOS, Windows and Linux (no OCR); comic archives and scanned PDFs use Apple's on-device Vision OCR on macOS. Click or drag on the page to copy or read text aloud, and search the whole book with Find in Book (`⌘F`).
 - **Quick Look on macOS**: bundled Finder thumbnail and spacebar preview extensions for CBZ and CBT archives (installed with `KMViewer.app`).
 - **Multiple windows**: read several books side by side (`⌘N`), and reopen the books from your last session on launch. On macOS, right-click the Dock icon to open a file or folder, open a new window, or jump back into a recent book.
-- **Quiet chrome**: floating controls (Liquid Glass on macOS) that appear at the window edges or on a center click and stay out of the way while you read, a native title bar in windowed mode, full screen with optional idle pointer hiding, configurable reader backdrop (dark, black, gray or blurred page edges), native menus, and a right-click menu.
-- **Settings (`⌘,`)**: defaults for newly opened books plus reading, loupe, text recognition and window preferences.
+- **Quiet chrome**: a compact floating bar (Liquid Glass on macOS) that appears at the window edges or on a center click and stays out of the way while you read. One **Display** popover gathers layout, direction, fit, rotation and backdrop for comics, or theme and typography for EPUBs; a **More** menu holds page actions, book info and file-manager actions. Native title bar in windowed mode, full screen with optional idle pointer hiding, native menus and a right-click menu.
+- **Settings (`⌘,`)**: organized into **General**, **Comics & PDF** and **Books (EPUB)**.
 - **Pick up where you left off**: per-book page, reader settings, rotation, spread alignment, hidden pages and filename encoding are remembered locally, with cover thumbnails and progress on the welcome screen.
 - **Fast by design**: opening only indexes entry names; pages extract on demand into a bounded disk cache with background prefetching, while images decode natively (ImageIO, WIC, glycin).
-- **Planned**: EPUB support.
+
+Text EPUB typesetting builds on vendored [`mareader-epub` and `mareader-reflow`](https://github.com/codewiththiha/mareader) (MIT, see `crates/mareader-*/LICENSE`) and bundles the Literata, Inter, JetBrains Mono and STIX Two Math fonts (SIL OFL 1.1, see `assets/fonts/`).
 
 ## Keyboard shortcuts
 
@@ -59,7 +61,7 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 | Shift one page in double-page mode | `⇧←` / `⇧→` or `⌘←` / `⌘→` |
 | First / last page | `Home` / `End` |
 | Go to page | `⌘G` (`Ctrl+G`) |
-| Thumbnail overview | `T` or `⌘T` |
+| Thumbnail overview (comics) / Contents & bookmarks (EPUB) | `T` or `⌘T` |
 | Image loupe | `U` or `⌘U` |
 | Single / double / continuous | `1` / `2` / `3` |
 | Toggle reading direction | `R` |
@@ -68,8 +70,8 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 | Export page / copy page image | `⌘S` / `⇧⌘C` |
 | Hide page | `⌘⌫` (`Ctrl+Backspace`) |
 | Book info & notes | `⌘I` (`Ctrl+I`) |
-| Find in book (macOS) | `⌘F` |
-| Copy selected text (macOS) | `⌘C` |
+| Find in book (PDF & EPUB everywhere; comics on macOS) | `⌘F` (`Ctrl+F`) |
+| Copy selected text | `⌘C` (`Ctrl+C`) |
 | Show / hide controls | `H`, `Tab`, or click the center of the page |
 | Full screen | `F` (or `⌃⌘F` / `F11`); `Esc` exits full screen |
 | Close book / close window | `Esc` (windowed) or `⌘W` / `⇧⌘W` |
@@ -77,7 +79,7 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 
 ## Build from source
 
-Requirements: the [`nsh` CLI](https://nsh.dev/docs/installation) (`v0.10.1`) and a stable [Rust](https://rustup.rs) toolchain. On Linux, install `clang`, `libclang-dev`, and `libgtk-4-dev`.
+Requirements: the [`nsh` CLI](https://nsh.dev/docs/installation) (`v0.10.1`) and a stable [Rust](https://rustup.rs) toolchain. On Linux, install `clang`, `libclang-dev`, `libgtk-4-dev`, and `libwebkitgtk-6.0-dev`.
 
 ```bash
 git clone https://github.com/kmworks/kmviewer.git
