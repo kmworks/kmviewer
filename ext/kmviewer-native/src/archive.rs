@@ -155,9 +155,10 @@ impl ComicArchive {
     }
 
     fn open_zip(path: &Path, cache_dir: PathBuf) -> Result<Self, String> {
-        let file = File::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
-        let mut archive = zip::ZipArchive::new(file)
-            .map_err(|e| format!("Could not read ZIP archive: {e}"))?;
+        let file =
+            File::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+        let mut archive =
+            zip::ZipArchive::new(file).map_err(|e| format!("Could not read ZIP archive: {e}"))?;
         let mut entries: Vec<(String, usize)> = Vec::new();
         for i in 0..archive.len() {
             let Ok(file) = archive.by_index_raw(i) else {
@@ -437,7 +438,9 @@ impl ComicArchive {
         if !by_index.is_file() {
             return Err(format!("Page {} missing from 7z archive", index + 1));
         }
-        let dest = self.cache_dir.join(format!("page-{index:05}.{}", extension_of(name)));
+        let dest = self
+            .cache_dir
+            .join(format!("page-{index:05}.{}", extension_of(name)));
         if !dest.is_file() {
             fs::hard_link(&by_index, &dest)
                 .or_else(|_| fs::copy(&by_index, &dest).map(|_| ()))
@@ -633,7 +636,13 @@ mod tests {
             let file = File::create(&cbz).unwrap();
             let mut writer = zip::ZipWriter::new(file);
             let opts = zip::write::SimpleFileOptions::default();
-            for name in ["p10.png", "p2.png", "__MACOSX/p1.png", "ComicInfo.xml", "p1.png"] {
+            for name in [
+                "p10.png",
+                "p2.png",
+                "__MACOSX/p1.png",
+                "ComicInfo.xml",
+                "p1.png",
+            ] {
                 writer.start_file(name, opts).unwrap();
                 writer.write_all(TINY_PNG).unwrap();
             }
@@ -671,8 +680,12 @@ mod tests {
         {
             let file = File::create(&cbt).unwrap();
             let mut builder = tar::Builder::new(file);
-            builder.append_path_with_name(folder.join("10.png"), "10.png").unwrap();
-            builder.append_path_with_name(folder.join("2.png"), "2.png").unwrap();
+            builder
+                .append_path_with_name(folder.join("10.png"), "10.png")
+                .unwrap();
+            builder
+                .append_path_with_name(folder.join("2.png"), "2.png")
+                .unwrap();
             builder.finish().unwrap();
         }
         let from_tar = ComicArchive::open(&cbt, dir.join("cache-t")).unwrap();

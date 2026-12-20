@@ -68,7 +68,8 @@ struct StoreFile {
 static STORE: OnceLock<Mutex<StoreFile>> = OnceLock::new();
 
 fn store_path() -> PathBuf {
-    let base = nsh_core::data_dir().unwrap_or_else(|| std::env::temp_dir().join("date.kmworks.kmviewer"));
+    let base =
+        nsh_core::data_dir().unwrap_or_else(|| std::env::temp_dir().join("date.kmworks.kmviewer"));
     base.join("kmviewer-state.json")
 }
 
@@ -135,14 +136,7 @@ pub fn progress_for(key: &str) -> Option<StoredProgress> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn record_open(
-    key: &str,
-    path: &str,
-    title: &str,
-    format: &str,
-    page_count: u32,
-    page: u32,
-) {
+pub fn record_open(key: &str, path: &str, title: &str, format: &str, page_count: u32, page: u32) {
     with_store(|s| {
         let now = now_secs();
         s.recent.retain(|r| r.key != key && r.path != path);

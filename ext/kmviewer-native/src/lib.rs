@@ -234,7 +234,9 @@ impl Comic {
                 )),
         )
         .await?;
-        Ok(picked.and_then(|mut paths| paths.drain(..).next()).map(|p| p.to_string_lossy().into_owned()))
+        Ok(picked
+            .and_then(|mut paths| paths.drain(..).next())
+            .map(|p| p.to_string_lossy().into_owned()))
     }
 
     /// Shows the system folder dialog to open a folder of images; resolves
@@ -246,7 +248,9 @@ impl Comic {
                 .button_label("Open"),
         )
         .await?;
-        Ok(picked.and_then(|mut paths| paths.drain(..).next()).map(|p| p.to_string_lossy().into_owned()))
+        Ok(picked
+            .and_then(|mut paths| paths.drain(..).next())
+            .map(|p| p.to_string_lossy().into_owned()))
     }
 
     /// Converts a `file://` URL (from drag-and-drop) to a local path, or
@@ -293,9 +297,9 @@ impl Comic {
 
     /// Default reader settings applied to books opened for the first time.
     pub async fn default_settings() -> Result<ReaderSettings, String> {
-        Ok(blocking(|| store::defaults().into())
+        blocking(|| store::defaults().into())
             .await
-            .map_err(|e| format!("Failed to read settings: {e}"))?)
+            .map_err(|e| format!("Failed to read settings: {e}"))
     }
 
     /// Saves default reader settings for newly opened books.
@@ -401,13 +405,8 @@ impl ComicBook {
         if this.is_disposed() {
             return Ok(());
         }
-        let (key, count, archive) = this.with(|book| {
-            (
-                book.key.clone(),
-                book.info.page_count,
-                book.archive.clone(),
-            )
-        });
+        let (key, count, archive) =
+            this.with(|book| (book.key.clone(), book.info.page_count, book.archive.clone()));
         let clamped = page.min(count.saturating_sub(1));
         blocking(move || {
             let cover = archive
@@ -542,14 +541,15 @@ impl ComicBook {
                     if worker_gen.load(Ordering::Relaxed) != epoch {
                         break;
                     }
-                    if let Ok(extracted) = worker_archive.extract_page(index) {
-                        if extracted.width > 0 && extracted.height > 0 {
-                            let mut guard = worker_sizes.lock().unwrap_or_else(|e| e.into_inner());
-                            guard[index] = PageSize {
-                                width: extracted.width,
-                                height: extracted.height,
-                            };
-                        }
+                    if let Ok(extracted) = worker_archive.extract_page(index)
+                        && extracted.width > 0
+                        && extracted.height > 0
+                    {
+                        let mut guard = worker_sizes.lock().unwrap_or_else(|e| e.into_inner());
+                        guard[index] = PageSize {
+                            width: extracted.width,
+                            height: extracted.height,
+                        };
                     }
                 }
             }
@@ -581,10 +581,10 @@ impl ComicBook {
 }
 
 fn normalize_path(input: &str) -> PathBuf {
-    if input.starts_with("file:") {
-        if let Some(path) = file_url_path(input) {
-            return path;
-        }
+    if input.starts_with("file:")
+        && let Some(path) = file_url_path(input)
+    {
+        return path;
     }
     PathBuf::from(input)
 }
@@ -602,7 +602,11 @@ fn display_title(path: &Path) -> String {
 }
 
 fn cache_root_dir() -> PathBuf {
-    nsh_core::cache_dir().unwrap_or_else(|| std::env::temp_dir().join("date.kmworks.kmviewer").join("cache"))
+    nsh_core::cache_dir().unwrap_or_else(|| {
+        std::env::temp_dir()
+            .join("date.kmworks.kmviewer")
+            .join("cache")
+    })
 }
 
 fn fs_create_dir(path: &Path) -> Result<(), String> {
