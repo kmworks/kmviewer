@@ -42,6 +42,7 @@ After code changes run `make check`, `make build` and `make test`. For UI change
 - **Text**: strings and numbers render only inside `<Text>`.
 - **Design system**: update `DESIGN.md` (tokens and motion inventory) with any screen or motion change.
 - **Reactive lifetimes**: `computed` / `effect` / `cleanup` belong to the component or `effect` scope that creates them and are disposed with it; a disposed `computed` silently keeps returning its last value. Stores created on demand (e.g. `getReaderStore`) must derive with plain accessors (memoized on their signal inputs), never `computed`.
+- **Capabilities**: do not add a `capabilities` block to `nsh.json` lightly; once present, everything unlisted (clipboard, picker, application menu, windows, network) is denied. JS `revealPath` / `openPath` reject paths outside `capabilities.fs.read` unless picked or dropped in this session, so file-manager actions go through Rust (`Comic.revealPath` → `nsh_core::prelude::reveal_path`). Never swallow action errors silently; surface them with `showNotice`.
 
 ## UI & Interaction Rules
 

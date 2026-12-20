@@ -2,7 +2,7 @@
 // page position, overlays, Live Text selection and Find state.
 
 import { batch, Clipboard, context, signal, untracked } from "nsh";
-import { pickSavePath, revealPath } from "nsh/desktop";
+import { pickSavePath } from "nsh/desktop";
 import {
   Comic,
   type AppPreferences,
@@ -629,7 +629,8 @@ export function createReaderStore(host: ReaderHost) {
     copyPageImage,
     revealCurrentBook: () => {
       const info = infoSignal();
-      if (info) void revealPath(info.path).catch(() => {});
+      if (!info) return;
+      void Comic.revealPath(info.path).catch((e) => showNotice(errorMessage(e)));
     },
     setEncoding: async (encoding: string) => {
       const book = bookSignal();

@@ -1,6 +1,6 @@
 import { effect, Image, keymap, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { Menu, revealPath } from "nsh/desktop";
-import type { RecentBook } from "kmviewer-native";
+import { Menu } from "nsh/desktop";
+import { Comic, type RecentBook } from "kmviewer-native";
 import { useReader } from "../reader";
 import {
   isSettingsOpenFor,
@@ -166,6 +166,7 @@ export function WelcomeView(props: { windowId: string }) {
 }
 
 function RecentCard(props: { book: RecentBook; selected: boolean; onOpen: () => void }) {
+  const r = useReader();
   const progress = () =>
     props.book.pageCount > 0 ? Math.min(1, (props.book.lastPage + 1) / props.book.pageCount) : 0;
   const subtitle = () => `Page ${props.book.lastPage + 1} of ${props.book.pageCount}`;
@@ -182,7 +183,15 @@ function RecentCard(props: { book: RecentBook; selected: boolean; onOpen: () => 
             { label: "Open", onSelect: props.onOpen },
             { label: "Open in New Window", onSelect: () => openNewWindow(props.book.path) },
             ...(platform.desktop
-              ? [{ label: "Show in File Manager", onSelect: () => void revealPath(props.book.path).catch(() => {}) }]
+              ? [
+                  {
+                    label: "Show in File Manager",
+                    onSelect: () =>
+                      void Comic.revealPath(props.book.path).catch((e) =>
+                        r.showNotice(e instanceof Error ? e.message : String(e)),
+                      ),
+                  },
+                ]
               : []),
             { type: "separator" },
             { label: "Remove from Recent", onSelect: () => void removeRecent(props.book.path) },

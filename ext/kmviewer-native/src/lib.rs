@@ -458,6 +458,19 @@ impl Comic {
         normalize_path(&path_or_uri).to_string_lossy().into_owned()
     }
 
+    /// Shows the comic file or folder at `path` selected in the system file
+    /// manager (Finder, File Explorer, or the desktop's file manager). Runs
+    /// natively so books reopened from history work without extra JS grants.
+    pub async fn reveal_path(path: String) -> Result<(), String> {
+        let target = normalize_path(&path);
+        if !target.exists() {
+            return Err(format!("`{}` does not exist", target.display()));
+        }
+        nsh_core::prelude::reveal_path(target)
+            .await
+            .map_err(|e| format!("Could not show in file manager: {e}"))
+    }
+
     /// Opens a comic archive or image folder and returns a session handle.
     /// Pass `password` to open an encrypted archive; errors starting with
     /// `ERR_PASSWORD_REQUIRED` or `ERR_INVALID_PASSWORD` ask for one.
