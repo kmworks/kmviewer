@@ -60,9 +60,9 @@ runs:
       with:
         # Registry downloads only; compile caching is sccache's job, because
         # `nsh` builds its describe and runner hosts under <repo>/target.
-        # Only ext/kmviewer-native has a Cargo.toml.
+        # The Cargo workspace lives at the repository root (crates/* + ext/kmviewer-native).
         cache-targets: "false"
-        workspaces: ext/kmviewer-native
+        workspaces: .
         key: ${{ inputs.cache-key }}
 
     - name: Setup sccache

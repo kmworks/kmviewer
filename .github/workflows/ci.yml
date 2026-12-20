@@ -55,11 +55,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang libclang-dev libgtk-4-dev
       - uses: ./.github/actions/setup-nsh
-      - name: Format and lint Rust crate
-        working-directory: ext/kmviewer-native
+      - name: Format and lint Rust crates
         run: |
           cargo fmt --all -- --check
-          cargo clippy --all-targets --locked -- -D warnings
+          # Vendored crates under crates/mareader-* keep upstream style and lints.
+          cargo clippy --workspace --exclude mareader-epub --exclude mareader-reflow --all-targets --locked -- -D warnings
       - name: Generate test fixtures
         run: python3 scripts/make_fixtures.py
       - name: Check types and bundle

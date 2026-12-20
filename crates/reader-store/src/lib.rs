@@ -52,6 +52,12 @@ pub struct StoredPreferences {
     pub background_style: String,
     pub live_text: bool,
     pub reopen_windows: bool,
+    pub epub_theme: String,
+    pub epub_font_family: String,
+    pub epub_font_size: f64,
+    pub epub_line_height: f64,
+    pub epub_page_margins: f64,
+    pub epub_text_align: String,
 }
 
 impl Default for StoredPreferences {
@@ -66,6 +72,12 @@ impl Default for StoredPreferences {
             background_style: "dark".to_owned(),
             live_text: true,
             reopen_windows: true,
+            epub_theme: "night".to_owned(),
+            epub_font_family: String::new(),
+            epub_font_size: 1.0,
+            epub_line_height: 0.0,
+            epub_page_margins: 28.0,
+            epub_text_align: "auto".to_owned(),
         }
     }
 }
@@ -86,6 +98,9 @@ pub struct StoredProgress {
     pub hidden_pages: Vec<u32>,
     #[serde(default)]
     pub encoding: Option<String>,
+    /// Readium-style locator JSON for reflowable EPUB reading position.
+    #[serde(default)]
+    pub locator: Option<String>,
     pub updated_at: f64,
 }
 
@@ -116,6 +131,20 @@ struct StoreFile {
     /// Book paths open when the app last quit, restored on next launch.
     #[serde(default)]
     open_books: Vec<String>,
+    /// EPUB bookmarks keyed by book key.
+    #[serde(default)]
+    bookmarks: BTreeMap<String, Vec<StoredBookmark>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredBookmark {
+    pub id: String,
+    pub label: String,
+    pub locator: String,
+    pub chapter: u32,
+    pub position: u32,
+    pub created_at: f64,
 }
 
 static STORE: OnceLock<Mutex<StoreFile>> = OnceLock::new();
@@ -280,6 +309,45 @@ pub fn recent_books() -> Vec<StoredRecent> {
             })
             .collect()
     })
+}
+
+pub fn bookmarks(key: &str) -> Vec<StoredBookmark> {
+    with_store(|s| s.bookmarks.get(key).cloned().unwrap_or_default())
+}
+
+pub fn add_bookmark(
+    key: &str,
+    label: String,
+    locator: String,
+    chapter: u32,
+    position: u32,
+) -> StoredBookmark {
+    with_store(|s| {
+        let now = now_secs();
+        let list = s.bookmarks.entry(key.to_owned()).or_default();
+        let id = format!("{:.0}-{}", now * 1000.0, list.len());
+        let bookmark = StoredBookmark {
+            id,
+            label,
+            locator,
+            chapter,
+            position,
+            created_at: now,
+        };
+        list.push(bookmark.clone());
+        list.sort_by_key(|b| b.position);
+        persist(s);
+        bookmark
+    })
+}
+
+pub fn remove_bookmark(key: &str, id: &str) {
+    with_store(|s| {
+        if let Some(list) = s.bookmarks.get_mut(key) {
+            list.retain(|b| b.id != id);
+            persist(s);
+        }
+    });
 }
 
 pub fn remove_recent(path: &str) {

@@ -1,0 +1,27 @@
+# Vendored from https://github.com/codewiththiha/mareader (rev df196f07912e0eaca3ce522e6f3444dc52e21699, MIT).
+[package]
+name = "mareader-epub"
+description = "EPUB books through rbook: spine, title and XHTML as reflow blocks"
+version = "0.0.8"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+brotli-decompressor = "5"
+chardetng = "0.1"
+encoding_rs = "0.8"
+flate2 = "1"
+html5ever = "0.40"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
+mareader-reflow = { path = "../mareader-reflow" }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+quick-xml = { version = "0.42", default-features = false }
+rbook = { version = "0.7.13", default-features = false, features = ["threadsafe", "write"] }
+sha1 = "0.10"
+thiserror = "2"
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+skrifa = { version = "0.50", default-features = false, features = ["std"] }

@@ -1,0 +1,12 @@
+[package]
+name = "kmviewer-store"
+description = "Local persistence for reading progress, recents, preferences and bookmarks"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+nsh-core = "0.10.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }

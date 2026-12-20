@@ -1,0 +1,18 @@
+[package]
+name = "kmviewer-archive"
+description = "Comic archives (CBZ/CBR/CB7/CBT/LHA), image folders, PDF and comic EPUB reading"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+kmviewer-core = { path = "../reader-core" }
+delharc = { version = "0.8", features = ["lhx"] }
+encoding_rs = "0.8"
+hayro = "0.10"
+imagesize = "0.15"
+roxmltree = "0.21"
+sevenz-rust2 = "0.28"
+tar = "0.4"
+unrar = "0.5"
+zip = { version = "9", default-features = false, features = ["deflate", "bzip2", "lzma", "xz", "deflate64", "aes-crypto"] }

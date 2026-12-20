@@ -736,6 +736,12 @@ const FALLBACK_PREFERENCES: AppPreferences = {
   backgroundStyle: "dark",
   liveText: true,
   reopenWindows: true,
+  epubTheme: "night",
+  epubFontFamily: "",
+  epubFontSize: 1,
+  epubLineHeight: 0,
+  epubPageMargins: 28,
+  epubTextAlign: "auto",
 };
 
 const fallbackHost: ReaderHost = {

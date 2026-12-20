@@ -1,0 +1,10 @@
+[package]
+name = "kmviewer-core"
+description = "Shared types across kmviewer's reader engine crates"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+nsh-core = "0.10.1"
+serde = { version = "1", features = ["derive"] }

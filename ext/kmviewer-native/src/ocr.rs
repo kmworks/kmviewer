@@ -4,57 +4,8 @@
 //! (`AVSpeechSynthesizer`). Other platforms report OCR as unavailable so the
 //! UI hides text selection and Find.
 
-use nsh_core::prelude::*;
-use serde::{Deserialize, Serialize};
+use kmviewer_core::TextBlock;
 use std::path::Path;
-
-/// One recognized line of text, positioned in normalized page coordinates
-/// (`0..1`, origin at the top-left of the unrotated page).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct TextBlock {
-    /// Recognized text.
-    pub text: String,
-    /// Left edge (0..1).
-    pub x: f64,
-    /// Top edge (0..1).
-    pub y: f64,
-    /// Width (0..1).
-    pub width: f64,
-    /// Height (0..1).
-    pub height: f64,
-}
-
-/// Recognized text blocks of one page.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct PageText {
-    /// 0-based page index.
-    pub index: u32,
-    /// Recognized lines in reading order as reported by the recognizer.
-    pub blocks: Vec<TextBlock>,
-}
-
-/// One page matching a Find query.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct TextSearchHit {
-    /// 0-based page index.
-    pub page: u32,
-    /// First matching line on the page.
-    pub excerpt: String,
-    /// All matching lines on the page.
-    pub blocks: Vec<TextBlock>,
-}
-
-/// Result of scanning a batch of pages for a Find query.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct TextSearchBatch {
-    /// Matching pages within the batch.
-    pub hits: Vec<TextSearchHit>,
-    /// Next page index to scan (equals page count when `done`).
-    pub next_index: u32,
-    /// Whether the whole book has been scanned.
-    pub done: bool,
-}
 
 /// Whether on-device OCR is available on this platform.
 pub fn available() -> bool {

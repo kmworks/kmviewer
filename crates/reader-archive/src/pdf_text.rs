@@ -5,7 +5,6 @@
 //! page and running OCR. Output uses the same normalized top-left `TextBlock`
 //! coordinates as OCR, so selection, copy, speech and Find work unchanged.
 
-use crate::ocr::TextBlock;
 use hayro::hayro_interpret::font::{Glyph, GlyphRun};
 use hayro::hayro_interpret::hayro_cmap::{BfString, WritingMode};
 use hayro::hayro_interpret::hayro_syntax::Pdf;
@@ -15,6 +14,7 @@ use hayro::hayro_interpret::{
     InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
 };
 use hayro::kurbo::{Affine, BezPath, Rect, Shape};
+use kmviewer_core::TextBlock;
 
 struct GlyphItem {
     text: String,

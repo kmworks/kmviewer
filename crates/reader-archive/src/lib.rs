@@ -3,20 +3,79 @@
 //! Opening only indexes page names; pages are extracted on demand into the
 //! book's cache folder and probed for pixel dimensions from their headers.
 
+pub mod epub;
+mod natural;
+mod pdf_text;
+
+use crate::epub::{EpubKind, EpubPackage};
 use crate::natural::compare_natural;
-use crate::ocr::TextBlock;
-use crate::pdf_text;
 use encoding_rs::Encoding;
+use kmviewer_core::TextBlock;
+pub use kmviewer_core::{
+    ComicInfoData, ERR_INVALID_PASSWORD, ERR_PASSWORD_REQUIRED, ExtractedPage,
+};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Error prefix returned when an archive needs a password to open.
-pub const ERR_PASSWORD_REQUIRED: &str = "ERR_PASSWORD_REQUIRED";
-/// Error prefix returned when a supplied archive password is wrong.
-pub const ERR_INVALID_PASSWORD: &str = "ERR_INVALID_PASSWORD";
+/// Best-effort MIME type for an archive entry path (used when an EPUB's OPF
+/// omits a manifest declaration).
+pub fn mime_for_path(path: &str) -> &'static str {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "xhtml" | "html" | "htm" => "application/xhtml+xml",
+        "css" => "text/css",
+        "js" => "text/javascript",
+        "svg" => "image/svg+xml",
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "xml" | "opf" | "ncx" => "application/xml",
+        "json" => "application/json",
+        "txt" => "text/plain; charset=utf-8",
+        "mp3" => "audio/mpeg",
+        "mp4" | "m4a" => "audio/mp4",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Maps OPF metadata into the same shape as `ComicInfo.xml` for Book Info & Notes.
+fn epub_metadata_info(meta: &epub::EpubMetadata, rtl: Option<bool>) -> ComicInfoData {
+    fn push(fields: &mut Vec<(String, String)>, label: &str, value: &Option<String>) {
+        if let Some(v) = value.as_ref().filter(|v| !v.is_empty()) {
+            fields.push((label.to_owned(), v.clone()));
+        }
+    }
+    let mut fields = Vec::new();
+    push(&mut fields, "Title", &meta.title);
+    push(&mut fields, "Series", &meta.series);
+    if !meta.authors.is_empty() {
+        fields.push(("Writer".to_owned(), meta.authors.join(", ")));
+    }
+    push(&mut fields, "Publisher", &meta.publisher);
+    push(&mut fields, "LanguageISO", &meta.language);
+    push(&mut fields, "Year", &meta.date);
+    push(&mut fields, "GTIN", &meta.identifier);
+    push(&mut fields, "Summary", &meta.description);
+    ComicInfoData {
+        fields,
+        right_to_left: rtl,
+    }
+}
 
 fn password_required() -> String {
     format!("{ERR_PASSWORD_REQUIRED}: This archive is password protected.")
@@ -204,6 +263,15 @@ enum Backend {
         path: PathBuf,
         encoding: Option<&'static Encoding>,
     },
+    Epub {
+        archive: Mutex<zip::ZipArchive<File>>,
+        /// Normalized archive path → zip entry index.
+        by_name: HashMap<String, usize>,
+        /// Spine-ordered image pages (image comics only; empty for text EPUBs).
+        page_indices: Vec<usize>,
+        package: Box<EpubPackage>,
+        kind: EpubKind,
+    },
 }
 
 /// Longest-side target in pixels for rendered PDF pages.
@@ -253,13 +321,6 @@ impl NotesIndex {
 }
 
 /// Parsed fields of a `ComicInfo.xml` entry (flat tags only).
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct ComicInfoData {
-    pub fields: Vec<(String, String)>,
-    /// `Some(true)` for `YesAndRightToLeft`, `Some(false)` for `No`.
-    pub right_to_left: Option<bool>,
-}
-
 const COMIC_INFO_TAGS: &[&str] = &[
     "Title",
     "Series",
@@ -329,14 +390,6 @@ pub struct ComicArchive {
     encoding: Option<&'static Encoding>,
 }
 
-/// One extracted page on disk with its probed pixel size (`0` if unknown).
-#[derive(Debug, Clone)]
-pub struct ExtractedPage {
-    pub path: PathBuf,
-    pub width: u32,
-    pub height: u32,
-}
-
 impl ComicArchive {
     /// Opens `path` (a supported archive or a folder of images), storing
     /// extracted pages under `book_cache_dir`. `password` unlocks encrypted
@@ -376,6 +429,7 @@ impl ComicArchive {
             "cbt" | "tar" => Self::open_tar(path, book_cache_dir, encoding),
             "lha" | "lzh" => Self::open_lha(path, book_cache_dir, encoding),
             "pdf" => Self::open_pdf(path, book_cache_dir, password),
+            "epub" => Self::open_epub(path, book_cache_dir, password, encoding),
             _ => Self::open_by_magic(path, book_cache_dir, password, encoding),
         }
     }
@@ -800,6 +854,107 @@ impl ComicArchive {
         self.format
     }
 
+    /// EPUB package and classification when the source is an EPUB.
+    pub fn epub(&self) -> Option<(&EpubPackage, &EpubKind)> {
+        match &self.backend {
+            Backend::Epub { package, kind, .. } => Some((package, kind)),
+            _ => None,
+        }
+    }
+
+    /// Whether this book is read in the WebView book reader (text or rich fixed-layout EPUB).
+    pub fn is_epub_reader(&self) -> bool {
+        matches!(
+            self.epub(),
+            Some((_, EpubKind::Reflowable | EpubKind::FixedLayout))
+        )
+    }
+
+    /// Reads an EPUB archive entry by normalized path, with its MIME type.
+    pub fn epub_entry(&self, path: &str) -> Option<(Vec<u8>, String)> {
+        let Backend::Epub {
+            archive,
+            by_name,
+            package,
+            ..
+        } = &self.backend
+        else {
+            return None;
+        };
+        let normalized = epub::normalize_path(path)?;
+        let &index = by_name.get(&normalized)?;
+        let mut guard = archive.lock().unwrap_or_else(|e| e.into_inner());
+        let mut file = guard.by_index(index).ok()?;
+        let mut buf = Vec::with_capacity(file.size() as usize);
+        file.read_to_end(&mut buf).ok()?;
+        let mime = package
+            .manifest
+            .values()
+            .find(|m| m.path == normalized)
+            .map(|m| m.media_type.clone())
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| mime_for_path(&normalized).to_owned());
+        Some((buf, mime))
+    }
+
+    fn open_epub(
+        path: &Path,
+        cache_dir: PathBuf,
+        password: Option<&str>,
+        encoding: Option<&'static Encoding>,
+    ) -> Result<Self, String> {
+        let file =
+            File::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+        let mut archive =
+            zip::ZipArchive::new(file).map_err(|e| format!("Could not read EPUB: {e}"))?;
+        let mut by_name: HashMap<String, usize> = HashMap::new();
+        for i in 0..archive.len() {
+            let Ok(entry) = archive.by_index_raw(i) else {
+                continue;
+            };
+            if entry.is_dir() {
+                continue;
+            }
+            if let Some(normalized) = epub::normalize_path(&zip_entry_name(&entry, encoding)) {
+                by_name.entry(normalized).or_insert(i);
+            }
+        }
+        let read_index = |archive: &mut zip::ZipArchive<File>, i: usize| -> Option<Vec<u8>> {
+            let mut entry = archive.by_index(i).ok()?;
+            let mut buf = Vec::with_capacity(entry.size() as usize);
+            entry.read_to_end(&mut buf).ok()?;
+            Some(buf)
+        };
+        let mut read = |name: &str| read_index(&mut archive, *by_name.get(name)?);
+        let package = epub::parse(&mut read)?;
+        let kind = epub::classify(&package, &mut read, &|p| {
+            by_name.contains_key(p) && is_image_entry(p)
+        });
+        let pages: Vec<String> = match &kind {
+            EpubKind::ImageComic { pages } => pages.clone(),
+            EpubKind::FixedLayout | EpubKind::Reflowable => Vec::new(),
+        };
+        let page_indices = pages
+            .iter()
+            .filter_map(|p| by_name.get(p).copied())
+            .collect();
+        let _ = password;
+        Ok(Self {
+            backend: Backend::Epub {
+                archive: Mutex::new(archive),
+                by_name,
+                page_indices,
+                package: Box::new(package),
+                kind,
+            },
+            pages,
+            notes: NotesIndex::default(),
+            cache_dir,
+            format: "epub",
+            encoding: None,
+        })
+    }
+
     /// Verifies access to an encrypted archive by decrypting its first page
     /// straight from the archive, so stale cached pages never let a missing
     /// or wrong password through.
@@ -811,7 +966,8 @@ impl ComicArchive {
             Backend::Folder { .. }
             | Backend::Tar { .. }
             | Backend::Pdf { .. }
-            | Backend::Lha { .. } => Ok(()),
+            | Backend::Lha { .. }
+            | Backend::Epub { .. } => Ok(()),
             Backend::Zip {
                 encrypted,
                 password,
@@ -967,6 +1123,20 @@ impl ComicArchive {
                 })?;
                 Ok(buf)
             }
+            Backend::Epub {
+                archive,
+                page_indices,
+                ..
+            } => {
+                let mut guard = archive.lock().unwrap_or_else(|e| e.into_inner());
+                let mut file = guard
+                    .by_index(page_indices[index])
+                    .map_err(|e| map_zip_error(e, &format!("Could not read page {}", index + 1)))?;
+                let mut buf = Vec::with_capacity(file.size() as usize);
+                file.read_to_end(&mut buf)
+                    .map_err(|e| format!("Could not decompress page {}: {e}", index + 1))?;
+                Ok(buf)
+            }
             Backend::Rar { path, password, .. } => {
                 read_rar_entry(path, password.as_deref(), self.encoding, name)
             }
@@ -992,6 +1162,12 @@ impl ComicArchive {
     /// Reads `ComicInfo.xml` (if present) and small text notes / archive
     /// comment for the info panel. Best effort: unreadable entries are skipped.
     pub fn read_notes(&self) -> (Option<ComicInfoData>, Vec<(String, String)>) {
+        if let Backend::Epub { package, .. } = &self.backend {
+            return (
+                Some(epub_metadata_info(&package.metadata, package.rtl)),
+                Vec::new(),
+            );
+        }
         let info = self
             .notes
             .comic_info
@@ -1082,6 +1258,24 @@ impl ComicArchive {
                         .by_index(i)
                         .map_err(|e| map_zip_error(e, "Could not read note"))?
                 };
+                let mut buf = Vec::new();
+                file.take(MAX_NOTE_BYTES)
+                    .read_to_end(&mut buf)
+                    .map_err(|e| format!("Could not read note: {e}"))?;
+                Ok(buf)
+            }
+            Backend::Epub {
+                archive, by_name, ..
+            } => {
+                let normalized =
+                    epub::normalize_path(target).ok_or_else(|| format!("{target} not found"))?;
+                let &i = by_name
+                    .get(&normalized)
+                    .ok_or_else(|| format!("{target} not found"))?;
+                let mut guard = archive.lock().unwrap_or_else(|e| e.into_inner());
+                let file = guard
+                    .by_index(i)
+                    .map_err(|e| map_zip_error(e, "Could not read note"))?;
                 let mut buf = Vec::new();
                 file.take(MAX_NOTE_BYTES)
                     .read_to_end(&mut buf)

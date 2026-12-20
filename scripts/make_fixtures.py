@@ -187,6 +187,118 @@ def make_text_pdf(dest: str) -> None:
         f.write(out)
 
 
+def make_comic_epub(dest: str) -> None:
+    """Fixed-layout RTL image comic EPUB (single-image XHTML wrappers + cover)."""
+    container = (
+        '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+    )
+    pages = [png(80, 120, (40, 80, 180), (10, 20, 60)), png(80, 120, (180, 90, 40), (60, 20, 10)), png(160, 110, (40, 140, 90), (10, 40, 24))]
+    manifest = [
+        '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
+        '<item id="cover" href="images/p1.png" media-type="image/png" properties="cover-image"/>',
+    ]
+    spine = []
+    wrappers = {}
+    for i in range(1, len(pages) + 1):
+        manifest.append(f'<item id="img{i}" href="images/p{i}.png" media-type="image/png"/>')
+        manifest.append(f'<item id="p{i}" href="pages/p{i}.xhtml" media-type="application/xhtml+xml"/>')
+        spine.append(f'<itemref idref="p{i}"/>')
+        wrappers[f"OEBPS/pages/p{i}.xhtml"] = (
+            f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Page {i}</title></head>'
+            f'<body><img src="../images/p{i}.png" alt=""/></body></html>'
+        ).encode()
+    opf = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        '<dc:identifier id="id">urn:uuid:00000000-0000-0000-0000-000000000001</dc:identifier>'
+        '<dc:title>Comic EPUB</dc:title><dc:creator>Fixture Artist</dc:creator><dc:language>ja</dc:language>'
+        '<meta property="rendition:layout">pre-paginated</meta></metadata>'
+        f'<manifest>{"".join(manifest)}</manifest>'
+        f'<spine page-progression-direction="rtl">{"".join(spine)}</spine></package>'
+    )
+    nav = '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="pages/p1.xhtml">Start</a></li></ol></nav></body></html>'
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        _writestr(zf, "mimetype", b"application/epub+zip")
+        _writestr(zf, "META-INF/container.xml", container.encode())
+        _writestr(zf, "OEBPS/content.opf", opf.encode())
+        _writestr(zf, "OEBPS/nav.xhtml", nav.encode())
+        for i, data in enumerate(pages, start=1):
+            _writestr(zf, f"OEBPS/images/p{i}.png", data)
+        for name, data in wrappers.items():
+            _writestr(zf, name, data)
+
+
+def make_novel_epub(dest: str) -> None:
+    """Reflowable text EPUB with nested TOC, illustration, footnote and CJK text."""
+    container = (
+        '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+    )
+    opf = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        '<dc:identifier id="id">urn:isbn:9780000000002</dc:identifier>'
+        '<dc:title>Novel EPUB</dc:title><dc:creator>Fixture Author</dc:creator><dc:language>en</dc:language>'
+        '<dc:publisher>KM Press</dc:publisher><dc:description>A tiny novel used in tests.</dc:description></metadata>'
+        '<manifest>'
+        '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+        '<item id="css" href="style.css" media-type="text/css"/>'
+        '<item id="cover" href="images/cover.png" media-type="image/png" properties="cover-image"/>'
+        '<item id="c1" href="text/c1.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c2" href="text/c2.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c3" href="text/c3.xhtml" media-type="application/xhtml+xml"/>'
+        '</manifest><spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/></spine></package>'
+    )
+    nav = (
+        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+        '<nav epub:type="toc"><ol>'
+        '<li><a href="text/c1.xhtml">Chapter One</a><ol><li><a href="text/c1.xhtml#scene">A Scene</a></li></ol></li>'
+        '<li><a href="text/c2.xhtml">Chapter Two</a></li>'
+        '<li><a href="text/c3.xhtml">中文章节</a></li>'
+        '</ol></nav>'
+        '<nav epub:type="landmarks"><ol><li><a epub:type="bodymatter" href="text/c1.xhtml">Start of Content</a></li></ol></nav>'
+        '</body></html>'
+    )
+    para = "The quick brown fox jumps over the lazy dog while the reader turns pages calmly. "
+    c1 = (
+        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Chapter One</title>'
+        '<link rel="stylesheet" href="../style.css"/></head><body>'
+        '<h1>Chapter One</h1>'
+        f'<p>{para * 6}<a epub:type="noteref" href="#fn1">1</a></p>'
+        '<p><img src="../images/cover.png" alt="illustration"/></p>'
+        f'<h2 id="scene">A Scene</h2><p>{para * 4}</p>'
+        '<aside epub:type="footnote" id="fn1"><p>A footnote about the fox.</p></aside>'
+        '</body></html>'
+    )
+    c2 = (
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter Two</title>'
+        '<link rel="stylesheet" href="../style.css"/></head><body>'
+        f'<h1>Chapter Two</h1><p>{para * 8}</p><p>A unique needle phrase hides here.</p></body></html>'
+    )
+    c3 = (
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>中文章节</title>'
+        '<link rel="stylesheet" href="../style.css"/></head><body>'
+        '<h1>中文章节</h1><p>这是一个用于测试的中文段落，检查字体排版、换行与搜索是否正常工作。</p>'
+        '<p>第二段继续测试分页与滚动模式下的表现。</p></body></html>'
+    )
+    css = "body { font-family: serif; } h1 { font-size: 1.5em; } img { max-width: 100%; }"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        _writestr(zf, "mimetype", b"application/epub+zip")
+        _writestr(zf, "META-INF/container.xml", container.encode())
+        _writestr(zf, "OEBPS/content.opf", opf.encode())
+        _writestr(zf, "OEBPS/nav.xhtml", nav.encode())
+        _writestr(zf, "OEBPS/style.css", css.encode())
+        _writestr(zf, "OEBPS/images/cover.png", png(80, 120, (120, 60, 140), (30, 12, 40)))
+        _writestr(zf, "OEBPS/text/c1.xhtml", c1.encode())
+        _writestr(zf, "OEBPS/text/c2.xhtml", c2.encode())
+        _writestr(zf, "OEBPS/text/c3.xhtml", c3.encode())
+
+
 def make_demo_cbz(dest: str) -> None:
     palette = [
         ((36, 72, 160), (12, 18, 48)),
@@ -220,6 +332,10 @@ if __name__ == "__main__":
     print("wrote tests/fixtures/sample.lzh")
     make_text_pdf(os.path.join(root, "tests", "fixtures", "text.pdf"))
     print("wrote tests/fixtures/text.pdf")
+    make_comic_epub(os.path.join(root, "tests", "fixtures", "comic.epub"))
+    print("wrote tests/fixtures/comic.epub")
+    make_novel_epub(os.path.join(root, "tests", "fixtures", "novel.epub"))
+    print("wrote tests/fixtures/novel.epub")
     if len(sys.argv) > 1:
         make_demo_cbz(sys.argv[1])
         print(f"wrote {sys.argv[1]}")

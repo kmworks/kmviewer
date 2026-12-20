@@ -39,6 +39,13 @@
         "pdf"
       ],
       "role": "viewer"
+    },
+    {
+      "name": "EPUB Publication",
+      "extensions": [
+        "epub"
+      ],
+      "role": "viewer"
     }
   ],
   "dependencies": {

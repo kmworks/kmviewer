@@ -2,13 +2,12 @@
 //! image folders), background page extraction with prefetching, and persistent
 //! reading progress and recent books.
 
-mod archive;
-mod natural;
+mod epub_book;
 mod ocr;
-mod pdf_text;
-mod store;
 
-pub use ocr::{PageText, TextBlock, TextSearchBatch, TextSearchHit};
+use kmviewer_archive as archive;
+pub use kmviewer_core::{PageText, TextBlock, TextSearchBatch, TextSearchHit};
+use kmviewer_store as store;
 
 use archive::{ComicArchive, ERR_INVALID_PASSWORD, ERR_PASSWORD_REQUIRED, prune_cache};
 use nsh_core::access::file_url_path;
@@ -225,6 +224,34 @@ pub struct AppPreferences {
     pub live_text: bool,
     /// Reopen the books that were open when the app last quit.
     pub reopen_windows: bool,
+    /// EPUB reading theme: `"publisher"`, `"day"`, `"sepia"` or `"night"`.
+    pub epub_theme: String,
+    /// EPUB font family (`""` publisher default, `"serif"`, `"sans"`, or a custom font URL).
+    pub epub_font_family: String,
+    /// EPUB font size multiplier (0.7–2.0; 1.0 keeps the publisher size).
+    pub epub_font_size: f64,
+    /// EPUB line height (0 keeps the publisher value; otherwise 1.2–2.2).
+    pub epub_line_height: f64,
+    /// EPUB side margin in points (8–64).
+    pub epub_page_margins: f64,
+    /// EPUB text alignment: `"auto"`, `"left"` or `"justify"`.
+    pub epub_text_align: String,
+}
+
+fn finite_or(v: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
+    if v.is_finite() {
+        v.clamp(lo, hi)
+    } else {
+        fallback
+    }
+}
+
+fn one_of(value: &str, allowed: &[&str], fallback: &str) -> String {
+    if allowed.contains(&value) {
+        value.to_owned()
+    } else {
+        fallback.to_owned()
+    }
 }
 
 impl From<StoredPreferences> for AppPreferences {
@@ -235,34 +262,63 @@ impl From<StoredPreferences> for AppPreferences {
             hide_cursor_fullscreen: p.hide_cursor_fullscreen,
             always_show_hud_fullscreen: p.always_show_hud_fullscreen,
             loupe_diameter: p.loupe_diameter.clamp(120, 320),
-            loupe_zoom: if p.loupe_zoom.is_finite() {
-                p.loupe_zoom.clamp(1.5, 4.0)
-            } else {
-                2.0
-            },
+            loupe_zoom: finite_or(p.loupe_zoom, 1.5, 4.0, 2.0),
             background_style: BackgroundStyle::parse(&p.background_style),
             live_text: p.live_text,
             reopen_windows: p.reopen_windows,
+            epub_theme: one_of(
+                &p.epub_theme,
+                &["publisher", "day", "sepia", "night"],
+                "night",
+            ),
+            epub_font_family: p.epub_font_family,
+            epub_font_size: finite_or(p.epub_font_size, 0.7, 2.0, 1.0),
+            epub_line_height: if p.epub_line_height <= 0.0 {
+                0.0
+            } else {
+                finite_or(p.epub_line_height, 1.2, 2.2, 0.0)
+            },
+            epub_page_margins: finite_or(p.epub_page_margins, 8.0, 64.0, 28.0),
+            epub_text_align: one_of(&p.epub_text_align, &["auto", "left", "justify"], "auto"),
         }
     }
 }
 
 impl From<AppPreferences> for StoredPreferences {
     fn from(p: AppPreferences) -> Self {
-        Self {
+        let clamped = AppPreferences::from(StoredPreferences {
             constrain_upscale: p.constrain_upscale,
             swipe_paging: p.swipe_paging,
             hide_cursor_fullscreen: p.hide_cursor_fullscreen,
             always_show_hud_fullscreen: p.always_show_hud_fullscreen,
-            loupe_diameter: p.loupe_diameter.clamp(120, 320),
-            loupe_zoom: if p.loupe_zoom.is_finite() {
-                p.loupe_zoom.clamp(1.5, 4.0)
-            } else {
-                2.0
-            },
+            loupe_diameter: p.loupe_diameter,
+            loupe_zoom: p.loupe_zoom,
             background_style: p.background_style.as_str().to_owned(),
             live_text: p.live_text,
             reopen_windows: p.reopen_windows,
+            epub_theme: p.epub_theme,
+            epub_font_family: p.epub_font_family,
+            epub_font_size: p.epub_font_size,
+            epub_line_height: p.epub_line_height,
+            epub_page_margins: p.epub_page_margins,
+            epub_text_align: p.epub_text_align,
+        });
+        Self {
+            constrain_upscale: clamped.constrain_upscale,
+            swipe_paging: clamped.swipe_paging,
+            hide_cursor_fullscreen: clamped.hide_cursor_fullscreen,
+            always_show_hud_fullscreen: clamped.always_show_hud_fullscreen,
+            loupe_diameter: clamped.loupe_diameter,
+            loupe_zoom: clamped.loupe_zoom,
+            background_style: clamped.background_style.as_str().to_owned(),
+            live_text: clamped.live_text,
+            reopen_windows: clamped.reopen_windows,
+            epub_theme: clamped.epub_theme,
+            epub_font_family: clamped.epub_font_family,
+            epub_font_size: clamped.epub_font_size,
+            epub_line_height: clamped.epub_line_height,
+            epub_page_margins: clamped.epub_page_margins,
+            epub_text_align: clamped.epub_text_align,
         }
     }
 }
@@ -297,6 +353,87 @@ pub struct BookInfo {
     pub cover_path: String,
     /// Known page sizes from earlier reads (index-aligned).
     pub sizes: Vec<PageSize>,
+    /// Present for text and rich fixed-layout EPUBs rendered natively.
+    pub epub: Option<EpubManifest>,
+    /// Saved EPUB anchor (`"block:offset"`) to resume at, if any.
+    pub initial_locator: Option<String>,
+}
+
+/// One flattened table-of-contents entry of an EPUB.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct EpubTocItem {
+    /// Entry title.
+    pub label: String,
+    /// Nesting depth (0 for top-level entries).
+    pub depth: u32,
+    /// Rendered page index the entry lands on.
+    pub chapter: i32,
+    /// Unused fragment placeholder (`""`).
+    pub fragment: String,
+}
+
+/// Summary of a natively rendered EPUB.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct EpubManifest {
+    /// `"reflowable"` or `"pre-paginated"`.
+    pub layout: String,
+    /// Right-to-left reading progression.
+    pub rtl: bool,
+    /// Whether the book uses vertical (CJK) writing.
+    pub vertical: bool,
+    /// Primary language tag (`""` when undeclared).
+    pub language: String,
+    /// Flattened table of contents with rendered page indices.
+    pub toc: Vec<EpubTocItem>,
+}
+
+/// A clickable link or footnote on a rendered EPUB page (normalized rects).
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct EpubLink {
+    /// Left edge (0–1).
+    pub x: f64,
+    /// Top edge (0–1).
+    pub y: f64,
+    /// Width (0–1).
+    pub width: f64,
+    /// Height (0–1).
+    pub height: f64,
+    /// `"page"`, `"note"` or `"external"`.
+    pub kind: String,
+    /// Target page index for `"page"` / `"note"`, else `-1`.
+    pub target_page: i32,
+    /// Footnote text for `"note"`.
+    pub text: String,
+    /// External URL for `"external"`.
+    pub url: String,
+}
+
+/// Result of re-typesetting an EPUB after typography or viewport changes.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct EpubRelayout {
+    /// Page index the previous page's anchor moved to.
+    pub page: u32,
+    /// New total page count.
+    pub page_count: u32,
+    /// New page sizes (index-aligned).
+    pub sizes: Vec<PageSize>,
+    /// Layout generation (changes whenever cached page images are invalidated).
+    pub generation: u32,
+}
+
+/// A saved bookmark inside an EPUB.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct EpubBookmark {
+    /// Stable identifier used to remove the bookmark.
+    pub id: String,
+    /// Display label (chapter title or excerpt).
+    pub label: String,
+    /// Readium-style locator JSON.
+    pub locator: String,
+    /// Spine chapter index.
+    pub chapter: u32,
+    /// 0-based global position index.
+    pub position: u32,
 }
 
 /// One filename encoding offered in the View menu.
@@ -419,7 +556,7 @@ impl Comic {
             .collect()
     }
 
-    /// Shows the system open dialog filtered to comic archives; resolves with
+    /// Shows the system open dialog filtered to comics, PDF and EPUB; resolves with
     /// the chosen path or `null` when cancelled.
     pub async fn pick_file() -> Result<Option<String>, String> {
         let picked = pick_paths(
@@ -427,9 +564,10 @@ impl Comic {
                 .title("Open Comic")
                 .button_label("Open")
                 .filter(FileFilter::new(
-                    "Comic Archives & PDF",
+                    "Comics, PDF & EPUB",
                     [
                         "cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar", "lha", "lzh", "pdf",
+                        "epub",
                     ],
                 )),
         )
@@ -470,6 +608,11 @@ impl Comic {
         nsh_core::prelude::reveal_path(target)
             .await
             .map_err(|e| format!("Could not show in file manager: {e}"))
+    }
+
+    /// Installed system font families offered in the EPUB font picker.
+    pub fn epub_font_families() -> Vec<String> {
+        epub_book::system_font_families()
     }
 
     /// Opens a comic archive or image folder and returns a session handle.
@@ -584,6 +727,9 @@ pub struct ComicBook {
     sizes: Arc<std::sync::Mutex<Vec<PageSize>>>,
     prefetch_gen: Arc<AtomicU64>,
     prefetch_tx: Sender<(u64, usize)>,
+    epub: Option<Arc<epub_book::EpubBook>>,
+    /// EPUB render scale × 100 (raised while zoomed for crisp vector text).
+    render_scale: Arc<AtomicU64>,
 }
 
 impl Drop for ComicBook {
@@ -608,15 +754,30 @@ impl ComicBook {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, sizes, tx, gen_epoch) = this.with(|book| {
+        let (archive, sizes, tx, gen_epoch, epub, scale100) = this.with(|book| {
             book.bump_prefetch(index as usize);
             (
                 book.current_archive(),
                 book.sizes.clone(),
                 book.prefetch_tx.clone(),
                 book.prefetch_gen.clone(),
+                book.epub.clone(),
+                book.render_scale.load(Ordering::Relaxed),
             )
         });
+        if let Some(epub) = epub {
+            let theme = epub.current_theme();
+            let scale = (scale100 as f32 / 100.0).max(epub_book::BASE_SCALE);
+            let page = blocking(move || epub.render_page(index as usize, scale, theme))
+                .await
+                .map_err(|e| format!("Failed to render page {}: {e}", index + 1))??;
+            return Ok(LoadedPage {
+                index,
+                path: page.path.to_string_lossy().into_owned(),
+                width: page.width,
+                height: page.height,
+            });
+        }
         let count = archive.page_count();
         if index as usize >= count {
             return Err(format!("Page {} is out of range (1–{count})", index + 1));
@@ -705,11 +866,19 @@ impl ComicBook {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, book_cache) =
-            this.with(|book| (book.current_archive(), book.book_cache.clone()));
-        let blocks = blocking(move || page_text_blocks(&archive, &book_cache, index))
-            .await
-            .map_err(|e| format!("Text recognition failed: {e}"))??;
+        let (archive, book_cache, epub) = this.with(|book| {
+            (
+                book.current_archive(),
+                book.book_cache.clone(),
+                book.epub.clone(),
+            )
+        });
+        let blocks = blocking(move || match epub {
+            Some(epub) => Ok(epub.page_lines(index as usize)),
+            None => page_text_blocks(&archive, &book_cache, index),
+        })
+        .await
+        .map_err(|e| format!("Text recognition failed: {e}"))??;
         Ok(PageText { index, blocks })
     }
 
@@ -725,13 +894,19 @@ impl ComicBook {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, book_cache, count) = this.with(|book| {
+        let (archive, book_cache, count, epub) = this.with(|book| {
             (
                 book.current_archive(),
                 book.book_cache.clone(),
                 book.info.page_count,
+                book.epub.clone(),
             )
         });
+        if let Some(epub) = epub {
+            return blocking(move || Ok(epub.search(&query, start, limit.max(4096))))
+                .await
+                .map_err(|e| format!("EPUB search failed: {e}"))?;
+        }
         blocking(move || {
             let needle = query.trim().to_lowercase();
             let end = start.saturating_add(limit.max(1)).min(count);
@@ -853,6 +1028,7 @@ impl ComicBook {
                     rotation: normalize_rotation(settings.rotation),
                     spread_offset: settings.spread_offset,
                     hidden_pages: settings.hidden_pages,
+                    locator: None,
                     encoding: (enc_id != "auto").then(|| enc_id.to_owned()),
                     updated_at: 0.0,
                 },
@@ -861,6 +1037,183 @@ impl ComicBook {
         })
         .await
         .map_err(|e| format!("Failed to save progress: {e}"))
+    }
+
+    /// Saves an EPUB reading position: Readium-style locator JSON plus the
+    /// 0-based position index shown in recents.
+    pub async fn save_epub_progress(
+        this: Instance<Self>,
+        locator: String,
+        position: u32,
+    ) -> Result<(), String> {
+        if this.is_disposed() {
+            return Ok(());
+        }
+        let (key, info, book_cache, archive) = this.with(|book| {
+            (
+                book.key.clone(),
+                book.info.clone(),
+                book.book_cache.clone(),
+                book.current_archive(),
+            )
+        });
+        blocking(move || {
+            let clamped = position.min(info.page_count.saturating_sub(1));
+            let cover = extract_epub_cover(&archive, &book_cache);
+            let s = &info.settings;
+            store::save_progress(
+                &key,
+                StoredProgress {
+                    page: clamped,
+                    direction: s.direction.as_str().to_owned(),
+                    layout: s.layout.as_str().to_owned(),
+                    fit: s.fit.as_str().to_owned(),
+                    cover_alone: s.cover_alone,
+                    rotation: s.rotation,
+                    spread_offset: s.spread_offset,
+                    hidden_pages: s.hidden_pages.clone(),
+                    encoding: None,
+                    locator: Some(locator),
+                    updated_at: 0.0,
+                },
+                cover.as_deref(),
+            );
+        })
+        .await
+        .map_err(|e| format!("Failed to save progress: {e}"))
+    }
+
+    /// Links and footnotes on rendered EPUB page `index` (empty for other formats).
+    pub async fn epub_links(this: Instance<Self>, index: u32) -> Result<Vec<EpubLink>, String> {
+        let epub = this.with(|book| book.epub.clone());
+        let Some(epub) = epub else {
+            return Ok(Vec::new());
+        };
+        blocking(move || epub.page_links(index as usize))
+            .await
+            .map_err(|e| format!("Failed to read EPUB links: {e}"))
+    }
+
+    /// Anchor (`"block:offset"`) of rendered EPUB page `page` for progress saving.
+    pub async fn epub_anchor(this: Instance<Self>, page: u32) -> Result<Option<String>, String> {
+        let epub = this.with(|book| book.epub.clone());
+        let Some(epub) = epub else {
+            return Ok(None);
+        };
+        blocking(move || epub.anchor(page as usize))
+            .await
+            .map_err(|e| format!("Failed to read EPUB anchor: {e}"))
+    }
+
+    /// Chapter title shown in the HUD for rendered EPUB page `page`.
+    pub async fn epub_chapter_title(this: Instance<Self>, page: u32) -> Result<String, String> {
+        let epub = this.with(|book| book.epub.clone());
+        let Some(epub) = epub else {
+            return Ok(String::new());
+        };
+        blocking(move || epub.chapter_title(page as usize))
+            .await
+            .map_err(|e| format!("Failed to read chapter title: {e}"))
+    }
+
+    /// Updates the in-memory EPUB reading theme (`"publisher"`, `"day"`,
+    /// `"sepia"`, `"night"`) used for subsequent page renders.
+    pub fn set_epub_theme(&self, theme: String) {
+        if let Some(epub) = &self.epub {
+            epub.set_theme(&theme);
+        }
+    }
+
+    /// Sets the EPUB render scale (1–4) so zoomed-in text re-renders sharply.
+    pub fn set_render_scale(&self, scale: f64) {
+        if self.epub.is_none() || !scale.is_finite() {
+            return;
+        }
+        let clamped = (scale.clamp(1.0, 4.0) * 100.0).round() as u64;
+        self.render_scale.store(clamped, Ordering::Relaxed);
+    }
+
+    /// Re-typesets an EPUB for new preferences and page box (`width` × `height`
+    /// points), keeping `current_page`'s anchor.
+    pub async fn retypeset_epub(
+        this: Instance<Self>,
+        prefs: AppPreferences,
+        width: f64,
+        height: f64,
+        current_page: u32,
+    ) -> Result<EpubRelayout, String> {
+        if this.is_disposed() {
+            return Err("Book is closed".to_owned());
+        }
+        let epub = this
+            .with(|book| book.epub.clone())
+            .ok_or_else(|| "Not an EPUB book".to_owned())?;
+        let ((page, count, sizes), generation) = blocking(move || {
+            let result =
+                epub.retypeset(&prefs, (width as f32, height as f32), current_page as usize);
+            (result, epub.generation())
+        })
+        .await
+        .map_err(|e| format!("Failed to re-typeset EPUB: {e}"))?;
+        Ok(EpubRelayout {
+            page: page as u32,
+            page_count: count as u32,
+            sizes: sizes
+                .into_iter()
+                .map(|(width, height)| PageSize { width, height })
+                .collect(),
+            generation: generation as u32,
+        })
+    }
+
+    /// Lists the bookmarks saved for this EPUB in reading order.
+    pub async fn epub_bookmarks(this: Instance<Self>) -> Result<Vec<EpubBookmark>, String> {
+        let key = this.with(|book| book.key.clone());
+        blocking(move || {
+            store::bookmarks(&key)
+                .into_iter()
+                .map(|b| EpubBookmark {
+                    id: b.id,
+                    label: b.label,
+                    locator: b.locator,
+                    chapter: b.chapter,
+                    position: b.position,
+                })
+                .collect()
+        })
+        .await
+        .map_err(|e| format!("Failed to read bookmarks: {e}"))
+    }
+
+    /// Adds a bookmark at `locator` and resolves with the stored bookmark.
+    pub async fn add_epub_bookmark(
+        this: Instance<Self>,
+        label: String,
+        locator: String,
+        chapter: u32,
+        position: u32,
+    ) -> Result<EpubBookmark, String> {
+        let key = this.with(|book| book.key.clone());
+        blocking(move || {
+            let b = store::add_bookmark(&key, label, locator, chapter, position);
+            EpubBookmark {
+                id: b.id,
+                label: b.label,
+                locator: b.locator,
+                chapter: b.chapter,
+                position: b.position,
+            }
+        })
+        .await
+        .map_err(|e| format!("Failed to save bookmark: {e}"))
+    }
+
+    /// Removes the bookmark with `id` from this EPUB.
+    pub async fn remove_epub_bookmark(this: Instance<Self>, id: String) -> Result<(), String> {
+        let key = this.with(|book| book.key.clone());
+        blocking(move || store::remove_bookmark(&key, &id))
+            .await
+            .map_err(|e| format!("Failed to remove bookmark: {e}"))
     }
 
     /// Re-reads archive entry names with `encoding` (`"auto"` or an id from
@@ -999,6 +1352,22 @@ fn page_text_blocks(
     ocr::recognize_page(index, &page.path, &cache_file)
 }
 
+/// Writes an EPUB's declared cover image into the book cache.
+fn extract_epub_cover(archive: &ComicArchive, book_cache: &Path) -> Option<String> {
+    let (pkg, _) = archive.epub()?;
+    let cover = pkg.cover.as_ref()?;
+    let ext = Path::new(cover).extension()?.to_str()?.to_ascii_lowercase();
+    let dest = book_cache.join(format!("cover.{ext}"));
+    if dest.is_file() {
+        return Some(dest.to_string_lossy().into_owned());
+    }
+    let (bytes, _) = archive.epub_entry(cover)?;
+    let tmp = book_cache.join(format!("cover.{ext}.tmp"));
+    std::fs::write(&tmp, bytes).ok()?;
+    std::fs::rename(&tmp, &dest).ok()?;
+    Some(dest.to_string_lossy().into_owned())
+}
+
 fn clear_cached_pages(book_cache: &Path) {
     let _ = std::fs::remove_dir_all(book_cache.join("7z"));
     let _ = std::fs::remove_dir_all(book_cache.join("ocr"));
@@ -1074,15 +1443,52 @@ impl ComicBook {
             encoding,
         )?);
         archive.validate_access()?;
-        let count = archive.page_count();
-        let title = display_title(&path);
+        let prefs: AppPreferences = store::preferences().into();
+        let epub = if archive.is_epub_reader() {
+            Some(Arc::new(epub_book::EpubBook::open(
+                &path,
+                &book_cache,
+                &prefs,
+                epub_book::DEFAULT_SHEET,
+            )?))
+        } else {
+            None
+        };
+        let epub_manifest = epub.as_ref().map(|book| EpubManifest {
+            layout: if book.is_fixed() {
+                "pre-paginated".to_owned()
+            } else {
+                "reflowable".to_owned()
+            },
+            rtl: book.rtl(),
+            vertical: book.has_vertical(),
+            language: book.language().unwrap_or_default(),
+            toc: book.toc(),
+        });
+        let count = match &epub {
+            Some(book) => book.page_count(),
+            None => archive.page_count(),
+        };
+        let title = archive
+            .epub()
+            .and_then(|(pkg, _)| pkg.metadata.title.clone())
+            .or_else(|| epub.as_ref().and_then(|b| b.title()))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| display_title(&path));
         let format = archive.format().to_owned();
 
         let saved = store::progress_for(&key);
-        let initial_page = saved
+        let saved_locator = saved.as_ref().and_then(|p| p.locator.clone());
+        let initial_page = saved_locator
+            .as_deref()
+            .and_then(|loc| epub.as_ref().and_then(|b| b.locate(loc)))
+            .or_else(|| saved.as_ref().map(|p| p.page as usize))
+            .unwrap_or(0)
+            .min(count.saturating_sub(1)) as u32;
+        let initial_locator = epub
             .as_ref()
-            .map(|p| p.page.min(count.saturating_sub(1) as u32))
-            .unwrap_or(0);
+            .and_then(|b| b.anchor(initial_page as usize))
+            .or(saved_locator);
         let first_open = saved.is_none();
         let mut settings: ReaderSettings = saved
             .map(|p| {
@@ -1099,18 +1505,36 @@ impl ComicBook {
             })
             .unwrap_or_else(|| store::defaults().into());
 
-        let sizes: Vec<PageSize> = initial_sizes(&archive, &book_cache, count);
-        let cover_path = match archive.extract_page(0) {
-            Ok(p) => p.path.to_string_lossy().into_owned(),
-            Err(e) if is_password_error(&e) => return Err(e),
-            Err(_) => String::new(),
+        let sizes: Vec<PageSize> = match &epub {
+            Some(book) => book
+                .sizes()
+                .into_iter()
+                .map(|(width, height)| PageSize { width, height })
+                .collect(),
+            None => initial_sizes(&archive, &book_cache, count),
         };
-        // On first open, honor ComicInfo.xml's explicit reading direction
-        // (skipped for 7z, where reading one entry means a second archive pass).
-        if first_open
-            && archive.format() != "cb7"
-            && let Some(rtl) = archive.read_notes().0.and_then(|d| d.right_to_left)
-        {
+        let cover_path = match extract_epub_cover(&archive, &book_cache) {
+            Some(path) => path,
+            None => match &epub {
+                Some(book) => book
+                    .render_page(0, 1.0, epub_book::EpubTheme::from_id(&prefs.epub_theme))
+                    .map(|p| p.path.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                None => match archive.extract_page(0) {
+                    Ok(p) => p.path.to_string_lossy().into_owned(),
+                    Err(e) if is_password_error(&e) => return Err(e),
+                    Err(_) => String::new(),
+                },
+            },
+        };
+        // On first open, honor ComicInfo.xml / OPF reading direction (skipped
+        // for 7z, where reading one entry means a second archive pass).
+        let declared_rtl = epub.as_ref().map(|b| b.rtl()).or_else(|| {
+            (archive.format() != "cb7")
+                .then(|| archive.read_notes().0.and_then(|d| d.right_to_left))
+                .flatten()
+        });
+        if first_open && let Some(rtl) = declared_rtl {
             settings.direction = if rtl {
                 ReadingDirection::Rtl
             } else {
@@ -1140,6 +1564,7 @@ impl ComicBook {
                     spread_offset: settings.spread_offset,
                     hidden_pages: settings.hidden_pages.clone(),
                     encoding: saved_encoding.clone(),
+                    locator: initial_locator.clone(),
                     updated_at: 0.0,
                 },
                 Some(&cover_path),
@@ -1202,6 +1627,8 @@ impl ComicBook {
             settings,
             cover_path,
             sizes,
+            epub: epub_manifest,
+            initial_locator,
         };
         Ok(Self {
             info,
@@ -1210,6 +1637,8 @@ impl ComicBook {
             password,
             archive: Arc::new(std::sync::RwLock::new(archive)),
             sizes: worker_sizes_out,
+            epub,
+            render_scale: Arc::new(AtomicU64::new(200)),
             prefetch_gen,
             prefetch_tx: tx,
         })
