@@ -1,12 +1,14 @@
 import { computed, effect, Scroll, type ScrollRef, signal, untracked, View } from "nsh";
+import { rotatedAspect } from "../spread";
+import { PageImage } from "./PageImage";
 import {
-  bookInfo,
   currentPage,
   pageSizes,
   scrollRequest,
   setPageFromScroll,
+  settings,
+  visiblePages,
 } from "../store";
-import { PageImage } from "./PageImage";
 
 const DEFAULT_ASPECT = 2 / 3;
 const OVERSCAN_VIEWPORTS = 2.5;
@@ -21,22 +23,24 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
   let programmaticUntil = 0;
 
   const metrics = computed(() => {
-    const info = bookInfo();
+    const pages = visiblePages();
     const width = viewport().width;
     const sizes = pageSizes();
-    const count = info?.pageCount ?? 0;
+    const rotation = settings().rotation;
+    const count = pages.length;
     const offsets = new Array<number>(count);
     const heights = new Array<number>(count);
     let y = 0;
     for (let i = 0; i < count; i++) {
-      const s = sizes[i];
-      const aspect = s && s.width > 0 && s.height > 0 ? s.width / s.height : DEFAULT_ASPECT;
+      const aspect = rotatedAspect(sizes[pages[i]], rotation, DEFAULT_ASPECT);
       const h = width > 0 ? width / aspect : 0;
       offsets[i] = y;
       heights[i] = h;
       y += h;
     }
-    return { count, offsets, heights, total: y };
+    const posOf = new Map<number, number>();
+    pages.forEach((p, i) => posOf.set(p, i));
+    return { pages, posOf, count, offsets, heights, total: y };
   });
 
   const visibleRange = computed(() => {
@@ -57,8 +61,9 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
 
   const visibleIndices = computed(() => {
     const { first, last } = visibleRange();
+    const pages = metrics().pages;
     const out: number[] = [];
-    for (let i = first; i <= last; i++) out.push(i);
+    for (let i = first; i <= last; i++) out.push(pages[i]);
     return out;
   });
 
@@ -71,7 +76,8 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
     if (req === lastHandledRequest && untracked(scrollY) > 0) return;
     lastHandledRequest = req;
     const page = untracked(currentPage);
-    const target = m.offsets[Math.min(page, m.count - 1)] ?? 0;
+    const pos = Math.max(0, m.pages.indexOf(page));
+    const target = m.offsets[pos] ?? 0;
     programmaticUntil = Date.now() + 150;
     scrollRef?.scrollTo({ y: target, animated: false });
   });
@@ -87,12 +93,12 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
       if (m.offsets[mid] <= probe) lo = mid;
       else hi = mid - 1;
     }
-    return lo;
+    return m.pages[lo];
   };
 
   return (
     <View
-      class="flex-1 bg-reader-canvas"
+      class="flex-1 bg-transparent"
       onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
       onMouseMove={() => props.onInteract()}
       onPress={() => props.onInteract()}
@@ -117,10 +123,10 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
             <View
               style={{
                 width: viewport().width || "100%",
-                height: Math.max(1, metrics().heights[index()] ?? 1),
+                height: Math.max(1, metrics().heights[metrics().posOf.get(index()) ?? 0] ?? 1),
               }}
             >
-              <PageImage index={index()} fit="contain" fade={false} class="size-full" />
+              <PageImage index={index()} rotation={settings().rotation} fit="contain" fade={false} class="size-full" />
             </View>
           )}
         </Each>

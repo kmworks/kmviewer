@@ -1,4 +1,4 @@
-import { type JSX, View } from "nsh";
+import { type JSX, token, View } from "nsh";
 import { motion } from "./tokens";
 
 /** Floating pill surface for reader HUD bars: Liquid Glass where available,
@@ -26,6 +26,7 @@ export function HudPill(props: {
         borderRadius: 9999,
         borderCurve: "continuous",
         glassEffect: "regular",
+        glassTintColor: token("reader-hud"),
         backdropFilter: "blur(20px)",
       }}
       class={`flex-row items-center gap-1.5 border border-reader-hud-border bg-reader-hud/85 px-2 py-1 shadow-lg ${props.class ?? ""}`}

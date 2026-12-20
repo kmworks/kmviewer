@@ -1,6 +1,11 @@
 import { signal, Text, View } from "nsh";
 import { Menu, titleBar, windowState } from "nsh/desktop";
 import type { FitMode, LayoutMode } from "kmviewer-native";
+import { spreadLabel } from "../spread";
+import { Button, IconButton } from "../ui/Button";
+import { Slider } from "../ui/Slider";
+import { HudPill } from "../ui/Surface";
+import { PageImage } from "./PageImage";
 import {
   bookInfo,
   currentPage,
@@ -9,18 +14,21 @@ import {
   goToPage,
   hudVisible,
   isHudPinned,
+  isLoupeActive,
   lastPage,
   setGoToOpen,
   setHudPinned,
   settings,
   stepReading,
   toggleDirection,
+  toggleLoupe,
+  toggleThumbnails,
   updateSettings,
+  visiblePages,
 } from "../store";
-import { spreadLabel } from "../spread";
-import { Button, IconButton } from "../ui/Button";
-import { Slider } from "../ui/Slider";
-import { HudPill } from "../ui/Surface";
+
+const PREVIEW_W = 96;
+const PREVIEW_H = 132;
 
 const LAYOUTS: { id: LayoutMode; icon: "square" | "columns" | "scrollText"; label: string }[] = [
   { id: "single", icon: "square", label: "Single page (1)" },
@@ -38,6 +46,8 @@ const FITS: { id: FitMode; label: string }[] = [
 /** Floating top and bottom reader controls. */
 export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () => void }) {
   const scrub = signal<number | null>(null);
+  const hover = signal<{ pageX: number; trackLeft: number } | null>(null);
+  const trackWidth = signal(0);
   const visible = () => hudVisible();
   const info = () => bookInfo();
   const count = () => info()?.pageCount ?? 0;
@@ -47,11 +57,16 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
     if (settings().layout === "continuous") return `${currentPage() + 1} / ${count()}`;
     return `${spreadLabel(currentSpread())} / ${count()}`;
   };
-  const atStart = () => currentPage() <= 0;
+  const atStart = () => {
+    const visibleList = visiblePages();
+    return visibleList.length === 0 || currentPage() <= visibleList[0];
+  };
   const atEnd = () => {
+    const visibleList = visiblePages();
+    if (visibleList.length === 0) return true;
     const spread = currentSpread();
     const last = spread ? spread.pages[spread.pages.length - 1] : currentPage();
-    return last >= count() - 1;
+    return last >= visibleList[visibleList.length - 1];
   };
   const isFullScreen = () => windowState()?.mode === "fullScreen";
   const rtl = () => settings().direction === "rtl";
@@ -78,8 +93,48 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
   const keepOpen = () => setHudPinned(true);
   const release = () => setHudPinned(false);
 
+  // Scrubber preview follows the drag value first, then the hovered track position.
+  const preview = () => {
+    const total = count();
+    const h = hover();
+    const width = trackWidth();
+    if (total <= 1 || !h || width <= 0) return null;
+    const inset = 7;
+    const usable = Math.max(1, width - inset * 2);
+    const drag = scrub();
+    const fraction =
+      drag !== null
+        ? drag / (total - 1)
+        : Math.min(1, Math.max(0, (h.pageX - h.trackLeft - inset) / usable));
+    const page = drag !== null ? drag : Math.round(fraction * (total - 1));
+    const centerX = h.trackLeft + inset + fraction * usable;
+    return { page, centerX };
+  };
+
   return (
     <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "box-none" }}>
+      <If when={preview()}>
+        {(p) => (
+          <View
+            testID="scrubber-preview"
+            style={{
+              position: "absolute",
+              bottom: 64,
+              left: Math.round(p().centerX - PREVIEW_W / 2),
+              width: PREVIEW_W,
+              pointerEvents: "none",
+            }}
+            class="items-center gap-1 rounded-(--radius) border border-reader-hud-border bg-popover p-1.5 shadow-lg"
+          >
+            <View style={{ width: PREVIEW_W - 12, height: PREVIEW_H }} class="overflow-hidden rounded-[4px] bg-reader-canvas">
+              <PageImage index={p().page} rotation={settings().rotation} fade={false} class="size-full" />
+            </View>
+            <Text class="text-[11px] font-medium text-popover-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {`${p().page + 1} / ${count()}`}
+            </Text>
+          </View>
+        )}
+      </If>
       {/* Top bar: leaves room for the window controls and drags the window. */}
       <View
         desktop={{ windowDrag: true }}
@@ -113,6 +168,15 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         <View style={{ flex: 1, pointerEvents: "none" }} />
 
         <HudPill visible={visible()} edge="top" onMouseEnter={keepOpen} onMouseLeave={release}>
+          <IconButton icon="layoutGrid" label="Thumbnail overview (T)" onPress={toggleThumbnails} />
+          <IconButton
+            icon="search"
+            label="Image loupe (U)"
+            variant={isLoupeActive() ? "hudActive" : "hud"}
+            selected={isLoupeActive()}
+            onPress={toggleLoupe}
+          />
+          <View class="mx-0.5 h-4 w-px bg-reader-hud-border" />
           <Each of={LAYOUTS} key={(l) => l.id}>
             {(layout) => (
               <IconButton
@@ -166,19 +230,30 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             disabled={atStart()}
             onPress={() => stepReading(-1)}
           />
-          <Slider
+          <View
             class="flex-1 mx-1"
-            min={0}
-            max={Math.max(0, count() - 1)}
-            value={scrub() ?? currentPage()}
-            disabled={count() <= 1}
-            accessibilityLabel="Page"
-            onChange={(v) => scrub.set(v)}
-            onChangeEnd={(v) => {
-              scrub.set(null);
-              goToPage(v);
-            }}
-          />
+            onLayout={(e) => trackWidth.set(e.bounds.size.width)}
+            onMouseMove={(e) =>
+              hover.set({
+                pageX: e.pagePosition.x,
+                trackLeft: e.pagePosition.x - e.position.x,
+              })
+            }
+            onMouseLeave={() => hover.set(null)}
+          >
+            <Slider
+              min={0}
+              max={Math.max(0, count() - 1)}
+              value={scrub() ?? currentPage()}
+              disabled={count() <= 1}
+              accessibilityLabel="Page"
+              onChange={(v) => scrub.set(v)}
+              onChangeEnd={(v) => {
+                scrub.set(null);
+                goToPage(v);
+              }}
+            />
+          </View>
           <IconButton icon="chevronRight" label="Next page" disabled={atEnd()} onPress={() => stepReading(1)} />
           <IconButton icon="chevronsRight" label="Last page (End)" disabled={atEnd()} onPress={lastPage} />
           <Button

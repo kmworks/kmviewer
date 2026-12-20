@@ -1,7 +1,13 @@
 import { signal } from "nsh";
-import { bookInfo, currentPage, goToPage, isGoToOpen, setGoToOpen } from "../store";
 import { Button } from "../ui/Button";
 import { Dialog, Field } from "../ui/Dialog";
+import {
+  bookInfo,
+  currentPage,
+  goToPage,
+  isGoToOpen,
+  setGoToOpen,
+} from "../store";
 
 /** Modal page jump dialog (Cmd/Ctrl+G). */
 export function GoToPageDialog() {

@@ -12,36 +12,68 @@ export interface Spread {
 
 export type Direction = "ltr" | "rtl";
 
-function isWide(size: PageSize | undefined): boolean {
-  return !!size && size.width > 0 && size.height > 0 && size.width > size.height;
+/** Pixel size after applying a clockwise rotation of `0 | 90 | 180 | 270`. */
+export function rotatedSize(size: PageSize | undefined, rotation: number): PageSize {
+  if (!size) return { width: 0, height: 0 };
+  return rotation % 180 === 0 ? size : { width: size.height, height: size.width };
 }
 
-/** Groups pages into spreads. Wide (landscape) pages always stand alone;
- * in double mode the cover optionally stands alone too. */
+/** Display aspect ratio (width / height) after rotation, or `fallback` when unknown. */
+export function rotatedAspect(size: PageSize | undefined, rotation: number, fallback: number): number {
+  const s = rotatedSize(size, rotation);
+  return s.width > 0 && s.height > 0 ? s.width / s.height : fallback;
+}
+
+/** Whether a page reads as a landscape (double-wide) image once rotated. */
+function isWide(size: PageSize | undefined, rotation: number): boolean {
+  const s = rotatedSize(size, rotation);
+  return s.width > 0 && s.height > 0 && s.width > s.height;
+}
+
+/** All page indices that are not hidden, in reading order. */
+export function visiblePageIndices(pageCount: number, hidden?: ReadonlySet<number>): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < pageCount; i++) {
+    if (!hidden?.has(i)) out.push(i);
+  }
+  return out;
+}
+
+/** Groups visible pages into spreads. Wide (landscape) pages always stand alone;
+ * in double mode the cover optionally stands alone too, and `spreadOffset`
+ * leaves the first paired page alone to fix misaligned spreads. */
 export function buildSpreads(
   pageCount: number,
   sizes: readonly PageSize[],
   double: boolean,
   coverAlone: boolean,
+  spreadOffset = false,
+  hidden?: ReadonlySet<number>,
+  rotation = 0,
 ): Spread[] {
+  const visible = visiblePageIndices(pageCount, hidden);
   const spreads: Spread[] = [];
   if (!double) {
-    for (let i = 0; i < pageCount; i++) spreads.push({ id: i, pages: [i] });
+    for (const page of visible) spreads.push({ id: page, pages: [page] });
     return spreads;
   }
-  let i = 0;
-  while (i < pageCount) {
-    if ((i === 0 && coverAlone) || isWide(sizes[i])) {
-      spreads.push({ id: i, pages: [i] });
-      i += 1;
+  const firstPair = coverAlone ? 1 : 0;
+  let k = 0;
+  while (k < visible.length) {
+    const page = visible[k];
+    const aloneForParity = (k === 0 && coverAlone) || (k === firstPair && spreadOffset);
+    if (aloneForParity || isWide(sizes[page], rotation)) {
+      spreads.push({ id: page, pages: [page] });
+      k += 1;
       continue;
     }
-    if (i + 1 < pageCount && !isWide(sizes[i + 1])) {
-      spreads.push({ id: i, pages: [i, i + 1] });
-      i += 2;
+    const next = k + 1 < visible.length ? visible[k + 1] : undefined;
+    if (next !== undefined && !isWide(sizes[next], rotation)) {
+      spreads.push({ id: page, pages: [page, next] });
+      k += 2;
     } else {
-      spreads.push({ id: i, pages: [i] });
-      i += 1;
+      spreads.push({ id: page, pages: [page] });
+      k += 1;
     }
   }
   return spreads;
@@ -53,11 +85,16 @@ export function visualOrder(spread: Spread, direction: Direction): number[] {
   return direction === "rtl" ? [...spread.pages].reverse() : spread.pages;
 }
 
-/** Index of the spread that contains `page`. */
+/** Index of the spread that contains `page`, or the nearest spread before it
+ * (or the last one) when `page` itself is not in any spread. */
 export function spreadIndexOf(spreads: readonly Spread[], page: number): number {
   const clamped = Math.max(0, page);
   const found = spreads.findIndex((s) => s.pages.includes(clamped));
-  return found >= 0 ? found : Math.max(0, spreads.length - 1);
+  if (found >= 0) return found;
+  for (let i = spreads.length - 1; i >= 0; i--) {
+    if (spreads[i].pages[0] < clamped) return i;
+  }
+  return Math.max(0, spreads.length - 1);
 }
 
 /** Label such as `"12"` or `"12–13"` (1-based) for a spread. */

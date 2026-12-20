@@ -1,4 +1,4 @@
-import { type InputRef, type JSX, Text, View } from "nsh";
+import { type InputRef, type JSX, type KeyboardType, Text, View } from "nsh";
 import { Dialog as BaseDialog, Input } from "nsh/base";
 
 /** App dialog built on `nsh/base`'s `Dialog`. */
@@ -7,6 +7,8 @@ export function Dialog(props: {
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  /** Dialog width in points (default 360). */
+  width?: number;
   children: JSX.Element;
   footer: JSX.Element;
 }) {
@@ -18,7 +20,10 @@ export function Dialog(props: {
       accessibilityDescription={props.description}
       animation="fade"
       backdropClass="bg-transparent"
-      class="m-auto w-[360px] max-w-full gap-4 rounded-(--radius) border border-border bg-popover p-5 shadow-lg"
+      class={`m-auto max-w-full gap-4 rounded-(--radius) border border-border bg-popover p-5 shadow-lg ${
+        props.width ? "" : "w-[360px]"
+      }`}
+      style={props.width ? { width: props.width } : undefined}
     >
       <View class="gap-1">
         <Text role="header" class="text-sm font-semibold text-popover-foreground">
@@ -37,11 +42,16 @@ export function Dialog(props: {
 /** Single-line labeled input built on `nsh/base`'s `Input`. */
 export function Field(props: {
   label: string;
-  value: string;
+  /** Controlled text; omit to use `defaultValue` (uncontrolled). */
+  value?: string;
+  defaultValue?: string;
   onChange: (value: string) => void;
   onSubmit?: () => void;
   error?: string | null;
   placeholder?: string;
+  masked?: boolean;
+  autoFocus?: boolean;
+  keyboardType?: KeyboardType;
   ref?: (input: InputRef) => void;
 }) {
   return (
@@ -50,12 +60,17 @@ export function Field(props: {
       <Input
         ref={props.ref}
         value={props.value}
+        defaultValue={props.defaultValue}
         onChange={({ value }) => props.onChange(value)}
         onSubmit={() => props.onSubmit?.()}
         accessibilityLabel={props.label}
         accessibilityState={{ invalid: !!props.error }}
         placeholder={props.placeholder}
-        keyboardType="number-pad"
+        masked={props.masked}
+        autoFocus={props.autoFocus}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType={props.keyboardType ?? "number-pad"}
         returnKeyType="go"
         class={`h-8 rounded-(--radius) border px-2.5 text-sm text-foreground ${
           props.error ? "border-destructive" : "border-input focus-visible:border-ring"

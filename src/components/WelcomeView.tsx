@@ -16,7 +16,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { sizes } from "../ui/tokens";
 
-const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "Folders"];
+const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "Folders"];
 
 /** Landing screen: drop zone, file/folder pickers and recent books. */
 export function WelcomeView() {
@@ -108,7 +108,7 @@ export function WelcomeView() {
               </View>
               <View class="flex-row flex-wrap gap-4">
                 <Each of={recents()} key={(book) => book.path}>
-                  {(book) => <RecentCard book={book()} />}
+                  {(book) => <RecentCard book={book()} onOpen={() => void openBook(book().path)} />}
                 </Each>
               </View>
             </View>
@@ -119,7 +119,7 @@ export function WelcomeView() {
   );
 }
 
-function RecentCard(props: { book: RecentBook }) {
+function RecentCard(props: { book: RecentBook; onOpen: () => void }) {
   const progress = () =>
     props.book.pageCount > 0 ? Math.min(1, (props.book.lastPage + 1) / props.book.pageCount) : 0;
   const subtitle = () => `Page ${props.book.lastPage + 1} of ${props.book.pageCount}`;
@@ -128,11 +128,11 @@ function RecentCard(props: { book: RecentBook }) {
     <View
       role="button"
       accessibilityLabel={`${props.book.title}, ${subtitle()}`}
-      onPress={() => void openBook(props.book.path)}
+      onPress={props.onOpen}
       onContextMenu={(e) =>
         void Menu.popup(
           [
-            { label: "Open", onSelect: () => void openBook(props.book.path) },
+            { label: "Open", onSelect: props.onOpen },
             ...(platform.desktop
               ? [{ label: "Show in File Manager", onSelect: () => void revealPath(props.book.path).catch(() => {}) }]
               : []),

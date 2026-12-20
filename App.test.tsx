@@ -4,10 +4,14 @@
 import { expect, open, test } from "nsh/test";
 import * as path from "path";
 
-function sampleCbzUri(): string {
-  const full = path.resolve("tests/fixtures/sample.cbz").replace(/\\/g, "/");
+function fixtureUri(name: string): string {
+  const full = path.resolve(`tests/fixtures/${name}`).replace(/\\/g, "/");
   const withLeadingSlash = full.startsWith("/") ? full : `/${full}`;
   return `file://${withLeadingSlash.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+function sampleCbzUri(): string {
+  return fixtureUri("sample.cbz");
 }
 
 test("welcome screen shows open actions", async () => {
@@ -23,8 +27,9 @@ test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
   await app.waitFor("sample");
 
   // Earlier runs may have saved progress for the deterministic fixture; start
-  // from page 1 in single-page RTL regardless.
+  // from page 1 in single-page RTL without rotation regardless.
   await app.press("Single page (1)");
+  await app.keyboard.press("\\");
   await app.keyboard.press("home");
   await app.waitFor("1 / 5");
   if (app.shows("LTR")) await app.press("LTR");
@@ -64,3 +69,139 @@ test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
   await app.waitFor("Recent");
   await app.waitFor("Page 5 of 5");
 });
+
+test("settings dialog edits preferences and resets to defaults", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.waitFor("Open a comic to start reading");
+
+  await app.keyboard.press("mod+,");
+  await app.waitFor("Settings");
+  await app.press("Constrain scaling to original resolution");
+  await app.press("Black");
+  await app.press("Reset to Defaults");
+  await app.press("Done");
+  await app.waitFor("Open a comic to start reading");
+});
+
+test("thumbnail overview, scrubber preview and rotation", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [sampleCbzUri()]);
+  await app.waitFor("sample");
+  await app.press("Single page (1)");
+  await app.keyboard.press("\\");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 5");
+
+  // Scrubber hover shows a thumbnail preview bubble.
+  await app.hover("Page");
+  await app.waitFor("id:scrubber-preview");
+
+  // Thumbnail overview opens with T and jumps to the picked page.
+  await app.keyboard.press("t");
+  await app.waitFor("id:thumbnail-overview");
+  await app.waitFor("5 pages");
+  await app.press("Page 4");
+  await app.waitFor("4 / 5");
+
+  // In double page mode, rotating 90° turns portrait pages into wide pages
+  // so pages 2 and 3 no longer pair up; No Rotation restores pairing.
+  await app.keyboard.press("home");
+  await app.press("Double page (2)");
+  await app.keyboard.press("space");
+  await app.waitFor("2–3 / 5");
+  await app.keyboard.press("home");
+  await app.keyboard.press("]");
+  await app.keyboard.press("space");
+  await app.waitFor("2 / 5");
+  await app.keyboard.press("home");
+  await app.keyboard.press("\\");
+  await app.keyboard.press("space");
+  await app.waitFor("2–3 / 5");
+
+  await app.press("Close book (Esc)");
+});
+
+test("shift one page realigns double-page spreads", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+  await app.waitFor("portrait");
+  await app.keyboard.press("\\");
+  await app.keyboard.press("home");
+  await app.press("Double page (2)");
+  await app.waitFor("1 / 6");
+  // Ensure LTR so Shift+Right moves forward in reading order.
+  await app.waitFor("1 / 6");
+  if (app.shows("RTL")) await app.press("RTL");
+
+  await app.keyboard.press("space");
+  await app.waitFor("2–3 / 6");
+  await app.keyboard.press("shift+right");
+  await app.waitFor("3–4 / 6");
+  await app.keyboard.press("shift+left");
+  await app.waitFor("2–3 / 6");
+
+  await app.press("Close book (Esc)");
+});
+
+test("encrypted archive prompts for a password and retries on a wrong one", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [fixtureUri("locked.cbz")]);
+  await app.waitFor("Password Required");
+
+  await app.type("Password", "no");
+  await app.press("Unlock");
+  await app.waitFor("Incorrect password. Try again.");
+
+  await app.clear("Password");
+  await app.type("Password", "pw1");
+  await app.press("Unlock");
+  await app.waitFor("1 / 1");
+
+  await app.press("Close book (Esc)");
+});
+
+test("hide page skips it in reading order and unhide all restores it", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+  await app.waitFor("portrait");
+  await app.press("Single page (1)");
+  await app.keyboard.press("\\");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 6");
+
+  // Start clean in case an earlier run left hidden pages.
+  await app.keyboard.press("t");
+  await app.waitFor("id:thumbnail-overview");
+  if (app.shows("Unhide All")) await app.press("Unhide All");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 6");
+
+  await app.keyboard.press("mod+backspace");
+  await app.waitFor("2 / 6");
+  await app.keyboard.press("home");
+  await app.waitFor("2 / 6");
+
+  await app.keyboard.press("t");
+  await app.waitFor("6 pages · 1 hidden");
+  await app.press("Unhide All");
+  await app.waitFor("6 pages");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 6");
+
+  await app.press("Close book (Esc)");
+});
+
+test("opens an LHA archive in natural page order", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [fixtureUri("sample.lzh")]);
+  await app.waitFor("sample");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 2");
+  await app.keyboard.press("end");
+  await app.waitFor("2 / 2");
+  await app.press("Close book (Esc)");
+  await app.wait(400);
+});
+

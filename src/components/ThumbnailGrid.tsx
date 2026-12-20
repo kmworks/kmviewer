@@ -1,0 +1,269 @@
+import { computed, effect, keymap, linkedSignal, Scroll, type ScrollRef, signal, Text, token, untracked, View } from "nsh";
+import { Menu } from "nsh/desktop";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { motion } from "../ui/tokens";
+import { PageImage } from "./PageImage";
+import {
+  bookInfo,
+  copyPageImage,
+  currentPage,
+  currentSpread,
+  exportPage,
+  goToPage,
+  hiddenPageSet,
+  hidePages,
+  isThumbnailsOpen,
+  setThumbnailsOpen,
+  settings,
+  unhideAllPages,
+  unhidePage,
+} from "../store";
+
+const CELL_W = 112;
+const THUMB_H = 152;
+const CELL_H = THUMB_H + 26;
+const GAP = 12;
+const PAD = 20;
+const HEADER_H = 48;
+const OVERSCAN_ROWS = 2;
+
+/** Full-window thumbnail overview (Thumbnail Exposé) with windowed rows so
+ * long books only decode the pages on screen. */
+export function ThumbnailGrid() {
+  let scrollRef: ScrollRef | undefined;
+  const viewport = signal({ width: 0, height: 0 });
+  const scrollY = signal(0);
+  // Starts on the current page each time the overview opens; arrow keys then move it.
+  const selected = linkedSignal(() => (isThumbnailsOpen() ? currentPage() : 0));
+  let needsInitialScroll = true;
+
+  const count = () => bookInfo()?.pageCount ?? 0;
+  const cols = () => Math.max(1, Math.floor((viewport().width - PAD * 2 + GAP) / (CELL_W + GAP)));
+  const rowCount = () => Math.ceil(count() / cols());
+  const rowH = CELL_H + GAP;
+
+  const range = computed(() => {
+    const rows = rowCount();
+    const c = cols();
+    const h = viewport().height;
+    const y = scrollY();
+    if (rows === 0 || h <= 0) return { first: 0, last: -1 };
+    const first = Math.max(0, Math.floor(y / rowH) - OVERSCAN_ROWS);
+    const last = Math.min(rows - 1, Math.ceil((y + h) / rowH) + OVERSCAN_ROWS);
+    return { first: first * c, last: Math.min(count() - 1, (last + 1) * c - 1) };
+  });
+
+  const indices = computed(() => {
+    const { first, last } = range();
+    const out: number[] = [];
+    for (let i = first; i <= last; i++) out.push(i);
+    return out;
+  });
+
+  const openPage = (index: number) => {
+    setThumbnailsOpen(false);
+    goToPage(index);
+  };
+
+  const scrollToPage = (index: number) => {
+    const c = untracked(cols);
+    const row = Math.floor(index / c);
+    scrollRef?.scrollTo({ y: Math.max(0, row * rowH - CELL_H), animated: false });
+  };
+
+  effect(() => {
+    if (!isThumbnailsOpen()) return;
+    const move = (delta: number) => {
+      const next = Math.max(0, Math.min(count() - 1, selected() + delta));
+      selected.set(next);
+      scrollToPage(next);
+    };
+    keymap.bind(
+      {
+        left: () => move(-1),
+        right: () => move(1),
+        up: () => move(-cols()),
+        down: () => move(cols()),
+        home: () => move(-count()),
+        end: () => move(count()),
+        enter: () => openPage(selected()),
+        space: () => openPage(selected()),
+        escape: () => setThumbnailsOpen(false),
+      },
+      { when: "notEditing", overFocused: "pointer" },
+    );
+  });
+
+  const cellMenu = (index: number): Parameters<typeof Menu.popup>[0] => {
+    const hidden = hiddenPageSet().has(index);
+    return [
+      { label: "Go to Page", onSelect: () => openPage(index) },
+      { type: "separator" },
+      {
+        label: "Export Page…",
+        onSelect: () => {
+          setThumbnailsOpen(false);
+          void exportPage(index);
+        },
+      },
+      { label: "Copy Page Image", onSelect: () => void copyPageImage(index) },
+      { type: "separator" },
+      hidden
+        ? { label: "Unhide Page", onSelect: () => unhidePage(index) }
+        : {
+            label: "Hide Page",
+            disabled: count() - hiddenPageSet().size <= 1,
+            onSelect: () => hidePages([index]),
+          },
+    ];
+  };
+
+  const gridWidth = () => {
+    const c = cols();
+    return c * CELL_W + (c - 1) * GAP;
+  };
+
+  return (
+    <View
+      testID="thumbnail-overview"
+      accessibilityLabel="Thumbnail overview"
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backdropFilter: "blur(24px)",
+      }}
+      class="bg-background/95"
+      onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: Math.max(0, e.bounds.size.height - HEADER_H) })}
+    >
+      <View
+        style={{ height: HEADER_H }}
+        class="flex-row items-center justify-between border-b border-border px-4"
+      >
+        <View class="flex-row items-baseline gap-2">
+          <Text role="header" class="text-sm font-semibold text-foreground">
+            Pages
+          </Text>
+          <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {hiddenPageSet().size > 0
+              ? `${count()} pages · ${hiddenPageSet().size} hidden`
+              : `${count()} pages`}
+          </Text>
+        </View>
+        <View class="flex-row items-center gap-2">
+          <If when={hiddenPageSet().size > 0}>
+            <Button label="Unhide All" icon="eye" variant="secondary" size="sm" onPress={unhideAllPages} />
+          </If>
+          <Button label="Done" variant="primary" size="sm" onPress={() => setThumbnailsOpen(false)} />
+        </View>
+      </View>
+
+      <Scroll
+        ref={(r) => {
+          scrollRef = r;
+          needsInitialScroll = true;
+        }}
+        class="flex-1"
+        scrollEventThrottle={32}
+        onLayout={() => {
+          if (!needsInitialScroll) return;
+          needsInitialScroll = false;
+          scrollToPage(untracked(selected));
+        }}
+        onScroll={(e) => scrollY.set(e.offset.y)}
+      >
+        <View style={{ height: PAD }} />
+        <View
+          style={{
+            width: gridWidth(),
+            marginLeft: Math.max(PAD, (viewport().width - gridWidth()) / 2),
+            height: Math.max(0, Math.floor(range().first / cols()) * rowH),
+          }}
+        />
+        <View
+          style={{
+            width: gridWidth(),
+            marginLeft: Math.max(PAD, (viewport().width - gridWidth()) / 2),
+            gap: GAP,
+          }}
+          class="flex-row flex-wrap"
+        >
+          <Each of={indices()} key={(i) => i}>
+            {(index) => (
+              <ThumbCell
+                index={index()}
+                current={
+                  settings().layout === "double"
+                    ? (currentSpread()?.pages.includes(index()) ?? false)
+                    : currentPage() === index()
+                }
+                selected={selected() === index()}
+                hidden={hiddenPageSet().has(index())}
+                rotation={settings().rotation}
+                onOpen={() => openPage(index())}
+                onMenu={(pos) => void Menu.popup(cellMenu(index()), pos)}
+              />
+            )}
+          </Each>
+        </View>
+        <View
+          style={{
+            height:
+              Math.max(0, (rowCount() - Math.ceil((range().last + 1) / cols())) * rowH) + PAD,
+          }}
+        />
+      </Scroll>
+    </View>
+  );
+}
+
+function ThumbCell(props: {
+  index: number;
+  current: boolean;
+  selected: boolean;
+  hidden: boolean;
+  rotation: number;
+  onOpen: () => void;
+  onMenu: (pos: { x: number; y: number }) => void;
+}) {
+  const highlight = () => props.current || props.selected;
+  return (
+    <View
+      role="button"
+      accessibilityLabel={`Page ${props.index + 1}${props.hidden ? ", hidden" : ""}${props.current ? ", current" : ""}`}
+      accessibilityState={{ selected: props.current }}
+      onPress={props.onOpen}
+      onContextMenu={(e) => props.onMenu(e.pagePosition)}
+      style={{ width: CELL_W, height: CELL_H }}
+      class="items-center gap-1.5"
+    >
+      <View
+        style={{ width: CELL_W, height: THUMB_H }}
+        class={`items-center justify-center overflow-hidden rounded-[6px] border-2 bg-reader-canvas ${
+          highlight() ? "border-primary" : "border-border hover:border-muted-foreground"
+        }`}
+      >
+        <View class={`size-full items-center justify-center ${props.hidden ? "opacity-30" : ""}`}>
+          <PageImage index={props.index} rotation={props.rotation} fade={false} class="size-full" />
+        </View>
+        <If when={props.hidden}>
+          <View
+            style={{ position: "absolute", top: 6, right: 6 }}
+            class="size-6 items-center justify-center rounded-full bg-reader-hud/90"
+          >
+            <Icon name="eyeOff" size={13} tint={token("reader-foreground")} />
+          </View>
+        </If>
+      </View>
+      <Text
+        class={`text-[11px] ${props.current ? "font-semibold text-primary" : "text-muted-foreground"}`}
+        style={{ fontVariant: ["tabular-nums"], transitionDuration: motion.preview }}
+      >
+        {props.index + 1}
+      </Text>
+    </View>
+  );
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { buildSpreads, spreadIndexOf, spreadLabel, visualOrder } from "./spread";
+import { buildSpreads, rotatedAspect, spreadIndexOf, spreadLabel, visiblePageIndices, visualOrder } from "./spread";
 
 const portrait = { width: 1000, height: 1500 };
 const landscape = { width: 2000, height: 1400 };
@@ -33,4 +33,26 @@ test("spread lookup and labels", () => {
   expect(spreadIndexOf(spreads, 2)).toBe(1);
   expect(spreadLabel(spreads[1])).toBe("2–3");
   expect(spreadLabel(spreads[0])).toBe("1");
+});
+
+test("spread offset shifts pairing by one page", () => {
+  const sizes = [portrait, portrait, portrait, portrait, portrait, portrait];
+  expect(buildSpreads(6, sizes, true, true, true).map((s) => s.pages)).toEqual([[0], [1], [2, 3], [4, 5]]);
+  expect(buildSpreads(5, sizes, true, false, true).map((s) => s.pages)).toEqual([[0], [1, 2], [3, 4]]);
+});
+
+test("hidden pages are skipped and lookup snaps to an earlier spread", () => {
+  const hidden = new Set([1, 3]);
+  expect(visiblePageIndices(5, hidden)).toEqual([0, 2, 4]);
+  const spreads = buildSpreads(5, [portrait, portrait, portrait, portrait, portrait], false, true, false, hidden);
+  expect(spreads.map((s) => s.pages)).toEqual([[0], [2], [4]]);
+  expect(spreadIndexOf(spreads, 3)).toBe(1);
+});
+
+test("a quarter turn swaps aspect and wide-page detection", () => {
+  expect(rotatedAspect(portrait, 90, 1)).toBe(1.5);
+  // Landscape pages become portrait when rotated 90° (and vice versa).
+  const sizes = [landscape, landscape, portrait, portrait];
+  expect(buildSpreads(4, sizes, true, false, false, undefined, 0).map((s) => s.pages)).toEqual([[0], [1], [2, 3]]);
+  expect(buildSpreads(4, sizes, true, false, false, undefined, 90).map((s) => s.pages)).toEqual([[0, 1], [2], [3]]);
 });
