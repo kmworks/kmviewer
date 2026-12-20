@@ -3,8 +3,13 @@
   "id": "date.kmworks.kmviewer",
   "version": "0.1.0",
   "build": 1,
+  "icon": "assets/icon.png",
   "singleInstance": true,
   "theme": "theme.json",
+  "updater": {
+    "github": "kmworks/kmviewer",
+    "publicKey": "xDOfwPQxVDSdrMs6al3Tnpavlyn0sA5lqh9GhbIm6sk="
+  },
   "fileTypes": [
     {
       "name": "Comic Archive",

@@ -1,0 +1,308 @@
+name: Release
+
+# Publishes a GitHub release whenever `version` in nsh.json is bumped on main
+# (`make bump` / `make minor` / `make major`). Skips if release v<version>
+# already exists; otherwise packages macOS (arm64 + x64), Windows (x64) and
+# Linux (x64 + arm64), signs the update manifest (`latest.json` + `.sig`) and
+# publishes everything as one GitHub release.
+on:
+  push:
+    branches: [main]
+    paths: [nsh.json, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  NSH_VERSION: v0.10.1
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+      skip: ${{ steps.v.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
+          build=$(python3 -c 'import json; print(json.load(open("nsh.json")).get("build", 1))')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "::notice::release v$version already exists, skipping"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-latest
+            kind: macos
+            arch: arm64
+            rust_target: aarch64-apple-darwin
+            updater_platform: macos-aarch64
+          - name: macos-x64
+            os: macos-latest
+            kind: macos
+            arch: x86_64
+            rust_target: x86_64-apple-darwin
+            updater_platform: macos-x86_64
+          - name: windows-x64
+            os: windows-latest
+            kind: windows
+            arch: x64
+            rust_target: x86_64-pc-windows-msvc
+            updater_platform: windows-x86_64
+          - name: linux-x64
+            os: ubuntu-24.04
+            kind: linux
+            arch: x64
+            rust_target: x86_64-unknown-linux-gnu
+            updater_platform: linux-x86_64
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            kind: linux
+            arch: arm64
+            rust_target: aarch64-unknown-linux-gnu
+            updater_platform: linux-aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install NSH CLI (macOS / Linux)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install NSH CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
+
+      - name: Install Linux build dependencies
+        if: matrix.kind == 'linux'
+        run: |
+          (grep -rls packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -f
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ext/kmviewer-native
+          key: ${{ matrix.name }}
+
+      - name: Configure Windows build environment
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        run: |
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          "RUST_MIN_STACK=268435456" >> $env:GITHUB_ENV
+          $rustc = rustup which rustc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "RUSTC=$rustc" >> $env:GITHUB_ENV
+
+      # --- macOS ---
+      - name: Check macOS signing secrets
+        if: matrix.kind == 'macos'
+        id: mac-sign
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] && \
+             [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Apple signing secrets not configured; building ad-hoc signed macOS app"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import macOS signing certificate
+        if: matrix.kind == 'macos' && steps.mac-sign.outputs.enabled == 'true'
+        id: codesign
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          keychain: kmviewer-signing
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      - name: Package macOS (Developer ID signed + notarized)
+        if: matrix.kind == 'macos' && steps.mac-sign.outputs.enabled == 'true'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SIGNING_KEYCHAIN: kmviewer-signing.keychain
+          SIGNING_IDENTITIES: ${{ steps.codesign.outputs.identities }}
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          UPDATER_PLATFORM: ${{ matrix.updater_platform }}
+        run: |
+          IDENTITY="$(jq -er 'first(.[] | select(.name | startswith("Developer ID Application:")) | .hash)' <<<"$SIGNING_IDENTITIES")"
+          mkdir -p dist
+          nsh package --target macos --arch "$ARCH" --sign "$IDENTITY" -o dist
+          codesign --verify --deep --strict --verbose=2 dist/kmviewer.app
+          bash packaging/macos/notarize.sh dist/kmviewer.app
+          # Re-create the update archive from the notarized + stapled bundle so
+          # auto-updates install the exact stapled app.
+          rm -f "dist/kmviewer-${VERSION}-${UPDATER_PLATFORM}.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "dist/kmviewer-${VERSION}-${UPDATER_PLATFORM}.tar.gz" -C dist kmviewer.app
+          SIGNING_IDENTITY="$IDENTITY" bash packaging/macos/make_dmg.sh dist/kmviewer.app "dist/kmviewer_${ARCH}.dmg"
+          rm -rf dist/kmviewer.app dist/*.entitlements
+
+      - name: Package macOS (ad-hoc fallback)
+        if: matrix.kind == 'macos' && steps.mac-sign.outputs.enabled != 'true'
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dist
+          nsh package --target macos --arch "$ARCH" --sign - -o dist
+          bash packaging/macos/make_dmg.sh dist/kmviewer.app "dist/kmviewer_${ARCH}.dmg"
+          rm -rf dist/kmviewer.app dist/*.entitlements
+
+      # --- Windows ---
+      - name: Package Windows
+        if: matrix.kind == 'windows'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          nsh package --target windows -o dist
+          cp dist/kmviewer.zip "dist/kmviewer_${VERSION}_windows_x64.zip"
+          rm -rf dist/kmviewer dist/kmviewer.zip
+
+      # --- Linux ---
+      - name: Package Linux (tar.gz, deb, rpm + update archive)
+        if: matrix.kind == 'linux'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dist
+          nsh package --target linux --format deb -o dist
+          nsh package --target linux --format rpm -o dist
+          mv dist/kmviewer.tar.gz "dist/kmviewer_${VERSION}_linux_${ARCH}.tar.gz"
+          rm -rf dist/kmviewer
+
+      - name: List artifacts
+        run: ls -lh dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kmviewer-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    needs: [version, build]
+    if: needs.version.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install NSH CLI
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "kmviewer-*"
+          merge-multiple: true
+          path: dist
+
+      - name: Generate release notes
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          prev=$(git describe --tags --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null || true)
+          {
+            if [ -n "$prev" ]; then
+              git log --no-merges --pretty=format:'- %s' "${prev}..${GITHUB_SHA}"
+            else
+              git log --no-merges --pretty=format:'- %s' -n 20 "${GITHUB_SHA}"
+            fi
+            echo ""
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Sign update manifest (latest.json)
+        env:
+          NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$NSH_UPDATE_KEY" ]; then
+            echo "::error::Missing repository secret NSH_UPDATE_KEY (contents of keys/update.secret)"
+            exit 1
+          fi
+          printf '%s' "$NSH_UPDATE_KEY" > "$RUNNER_TEMP/update.secret"
+          chmod 600 "$RUNNER_TEMP/update.secret"
+          shopt -s nullglob
+          archives=(dist/kmviewer-"${VERSION}"-*.tar.gz dist/kmviewer-"${VERSION}"-*.zip)
+          if [ ${#archives[@]} -eq 0 ]; then
+            echo "::error::No update archives found for ${VERSION}"
+            exit 1
+          fi
+          printf 'Update archive: %s\n' "${archives[@]}"
+          nsh update-manifest "${archives[@]}" \
+            --base-url "https://github.com/${REPO}/releases/download/${TAG}" \
+            --key "$RUNNER_TEMP/update.secret" \
+            --notes "$RUNNER_TEMP/notes.md" \
+            -o dist
+
+      - name: Write checksums
+        working-directory: dist
+        run: |
+          rm -f SHA256SUMS
+          sha256sum * > SHA256SUMS
+          ls -lh
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --target "$GITHUB_SHA" \
+            dist/*

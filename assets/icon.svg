@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.7">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pageLeft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dbe4f0"/>
+    </linearGradient>
+    <linearGradient id="pageRight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- macOS squircle body -->
+  <rect x="64" y="64" width="896" height="896" rx="204" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="204" fill="url(#glow)"/>
+  <rect x="66" y="66" width="892" height="892" rx="202" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="4"/>
+
+  <!-- Open comic book -->
+  <g filter="url(#shadow)">
+    <!-- Left page -->
+    <path d="M512 296 C442 254 344 244 248 262 L248 724 C344 706 442 716 512 758 Z" fill="url(#pageLeft)"/>
+    <!-- Right page -->
+    <path d="M512 296 C582 254 680 244 776 262 L776 724 C680 706 582 716 512 758 Z" fill="url(#pageRight)"/>
+    <!-- Spine -->
+    <path d="M512 296 L512 758" stroke="#94a3b8" stroke-width="10" stroke-linecap="round"/>
+
+    <!-- Comic panels on left page -->
+    <rect x="292" y="316" width="176" height="142" rx="16" fill="#3b82f6" fill-opacity="0.22"/>
+    <rect x="292" y="482" width="82" height="196" rx="14" fill="#64748b" fill-opacity="0.22"/>
+    <rect x="390" y="482" width="78" height="92" rx="14" fill="#64748b" fill-opacity="0.16"/>
+    <rect x="390" y="590" width="78" height="88" rx="14" fill="#3b82f6" fill-opacity="0.18"/>
+
+    <!-- Comic panels on right page -->
+    <rect x="556" y="316" width="176" height="96" rx="14" fill="#64748b" fill-opacity="0.18"/>
+    <rect x="556" y="432" width="82" height="246" rx="14" fill="#3b82f6" fill-opacity="0.22"/>
+    <rect x="654" y="432" width="78" height="116" rx="14" fill="#64748b" fill-opacity="0.22"/>
+    <rect x="654" y="564" width="78" height="114" rx="14" fill="#64748b" fill-opacity="0.16"/>
+  </g>
+
+  <!-- RTL reading-direction badge -->
+  <g filter="url(#shadow)">
+    <circle cx="722" cy="706" r="86" fill="url(#accent)"/>
+    <path d="M756 672 L692 672 L718 646 M692 672 L718 698 M684 740 L748 740 L722 714 M748 740 L722 766"
+          fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

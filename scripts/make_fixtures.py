@@ -32,19 +32,26 @@ def png(width: int, height: int, rgb_top: tuple[int, int, int], rgb_bottom: tupl
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
 
 
+def _writestr(zf: zipfile.ZipFile, name: str, data: bytes) -> None:
+    # Fixed timestamp so regenerating fixtures produces identical bytes.
+    info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+    info.compress_type = zf.compression
+    zf.writestr(info, data)
+
+
 def make_sample_cbz(dest: str) -> None:
     portrait = png(80, 120, (40, 80, 180), (10, 20, 60))
     wide = png(160, 110, (180, 90, 40), (60, 20, 10))
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_STORED) as zf:
         # Deliberately unsorted names to exercise natural sorting.
-        zf.writestr("p10.png", portrait)
-        zf.writestr("p2.png", portrait)
-        zf.writestr("p1.png", portrait)
-        zf.writestr("p4.png", wide)
-        zf.writestr("p3.png", portrait)
-        zf.writestr("__MACOSX/._p1.png", b"junk")
-        zf.writestr("ComicInfo.xml", "<ComicInfo><Title>Sample Manga</Title></ComicInfo>")
+        _writestr(zf, "p10.png", portrait)
+        _writestr(zf, "p2.png", portrait)
+        _writestr(zf, "p1.png", portrait)
+        _writestr(zf, "p4.png", wide)
+        _writestr(zf, "p3.png", portrait)
+        _writestr(zf, "__MACOSX/._p1.png", b"junk")
+        _writestr(zf, "ComicInfo.xml", "<ComicInfo><Title>Sample Manga</Title></ComicInfo>")
 
 
 def make_demo_cbz(dest: str) -> None:
@@ -65,7 +72,7 @@ def make_demo_cbz(dest: str) -> None:
                 data = png(1600, 1100, top, bottom, label_bars=5)
             else:
                 data = png(800, 1200, top, bottom, label_bars=4)
-            zf.writestr(f"page-{i:02d}.png", data)
+            _writestr(zf, f"page-{i:02d}.png", data)
 
 
 if __name__ == "__main__":

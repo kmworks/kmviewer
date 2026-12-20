@@ -1,5 +1,6 @@
 import { effect, mount, platform, Text, View } from "nsh";
-import { Application, currentWindow, Menu, type MenuItem, Window } from "nsh/desktop";
+import { Application, currentWindow, isAvailable, Menu, type MenuItem, Window } from "nsh/desktop";
+import { promptForUpdate } from "nsh/updater";
 import { Comic } from "kmviewer-native";
 import {
   bookInfo,
@@ -55,6 +56,7 @@ function App() {
   // Launch arguments, Finder / Explorer "Open With", second-instance launches.
   effect(() => {
     void refreshRecent();
+    if (isAvailable) void promptForUpdate({ quiet: true });
     const launch = Application.launch();
     const firstArg = launch.args.find((a) => !a.startsWith("-"));
     if (firstArg) void openBook(resolveLaunchPath(firstArg, launch.cwd));
@@ -92,6 +94,7 @@ function App() {
         label: "kmviewer",
         submenu: [
           { role: "about" },
+          { label: "Check for Updates…", onSelect: () => void promptForUpdate() },
           { type: "separator" },
           { role: "hide" },
           { role: "hideOthers" },
@@ -108,7 +111,13 @@ function App() {
           { label: "Open Recent", submenu: recentItems },
           { type: "separator" },
           { label: "Close Book", shortcut: "mod+w", disabled: !open, onSelect: closeBook },
-          ...(mac ? [] : [{ type: "separator" } as const, { role: "quit", label: "Exit" } as const]),
+          ...(mac
+            ? []
+            : [
+                { type: "separator" } as const,
+                { label: "Check for Updates…", onSelect: () => void promptForUpdate() } as const,
+                { role: "quit", label: "Exit" } as const,
+              ]),
         ],
       },
       {

@@ -1,3 +1,5 @@
 .nsh/
 target/
+dist/
+keys/*.secret
 .DS_Store
