@@ -1338,8 +1338,8 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Removes least-recently-modified book cache folders until total size fits
-/// `max_bytes`.
-pub fn prune_cache(books_root: &Path, max_bytes: u64) {
+/// `max_bytes`. `keep` (the book being opened) is never removed.
+pub fn prune_cache(books_root: &Path, max_bytes: u64, keep: &Path) {
     let Ok(entries) = fs::read_dir(books_root) else {
         return;
     };
@@ -1347,7 +1347,7 @@ pub fn prune_cache(books_root: &Path, max_bytes: u64) {
     let mut total = 0_u64;
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_dir() {
+        if !path.is_dir() || path == keep {
             continue;
         }
         let size = dir_size(&path);

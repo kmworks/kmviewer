@@ -1107,9 +1107,15 @@ impl ComicBook {
             );
         }
 
-        // Bound total disk cache across books.
+        // Mark this book's cache as recently used (renaming inside the folder
+        // bumps its mtime on every platform) and bound total cache size.
+        let stamp_tmp = book_cache.join(".opened.tmp");
+        if std::fs::write(&stamp_tmp, []).is_ok() {
+            let _ = std::fs::rename(&stamp_tmp, book_cache.join(".opened"));
+        }
         let books_root = cache_root.join("books");
-        std::thread::spawn(move || prune_cache(&books_root, MAX_CACHE_BYTES));
+        let keep = book_cache.clone();
+        std::thread::spawn(move || prune_cache(&books_root, MAX_CACHE_BYTES, &keep));
 
         let prefetch_gen = Arc::new(AtomicU64::new(0));
         let (tx, rx) = channel::<(u64, usize)>();
