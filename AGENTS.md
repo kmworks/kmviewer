@@ -23,32 +23,6 @@ make bump           # patch bump in nsh.json (also increments build); make minor
 
 Run `make check`, `make build` and `make test` after code changes. For visible UI changes, also run `make test-macos` and inspect screenshots from the macOS backend (`nsh test --target macos` with `app.screenshot(...)`).
 
-## Layout
-
-```text
-App.tsx                      # Entry: Window, application menu, CLI args, Open With, drag-and-drop, updater prompt
-App.test.tsx                 # End-to-end headless / macOS tests over the real Rust crate
-nsh.json                     # App manifest: id, version, build, icon, fileTypes, updater, ext dependencies
-theme.json                   # Semantic color tokens (light & dark cssVars); the only place for raw colors
-DESIGN.md                    # Design standards and per-screen motion inventory
-assets/                      # icon.svg (source) and icon.png (1024x1024, rendered via rsvg-convert)
-src/
-  store.ts                   # App store: private signals + exported readers/actions
-  spread.ts                  # Pure spread grouping and RTL visual order
-  spread.test.tsx            # Unit tests for spread math
-  ui/                        # App-owned styled controls wrapping nsh/base (tokens, Icon, Button, Slider, Surface, Dialog)
-  components/                # WelcomeView, ReaderView, PagedViewport, ContinuousViewport, PageImage, ReaderHud, GoToPageDialog
-ext/kmviewer-native/         # Rust nshm crate (#[native_module("kmviewer-native")])
-  src/archive.rs             # CBZ/ZIP, CBR/RAR, CB7/7Z, CBT/TAR and folder readers; page extraction and cache pruning
-  src/natural.rs             # Natural page-name ordering
-  src/store.rs               # Persistent JSON state (per-book progress, defaults, recent books)
-  src/lib.rs                 # Exported Comic module and ComicBook class (TS types generated from doc comments)
-packaging/macos/             # notarize.sh (notarytool + stapler) and make_dmg.sh (DMG with /Applications)
-scripts/                     # bump.py (semver + build bump) and make_fixtures.py (deterministic CBZ fixtures)
-.github/workflows/           # ci.yml (check/build/test + macOS test) and release.yml (bump-triggered 5-target release)
-keys/update.pub              # Public half of the updater signing key (keys/*.secret is gitignored, never commit it)
-```
-
 ## Architecture and Boundaries
 
 - **TSX owns presentation and screen state; Rust owns files, archives, caching and persistence.** Keep the boundary in `ext/kmviewer-native/src/lib.rs` typed and documented: every exported item needs a `///` doc comment (TS declarations in `.nsh/types/kmviewer-native.d.ts` are generated from them; undocumented exports warn on every build).
