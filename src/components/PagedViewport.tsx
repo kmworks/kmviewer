@@ -18,8 +18,9 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 /** Single and double page viewport with fit modes, pinch/wheel zoom around the
- * pointer, drag panning, double-click zoom and direction-aware click zones. */
-export function PagedViewport(props: { onInteract: () => void }) {
+ * pointer, drag panning, double-click zoom and direction-aware click zones.
+ * Only a center click toggles the HUD; turning, panning and zooming leave it be. */
+export function PagedViewport(props: { onToggleHud: () => void }) {
   const r = useReader();
   const viewport = signal({ width: 0, height: 0 });
   const rawPan = signal({ x: 0, y: 0 });
@@ -146,7 +147,6 @@ export function PagedViewport(props: { onInteract: () => void }) {
   };
 
   const onWheel = (e: WheelEvent) => {
-    props.onInteract();
     const g = untracked(geometry);
     if (g.vw <= 0) return;
     if (e.modifiers.control || e.modifiers.platform) {
@@ -215,7 +215,6 @@ export function PagedViewport(props: { onInteract: () => void }) {
   };
 
   const onPinch = (e: PinchEvent) => {
-    props.onInteract();
     const g = untracked(geometry);
     zoomAround(g.z * (1 + e.delta), e.position.x, e.position.y, false);
   };
@@ -244,7 +243,6 @@ export function PagedViewport(props: { onInteract: () => void }) {
   };
 
   const onPressDown = (e: PressEvent) => {
-    props.onInteract();
     if (r.ocrEnabled() && e.clickCount <= 1) {
       const hit = pagePointAt(e.position.x, e.position.y);
       const rot = untracked(r.settings).rotation;
@@ -261,7 +259,6 @@ export function PagedViewport(props: { onInteract: () => void }) {
   };
 
   const onMouseMove = (e: MouseEvent) => {
-    props.onInteract();
     pointer.set({ x: e.position.x, y: e.position.y });
     if (textDrag) {
       const hit = pagePointAt(e.position.x, e.position.y, textDrag.page);
@@ -327,7 +324,6 @@ export function PagedViewport(props: { onInteract: () => void }) {
 
   const onPress = (e: PressEvent) => {
     if (suppressClick) return;
-    props.onInteract();
     if (untracked(r.textSelection) && e.clickCount <= 1) {
       r.clearTextSelection();
       return;
@@ -358,7 +354,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
     } else if (ratio > 0.75) {
       r.stepReading(rtl ? -1 : 1);
     } else {
-      r.toggleHud();
+      props.onToggleHud();
     }
   };
 
@@ -376,7 +372,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
             height: "100%",
           }}
         >
-          <PageImage index={index()} rotation={r.settings().rotation} fade={false} class="size-full" />
+          <PageImage index={index()} rotation={r.settings().rotation} fade={false} interactive={true} class="size-full" />
           {withText ? <PageTextLayer index={index()} rotation={r.settings().rotation} /> : null}
         </View>
       )}
@@ -415,19 +411,22 @@ export function PagedViewport(props: { onInteract: () => void }) {
       onPress={onPress}
       accessibilityLabel={`Page ${r.currentPage() + 1}`}
     >
-      <View
-        class="flex-row items-stretch justify-center"
-        style={{
-          width: rowSize().width,
-          height: rowSize().height,
-          transform: [{ translateX: pan().x }, { translateY: pan().y }, { scale: r.zoom() }],
-          transitionProperty: animate() ? "transform" : "none",
-          transitionDuration: motion.zoom,
-          transitionTimingFunction: "ease-out",
-        }}
-      >
-        {spreadPages(true)}
-      </View>
+      {/* Wait for layout so images never decode into a 1×1 placeholder box. */}
+      <If when={viewport().width > 0 && viewport().height > 0}>
+        <View
+          class="flex-row items-stretch justify-center"
+          style={{
+            width: rowSize().width,
+            height: rowSize().height,
+            transform: [{ translateX: pan().x }, { translateY: pan().y }, { scale: r.zoom() }],
+            transitionProperty: animate() ? "transform" : "none",
+            transitionDuration: motion.zoom,
+            transitionTimingFunction: "ease-out",
+          }}
+        >
+          {spreadPages(true)}
+        </View>
+      </If>
 
       <If when={loupe()}>
         {(l) => (

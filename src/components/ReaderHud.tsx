@@ -1,5 +1,5 @@
 import { signal, Text, View } from "nsh";
-import { Menu, titleBar, windowState } from "nsh/desktop";
+import { Menu, windowState } from "nsh/desktop";
 import type { FitMode, LayoutMode } from "kmviewer-native";
 import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
@@ -30,7 +30,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
   const scrub = signal<number | null>(null);
   const hover = signal<{ pageX: number; trackLeft: number } | null>(null);
   const trackWidth = signal(0);
-  const visible = () => r.hudVisible();
+  const visible = () => r.hud.visible();
   const info = () => r.bookInfo();
   const count = () => info()?.pageCount ?? 0;
   const pageText = () => {
@@ -55,7 +55,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
 
   const openFitMenu = () => {
     const s = r.settings();
-    r.setHudPinned(true);
+    r.hud.hold("menu", true);
     void Menu.popup([
       ...FITS.map((f) => ({
         label: f.label,
@@ -69,11 +69,13 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         disabled: s.layout !== "double",
         onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }),
       },
-    ]).then(() => r.setHudPinned(false));
+    ]).then(() => r.hud.hold("menu", false));
   };
 
-  const keepOpen = () => r.setHudPinned(true);
-  const release = () => r.setHudPinned(false);
+  const pillHold = (key: string) => ({
+    onMouseEnter: () => r.hud.hold(key, true),
+    onMouseLeave: () => r.hud.hold(key, false),
+  });
 
   // Scrubber preview follows the drag value first, then the hovered track position.
   const preview = () => {
@@ -117,17 +119,16 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           </View>
         )}
       </If>
-      {/* Top bar: leaves room for the window controls and drags the window. */}
+      {/* Top bar: sits inside the content area below the system title bar. */}
       <View
-        desktop={{ windowDrag: true }}
         style={{
           position: "absolute",
           top: 0,
           left: 0,
           right: 0,
-          paddingTop: Math.max(titleBar().height, 8) + 4,
-          paddingLeft: Math.max(titleBar().left, 8) + 8,
-          paddingRight: Math.max(titleBar().right, 8) + 8,
+          paddingTop: 12,
+          paddingLeft: 16,
+          paddingRight: 16,
           paddingBottom: 8,
           flexDirection: "row",
           alignItems: "center",
@@ -135,8 +136,8 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           pointerEvents: "box-none",
         }}
       >
-        <HudPill visible={visible()} edge="top" onMouseEnter={keepOpen} onMouseLeave={release} class="max-w-[55%]">
-          <IconButton icon="x" label="Close book (Esc)" onPress={props.onClose} />
+        <HudPill visible={visible()} edge="top" {...pillHold("title")} class="max-w-[55%] p-1">
+          <IconButton icon="x" label="Close book" tooltipPlacement="bottom" onPress={props.onClose} />
           <View class="min-w-0 shrink px-1 gap-0.5">
             <Text class="line-clamp-1 text-xs font-semibold text-reader-foreground">
               {info()?.title ?? ""}
@@ -149,11 +150,12 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
 
         <View style={{ flex: 1, pointerEvents: "none" }} />
 
-        <HudPill visible={visible()} edge="top" onMouseEnter={keepOpen} onMouseLeave={release}>
-          <IconButton icon="layoutGrid" label="Thumbnail overview (T)" onPress={r.toggleThumbnails} />
+        <HudPill visible={visible()} edge="top" testID="reader-hud-tools" {...pillHold("tools")} class="p-1">
+          <IconButton icon="layoutGrid" label="Thumbnail overview (T)" tooltipPlacement="bottom" onPress={r.toggleThumbnails} />
           <IconButton
             icon="search"
             label="Image loupe (U)"
+            tooltipPlacement="bottom"
             variant={r.isLoupeActive() ? "hudActive" : "hud"}
             selected={r.isLoupeActive()}
             onPress={r.toggleLoupe}
@@ -164,6 +166,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               <IconButton
                 icon={layout().icon}
                 label={layout().label}
+                tooltipPlacement="bottom"
                 variant={r.settings().layout === layout().id ? "hudActive" : "hud"}
                 selected={r.settings().layout === layout().id}
                 onPress={() => r.updateSettings({ layout: layout().id })}
@@ -178,10 +181,11 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             size="sm"
             onPress={r.toggleDirection}
           />
-          <IconButton icon="fit" label="Fit mode" onPress={openFitMenu} />
+          <IconButton icon="fit" label="Fit mode" tooltipPlacement="bottom" onPress={openFitMenu} />
           <IconButton
             icon={isFullScreen() ? "minimize" : "maximize"}
             label={isFullScreen() ? "Exit full screen" : "Enter full screen"}
+            tooltipPlacement="bottom"
             onPress={props.onToggleFullScreen}
           />
         </HudPill>
@@ -199,11 +203,10 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         }}
       >
         <HudPill
-          visible={visible() || r.isHudPinned()}
+          visible={visible()}
           edge="bottom"
-          onMouseEnter={keepOpen}
-          onMouseLeave={release}
-          class="w-[560px] max-w-full px-3 py-1.5 gap-1"
+          {...pillHold("scrubber")}
+          class="w-[560px] max-w-full p-1.5"
         >
           <IconButton icon="chevronsLeft" label="First page (Home)" disabled={atStart()} onPress={r.firstPage} />
           <IconButton
@@ -229,9 +232,13 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               value={scrub() ?? r.currentPage()}
               disabled={count() <= 1}
               accessibilityLabel="Page"
-              onChange={(v) => scrub.set(v)}
+              onChange={(v) => {
+                scrub.set(v);
+                r.hud.hold("scrub", true);
+              }}
               onChangeEnd={(v) => {
                 scrub.set(null);
+                r.hud.hold("scrub", false);
                 r.goToPage(v);
               }}
             />

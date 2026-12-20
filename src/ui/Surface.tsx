@@ -8,12 +8,14 @@ export function HudPill(props: {
   edge: "top" | "bottom";
   children: JSX.Element;
   class?: string;
+  testID?: string;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
 }) {
   const offset = () => (props.visible ? 0 : props.edge === "top" ? -8 : 8);
   return (
     <View
+      testID={props.testID}
       onMouseEnter={props.onMouseEnter}
       onMouseLeave={props.onMouseLeave}
       style={{
@@ -29,7 +31,7 @@ export function HudPill(props: {
         glassTintColor: token("reader-hud"),
         backdropFilter: "blur(20px)",
       }}
-      class={`flex-row items-center gap-1.5 border border-reader-hud-border bg-reader-hud/85 px-2 py-1 shadow-lg ${props.class ?? ""}`}
+      class={`flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/85 shadow-lg ${props.class ?? ""}`}
     >
       {props.children}
     </View>

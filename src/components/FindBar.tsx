@@ -1,6 +1,5 @@
 import { effect, keymap, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
-import { titleBar } from "nsh/desktop";
 import { useReader } from "../reader";
 import { IconButton } from "../ui/Button";
 
@@ -51,7 +50,7 @@ export function FindBar() {
       testID="find-bar"
       style={{
         position: "absolute",
-        top: Math.max(titleBar().height, 8) + 12,
+        top: 12,
         left: 0,
         right: 0,
         alignItems: "center",
@@ -66,7 +65,7 @@ export function FindBar() {
           glassTintColor: token("reader-hud"),
           backdropFilter: "blur(20px)",
         }}
-        class="w-[440px] max-w-[90%] flex-row items-center gap-1.5 border border-reader-hud-border bg-reader-hud/90 px-2 py-1 shadow-lg"
+        class="w-[440px] max-w-[90%] flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/90 p-1 shadow-lg"
       >
         <Input
           defaultValue=""

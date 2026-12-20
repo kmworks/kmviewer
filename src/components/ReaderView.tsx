@@ -1,8 +1,8 @@
-import { cleanup, effect, keymap, Text, token, View } from "nsh";
+import { cleanup, effect, keymap, signal, Text, token, View } from "nsh";
 import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
-import { preferences } from "../store";
+import { isSettingsOpenFor } from "../store";
 import { Button } from "../ui/Button";
 import { ContinuousViewport } from "./ContinuousViewport";
 import { FindBar } from "./FindBar";
@@ -12,47 +12,17 @@ import { ReaderBackdrop } from "./ReaderBackdrop";
 import { ReaderHud } from "./ReaderHud";
 import { ThumbnailGrid } from "./ThumbnailGrid";
 
-const HUD_IDLE_MS = 2600;
-
 /** The open book: viewport, auto-hiding HUD, keyboard shortcuts and context menu. */
-export function ReaderView(props: { onToggleFullScreen: () => void }) {
+export function ReaderView(props: { windowId: string; onToggleFullScreen: () => void }) {
   const r = useReader();
   const win = currentWindow();
-  let hideTimer: ReturnType<typeof setTimeout> | null = null;
-
+  const height = signal(0);
   const fullScreen = () => win.state()?.mode === "fullScreen";
-  const keepHudInFullScreen = () => fullScreen() && preferences().alwaysShowHudFullscreen;
-  const hidePointer = () => fullScreen() && preferences().hideCursorFullscreen && !r.hudVisible();
-
-  const scheduleHide = () => {
-    if (hideTimer) clearTimeout(hideTimer);
-    hideTimer = null;
-    if (keepHudInFullScreen()) return;
-    hideTimer = setTimeout(() => {
-      hideTimer = null;
-      if (!keepHudInFullScreen()) r.setHudVisible(false);
-    }, HUD_IDLE_MS);
-  };
-
-  const interact = () => {
-    if (!r.hudVisible()) r.setHudVisible(true);
-    scheduleHide();
-  };
 
   effect(() => {
-    scheduleHide();
-    const stopMode = win.on("modeChange", () => {
-      if (keepHudInFullScreen()) {
-        if (hideTimer) clearTimeout(hideTimer);
-        hideTimer = null;
-        r.setHudVisible(true);
-      } else {
-        scheduleHide();
-      }
-    });
+    const stopMode = win.on("modeChange", () => r.hud.syncMode());
     cleanup(() => {
       stopMode();
-      if (hideTimer) clearTimeout(hideTimer);
       r.stopSpeaking();
       r.flushProgressSave();
     });
@@ -109,8 +79,8 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
         "[": idle(r.rotateLeft),
         "]": idle(r.rotateRight),
         "\\": idle(r.resetRotation),
-        h: idle(r.toggleHud),
-        tab: idle(r.toggleHud),
+        h: idle(r.hud.toggle),
+        tab: idle(r.hud.toggle),
         "mod+g": idle(() => r.setGoToOpen(true)),
         "mod+s": idle(() => void r.exportPage(r.currentSpread()?.pages[0] ?? r.currentPage())),
         "mod+shift+c": idle(() => void r.copyPageImage(r.currentSpread()?.pages[0] ?? r.currentPage())),
@@ -124,14 +94,20 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
         "mod+minus": idle(r.zoomOut),
         "mod+0": idle(r.resetZoom),
         f: idle(props.onToggleFullScreen),
+        // Escape unwinds one layer at a time: dialogs, overlays, text
+        // selection, full screen, and only then closes the book.
         escape: () => {
+          if (r.isGoToOpen() || r.isNotesOpen() || r.passwordPrompt() || isSettingsOpenFor(props.windowId)) return;
           if (r.isThumbnailsOpen() || r.isFindOpen()) return;
           if (r.textSelection()) {
             r.clearTextSelection();
             return;
           }
-          if (r.hudVisible() === false) r.setHudVisible(true);
-          else r.closeBook();
+          if (fullScreen()) {
+            props.onToggleFullScreen();
+            return;
+          }
+          r.closeBook();
         },
       },
       opts,
@@ -247,20 +223,18 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
   return (
     <View
       class="flex-1 bg-reader-canvas"
-      style={{ cursor: hidePointer() ? "none" : "default" }}
+      style={{ cursor: r.hud.cursorHidden() ? "none" : "default" }}
       accessibilityLabel={pageRange()}
+      onLayout={(e) => height.set(e.bounds.size.height)}
       onContextMenu={(e) => void Menu.popup(contextMenu(), e.pagePosition)}
-      onMouseMove={(e) => {
-        const y = e.pagePosition.y;
-        if (y < 64) interact();
-      }}
+      onMouseMove={(e) => r.hud.pointerMove(e.position.y, height())}
     >
       <ReaderBackdrop />
 
       {r.settings().layout === "continuous" ? (
-        <ContinuousViewport onInteract={interact} />
+        <ContinuousViewport onToggleHud={r.hud.toggle} />
       ) : (
-        <PagedViewport onInteract={interact} />
+        <PagedViewport onToggleHud={r.hud.toggle} />
       )}
 
       <If when={!r.isThumbnailsOpen()}>
@@ -268,7 +242,7 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
       </If>
 
       {/* Quiet shortcut hint shown only on the first page while HUD is visible. */}
-      <If when={r.hudVisible() && !r.isThumbnailsOpen() && r.currentPage() === 0 && r.settings().layout !== "continuous"}>
+      <If when={r.hud.visible() && !r.isThumbnailsOpen() && r.currentPage() === 0 && r.settings().layout !== "continuous"}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
           <View class="rounded-full bg-reader-hud/70 px-3 py-1">
             <Text class="text-[11px] text-reader-muted">
@@ -294,7 +268,7 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
               glassTintColor: token("reader-hud"),
               backdropFilter: "blur(20px)",
             }}
-            class="flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/90 px-1.5 py-1 shadow-lg"
+            class="flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/90 p-1 shadow-lg"
           >
             <Button label="Copy" icon="copy" variant="hud" size="sm" onPress={() => void r.copySelectedText()} />
             <Button label="Speak" icon="volume" variant="hud" size="sm" onPress={r.speakSelectedText} />

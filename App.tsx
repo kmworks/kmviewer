@@ -250,7 +250,7 @@ function Root() {
           { type: "separator" },
           { label: "Thumbnail Overview", shortcut: "mod+t", disabled: !open, onSelect: r.toggleThumbnails },
           { label: "Image Loupe", shortcut: "mod+u", checked: open && r.isLoupeActive(), disabled: !open, onSelect: r.toggleLoupe },
-          { label: "Toggle Controls", shortcut: "h", disabled: !open, onSelect: r.toggleHud },
+          { label: "Toggle Controls", shortcut: "h", disabled: !open, onSelect: r.hud.toggle },
           { type: "separator" },
           { role: "toggleFullScreen" },
         ],
@@ -338,7 +338,7 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
       minSize={{ width: 560, height: 420 }}
       restoreBounds={isMain}
       defaultPosition={isMain ? undefined : "center"}
-      titleBar={{ style: "hidden", height: 40 }}
+      titleBar={{ style: "default" }}
     >
       <ReaderContext.Provider value={store}>
         <App windowId={props.id} />
@@ -376,7 +376,11 @@ function App(props: { windowId: string }) {
         if (uri) void r.openBook(Comic.pathFromUri(uri));
       }}
     >
-      {r.currentBook() ? <ReaderView onToggleFullScreen={toggleFullScreen} /> : <WelcomeView />}
+      {r.currentBook() ? (
+        <ReaderView windowId={props.windowId} onToggleFullScreen={toggleFullScreen} />
+      ) : (
+        <WelcomeView windowId={props.windowId} />
+      )}
 
       <If when={r.currentBook() !== null && r.loadError()}>
         <View style={{ position: "absolute", top: 64, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>

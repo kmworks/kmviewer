@@ -55,6 +55,9 @@ export function setSettingsOpen(open: boolean) {
   settingsWindowSignal.set(open ? activeWindowSignal() : null);
 }
 
+/** Menu target while no reader window is open; never inserted into `stores`. */
+let idleReader: ReaderStore | null = null;
+
 /** The reader session of the focused window (or the first open one). */
 export function activeReader(): ReaderStore {
   const list = windowsSignal();
@@ -62,7 +65,16 @@ export function activeReader(): ReaderStore {
   if (active && list.some((w) => w.id === activeWindowSignal())) return active;
   const first = list[0] ? stores.get(list[0].id) : undefined;
   if (first) return first;
-  return getReaderStore("main");
+  idleReader ??= createReaderStore({
+    onSessionChange: () => {},
+    refreshRecent,
+    sessionPasswords,
+    preferences: () => preferencesSignal(),
+    liveTextEnabled: () => preferencesSignal().liveText,
+    isFullScreen: () => false,
+    setFullScreen: () => {},
+  });
+  return idleReader;
 }
 
 /** Returns (creating on first use) the reader session for window `id`. */
@@ -73,7 +85,10 @@ export function getReaderStore(id: string): ReaderStore {
       onSessionChange: scheduleSessionSave,
       refreshRecent,
       sessionPasswords,
+      preferences: () => preferencesSignal(),
       liveTextEnabled: () => preferencesSignal().liveText,
+      isFullScreen: () => Window.get(id)?.state()?.mode === "fullScreen",
+      setFullScreen: (on) => Window.get(id)?.setMode(on ? "fullScreen" : "normal"),
     });
     stores.set(id, store);
   }
@@ -138,6 +153,7 @@ export function clearWindowInitialPath(id: string) {
 export function closeReaderWindow(id: string) {
   const store = stores.get(id);
   store?.flushProgressSave();
+  store?.dispose();
   stores.delete(id);
   const next = windowsSignal().filter((w) => w.id !== id);
   batch(() => {

@@ -9,7 +9,7 @@ const OVERSCAN_VIEWPORTS = 2.5;
 
 /** Vertical continuous (webtoon) reader: native zoomable scroll view with
  * windowed page rendering driven by header-probed aspect ratios. */
-export function ContinuousViewport(props: { onInteract: () => void }) {
+export function ContinuousViewport(props: { onToggleHud: () => void }) {
   const r = useReader();
   let scrollRef: ScrollRef | undefined;
   const viewport = signal({ width: 0, height: 0 });
@@ -95,8 +95,7 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
     <View
       class="flex-1 bg-transparent"
       onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
-      onMouseMove={() => props.onInteract()}
-      onPress={() => props.onInteract()}
+      onPress={() => props.onToggleHud()}
     >
       <Scroll
         ref={(r) => (scrollRef = r)}
@@ -121,7 +120,7 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
                 height: Math.max(1, metrics().heights[metrics().posOf.get(index()) ?? 0] ?? 1),
               }}
             >
-              <PageImage index={index()} rotation={r.settings().rotation} fit="contain" fade={false} class="size-full" />
+              <PageImage index={index()} rotation={r.settings().rotation} fit="contain" fade={false} interactive={true} class="size-full" />
               <PageTextLayer index={index()} rotation={r.settings().rotation} />
             </View>
           )}

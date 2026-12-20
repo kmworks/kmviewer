@@ -1,32 +1,75 @@
-import { Image, platform, Scroll, Text, token, View } from "nsh";
-import { Menu, revealPath, titleBar } from "nsh/desktop";
+import { effect, Image, keymap, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { Menu, revealPath } from "nsh/desktop";
 import type { RecentBook } from "kmviewer-native";
 import { useReader } from "../reader";
-import { openNewWindow, pickAndOpenFile, pickAndOpenFolder, recentBooks, removeRecent } from "../store";
+import {
+  isSettingsOpenFor,
+  openNewWindow,
+  pickAndOpenFile,
+  pickAndOpenFolder,
+  recentBooks,
+  removeRecent,
+} from "../store";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { sizes } from "../ui/tokens";
 
 const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "Folders"];
+const CARD_STEP = 124 + 16;
 
-/** Landing screen: drop zone, file/folder pickers and recent books. */
-export function WelcomeView() {
+/** Landing screen: drop zone, file/folder pickers and recent books. Sits
+ * below the system title bar and stays fully keyboard-operable. */
+export function WelcomeView(props: { windowId: string }) {
   const r = useReader();
   const recents = () => recentBooks();
+  const selected = signal(0);
+  const listWidth = signal(0);
+  const cols = () => Math.max(1, Math.floor((listWidth() + 16) / CARD_STEP));
+  const selectedIndex = () => Math.min(selected(), Math.max(0, recents().length - 1));
+
+  effect(() => {
+    const idle = () =>
+      !untracked(r.isLoading) && !untracked(r.passwordPrompt) && !isSettingsOpenFor(props.windowId);
+    const move = (delta: number) => {
+      if (!idle()) return;
+      const count = untracked(recents).length;
+      if (count === 0) return;
+      selected.set(Math.max(0, Math.min(count - 1, untracked(selectedIndex) + delta)));
+    };
+    const openSelected = () => {
+      if (!idle()) return;
+      const list = untracked(recents);
+      const book = list[untracked(selectedIndex)];
+      if (book) void r.openBook(book.path);
+      else void pickAndOpenFile();
+    };
+    keymap.bind(
+      {
+        o: () => {
+          if (idle()) void pickAndOpenFile();
+        },
+        "shift+o": () => {
+          if (idle()) void pickAndOpenFolder();
+        },
+        left: () => move(-1),
+        right: () => move(1),
+        up: () => move(-cols()),
+        down: () => move(cols()),
+        home: () => {
+          if (idle()) selected.set(0);
+        },
+        end: () => {
+          if (idle()) selected.set(Math.max(0, untracked(recents).length - 1));
+        },
+        enter: openSelected,
+        space: openSelected,
+      },
+      { when: "notEditing", overFocused: "pointer" },
+    );
+  });
+
   return (
     <View class="flex-1 bg-background">
-      <View
-        desktop={{ windowDrag: true }}
-        style={{
-          height: Math.max(titleBar().height, 36),
-          paddingLeft: Math.max(titleBar().left, 12) + 8,
-          paddingRight: Math.max(titleBar().right, 12) + 8,
-        }}
-        class="flex-row items-center border-b border-border"
-      >
-        <Text class="text-xs font-semibold text-muted-foreground">KMViewer</Text>
-      </View>
-
       <Scroll
         class="flex-1"
         contentStyle={{ flexGrow: 1, justifyContent: "center", padding: 32, gap: 32, alignItems: "center" }}
@@ -92,15 +135,26 @@ export function WelcomeView() {
 
           <If when={recents().length > 0}>
             <View class="gap-3">
-              <View class="flex-row items-baseline justify-between">
+              <View class="flex-row items-baseline justify-between gap-4">
                 <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">
                   Recent
                 </Text>
-                <Text class="text-xs text-muted-foreground">{`${recents().length} books`}</Text>
+                <Text class="shrink text-right text-[11px] text-muted-foreground">
+                  {`${recents().length} ${recents().length === 1 ? "book" : "books"} · ← → select · Return open · O open file`}
+                </Text>
               </View>
-              <View class="flex-row flex-wrap gap-4">
+              <View
+                class="flex-row flex-wrap gap-4"
+                onLayout={(e) => listWidth.set(e.bounds.size.width)}
+              >
                 <Each of={recents()} key={(book) => book.path}>
-                  {(book) => <RecentCard book={book()} onOpen={() => void r.openBook(book().path)} />}
+                  {(book, i) => (
+                    <RecentCard
+                      book={book()}
+                      selected={selectedIndex() === i()}
+                      onOpen={() => void r.openBook(book().path)}
+                    />
+                  )}
                 </Each>
               </View>
             </View>
@@ -111,7 +165,7 @@ export function WelcomeView() {
   );
 }
 
-function RecentCard(props: { book: RecentBook; onOpen: () => void }) {
+function RecentCard(props: { book: RecentBook; selected: boolean; onOpen: () => void }) {
   const progress = () =>
     props.book.pageCount > 0 ? Math.min(1, (props.book.lastPage + 1) / props.book.pageCount) : 0;
   const subtitle = () => `Page ${props.book.lastPage + 1} of ${props.book.pageCount}`;
@@ -120,6 +174,7 @@ function RecentCard(props: { book: RecentBook; onOpen: () => void }) {
     <View
       role="button"
       accessibilityLabel={`${props.book.title}, ${subtitle()}`}
+      accessibilityState={{ selected: props.selected }}
       onPress={props.onOpen}
       onContextMenu={(e) =>
         void Menu.popup(
@@ -135,7 +190,9 @@ function RecentCard(props: { book: RecentBook; onOpen: () => void }) {
           e.pagePosition,
         )
       }
-      class="w-[124px] gap-2 rounded-(--radius) p-1.5 hover:bg-accent active:opacity-80"
+      class={`w-[124px] gap-2 rounded-(--radius) border-2 p-1.5 hover:bg-accent active:opacity-80 ${
+        props.selected ? "border-primary bg-accent" : "border-transparent"
+      }`}
       style={{
         transitionProperty: "background-color, opacity",
         transitionDuration: 100,

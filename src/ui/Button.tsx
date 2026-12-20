@@ -13,10 +13,11 @@ const containerClasses: Record<ButtonVariant, string> = {
     "flex-row items-center justify-center gap-1.5 rounded-(--radius) border border-border bg-secondary hover:bg-accent active:opacity-80 disabled:opacity-40",
   ghost:
     "flex-row items-center justify-center gap-1.5 rounded-(--radius) hover:bg-accent active:opacity-80 disabled:opacity-40",
+  // Capsule highlights match the fully rounded HUD pills they sit inside.
   hud:
-    "flex-row items-center justify-center gap-1.5 rounded-(--radius) hover:bg-reader-hud-hover active:bg-reader-hud-active disabled:opacity-40",
+    "flex-row items-center justify-center gap-1.5 rounded-full hover:bg-reader-hud-hover active:bg-reader-hud-active disabled:opacity-40",
   hudActive:
-    "flex-row items-center justify-center gap-1.5 rounded-(--radius) bg-primary hover:opacity-90 active:opacity-80 disabled:opacity-40",
+    "flex-row items-center justify-center gap-1.5 rounded-full bg-primary hover:opacity-90 active:opacity-80 disabled:opacity-40",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
@@ -25,6 +26,7 @@ const sizeClasses: Record<ButtonSize, string> = {
 };
 
 const transition = {
+  borderCurve: "continuous" as const,
   transitionProperty: "opacity, background-color",
   transitionDuration: motion.press,
   transitionTimingFunction: "ease-out" as const,
@@ -87,6 +89,7 @@ export function IconButton(props: {
   icon: IconName;
   label: string;
   variant?: ButtonVariant;
+  tooltipPlacement?: "top" | "bottom";
   disabled?: boolean;
   selected?: boolean;
   onPress: () => void;
@@ -100,7 +103,11 @@ export function IconButton(props: {
       selected={props.selected}
       accessibilityLabel={props.label}
       tooltip={
-        <Tooltip class="rounded-(--radius) border border-reader-hud-border bg-popover px-2 py-1 shadow-md">
+        <Tooltip
+          placement={props.tooltipPlacement ?? "top"}
+          offset={6}
+          class="rounded-(--radius) border border-reader-hud-border bg-popover px-2 py-1 shadow-md"
+        >
           <Text class="text-xs text-popover-foreground">{props.label}</Text>
         </Tooltip>
       }

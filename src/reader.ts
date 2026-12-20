@@ -1,10 +1,11 @@
 // Per-window reader session: owns one window's open book, reader settings,
 // page position, overlays, Live Text selection and Find state.
 
-import { batch, Clipboard, computed, context, signal, untracked } from "nsh";
+import { batch, Clipboard, context, signal, untracked } from "nsh";
 import { pickSavePath, revealPath } from "nsh/desktop";
 import {
   Comic,
+  type AppPreferences,
   type ComicBook,
   type BookInfo,
   type PageSize,
@@ -12,6 +13,7 @@ import {
   type TextBlock,
   type TextSearchHit,
 } from "kmviewer-native";
+import { createHudController } from "./hud";
 import { buildSpreads, spreadIndexOf, visiblePageIndices } from "./spread";
 import { type NormRect, rectsIntersect, rotateNormRect } from "./text";
 
@@ -41,8 +43,28 @@ export interface ReaderHost {
   refreshRecent: () => Promise<void>;
   /** Archive passwords remembered for this app run, shared across windows. */
   sessionPasswords: Map<string, string>;
+  /** App-wide preferences (read reactively). */
+  preferences: () => AppPreferences;
   /** Whether text recognition is enabled in app preferences. */
   liveTextEnabled: () => boolean;
+  /** Whether this store's window is currently in full screen. */
+  isFullScreen: () => boolean;
+  /** Switches this store's window in or out of full screen. */
+  setFullScreen: (on: boolean) => void;
+}
+
+/** Reference-equality memo over signal reads. Used instead of `computed` in
+ * long-lived stores: a `computed` belongs to whichever component or effect
+ * created the store and silently freezes once that owner is disposed. */
+function memoize<A extends readonly unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  let lastArgs: A | null = null;
+  let lastResult: R;
+  return (...args: A) => {
+    if (lastArgs && args.every((a, i) => Object.is(a, lastArgs![i]))) return lastResult;
+    lastArgs = args;
+    lastResult = fn(...args);
+    return lastResult;
+  };
 }
 
 function emptySizes(count: number): PageSize[] {
@@ -86,8 +108,7 @@ export function createReaderStore(host: ReaderHost) {
   const pathsSignal = signal<Record<number, string>>({});
   const settingsSignal = signal<ReaderSettings>(DEFAULT_SETTINGS);
   const zoomSignal = signal(1);
-  const hudSignal = signal(true);
-  const hudPinnedSignal = signal(false);
+  const hud = createHudController({ isFullScreen: host.isFullScreen, preferences: host.preferences });
   const goToOpenSignal = signal(false);
   const dragOverSignal = signal(false);
   const scrollRequestSignal = signal(0);
@@ -116,28 +137,38 @@ export function createReaderStore(host: ReaderHost) {
   const mountedBlocks = new Map<number, TextBlock[]>();
   let searchToken = 0;
 
-  const hiddenPageSet = computed(() => new Set(settingsSignal().hiddenPages));
-  const visiblePages = computed(() => {
-    const info = infoSignal();
-    if (!info) return [];
-    return visiblePageIndices(info.pageCount, hiddenPageSet());
-  });
-  const spreads = computed(() => {
-    const info = infoSignal();
+  const hiddenPageSet = memoize((pages: readonly number[]) => new Set(pages));
+  const hiddenPages = () => hiddenPageSet(settingsSignal().hiddenPages);
+  const visiblePages = memoize((info: BookInfo | null, hidden: Set<number>) =>
+    info ? visiblePageIndices(info.pageCount, hidden) : [],
+  );
+  const visiblePageList = () => visiblePages(infoSignal(), hiddenPages());
+  const spreads = memoize(
+    (
+      info: BookInfo | null,
+      sizes: PageSize[],
+      doublePage: boolean,
+      coverAlone: boolean,
+      spreadOffset: boolean,
+      hidden: Set<number>,
+      rotation: number,
+    ) =>
+      info ? buildSpreads(info.pageCount, sizes, doublePage, coverAlone, spreadOffset, hidden, rotation) : [],
+  );
+  const spreadList = () => {
     const s = settingsSignal();
-    if (!info) return [];
-    return buildSpreads(
-      info.pageCount,
+    return spreads(
+      infoSignal(),
       sizesSignal(),
       s.layout === "double",
       s.coverAlone,
       s.spreadOffset,
-      hiddenPageSet(),
+      hiddenPages(),
       s.rotation,
     );
-  });
-  const currentSpreadIndex = computed(() => spreadIndexOf(spreads(), pageSignal()));
-  const currentSpread = computed(() => spreads()[currentSpreadIndex()]);
+  };
+  const currentSpreadIndex = () => spreadIndexOf(spreadList(), pageSignal());
+  const currentSpread = () => spreadList()[currentSpreadIndex()];
 
   function scheduleProgressSave() {
     if (saveTimer) clearTimeout(saveTimer);
@@ -223,11 +254,13 @@ export function createReaderStore(host: ReaderHost) {
         pathsSignal.set(info.coverPath ? { 0: info.coverPath } : {});
         settingsSignal.set(info.settings);
         zoomSignal.set(1);
-        hudSignal.set(true);
         thumbnailsOpenSignal.set(false);
         loupeActiveSignal.set(false);
         loadingSignal.set(false);
+        // Fresh epoch so every page view reloads for the new book session.
+        reloadEpochSignal.update((n) => n + 1);
       });
+      hud.reset();
       next.prefetch(initial);
       host.onSessionChange();
       void host.refreshRecent();
@@ -259,13 +292,15 @@ export function createReaderStore(host: ReaderHost) {
       sizesSignal.set([]);
       pathsSignal.set({});
       zoomSignal.set(1);
-      hudSignal.set(true);
       goToOpenSignal.set(false);
       thumbnailsOpenSignal.set(false);
       loupeActiveSignal.set(false);
       notesOpenSignal.set(false);
       loadingSignal.set(false);
     });
+    hud.reset();
+    // Never leave the welcome screen stranded in full screen.
+    if (host.isFullScreen()) host.setFullScreen(false);
     host.onSessionChange();
     void host.refreshRecent();
   }
@@ -275,7 +310,7 @@ export function createReaderStore(host: ReaderHost) {
     const book = bookSignal();
     if (!info || !book) return;
     const clamped = Math.max(0, Math.min(info.pageCount - 1, Math.round(index)));
-    const target = nearestVisiblePage(clamped, visiblePages(), options?.direction ?? 1);
+    const target = nearestVisiblePage(clamped, visiblePageList(), options?.direction ?? 1);
     batch(() => {
       pageSignal.set(target);
       scrollRequestSignal.update((n) => n + 1);
@@ -288,7 +323,7 @@ export function createReaderStore(host: ReaderHost) {
   function stepReading(delta: 1 | -1) {
     const info = infoSignal();
     if (!info) return;
-    const visible = visiblePages();
+    const visible = visiblePageList();
     if (visible.length === 0) return;
     if (settingsSignal().layout === "continuous") {
       const pos = Math.max(0, visible.indexOf(pageSignal()));
@@ -296,7 +331,7 @@ export function createReaderStore(host: ReaderHost) {
       if (next !== undefined) goToPage(next, { direction: delta });
       return;
     }
-    const list = spreads();
+    const list = spreadList();
     const next = currentSpreadIndex() + delta;
     if (next < 0 || next >= list.length) return;
     goToPage(list[next].pages[0], { direction: delta });
@@ -305,7 +340,7 @@ export function createReaderStore(host: ReaderHost) {
   function shiftSpread(delta: 1 | -1) {
     const s = settingsSignal();
     if (s.layout !== "double") return;
-    const visible = visiblePages();
+    const visible = visiblePageList();
     if (visible.length === 0) return;
     const anchor = currentSpread()?.pages[0] ?? pageSignal();
     const pos = Math.max(0, visible.indexOf(anchor));
@@ -387,9 +422,9 @@ export function createReaderStore(host: ReaderHost) {
 
   function hideCurrentPage() {
     const anchor = currentSpread()?.pages[0] ?? pageSignal();
-    const before = visiblePages().length;
+    const before = visiblePageList().length;
     hidePages([anchor]);
-    if (visiblePages().length < before) showNotice(`Hid page ${anchor + 1} · undo in Thumbnail Overview`);
+    if (visiblePageList().length < before) showNotice(`Hid page ${anchor + 1} · undo in Thumbnail Overview`);
     else showNotice("Cannot hide the last visible page");
   }
 
@@ -455,7 +490,7 @@ export function createReaderStore(host: ReaderHost) {
       findProgressSignal.set(null);
       return;
     }
-    const visible = visiblePages();
+    const visible = visiblePageList();
     const total = visible.length;
     const visibleSet = new Set(visible);
     const all = book.info.pageCount;
@@ -501,8 +536,7 @@ export function createReaderStore(host: ReaderHost) {
     loadedPaths: () => pathsSignal(),
     settings: () => settingsSignal(),
     zoom: () => zoomSignal(),
-    hudVisible: () => hudSignal() || hudPinnedSignal(),
-    isHudPinned: () => hudPinnedSignal(),
+    hud,
     isGoToOpen: () => goToOpenSignal(),
     isDragOver: () => dragOverSignal(),
     scrollRequest: () => scrollRequestSignal(),
@@ -512,17 +546,14 @@ export function createReaderStore(host: ReaderHost) {
     passwordPrompt: () => passwordPromptSignal(),
     notice: () => noticeSignal(),
     reloadEpoch: () => reloadEpochSignal(),
-    hiddenPageSet,
-    visiblePages,
-    spreads,
+    hiddenPageSet: hiddenPages,
+    visiblePages: visiblePageList,
+    spreads: spreadList,
     currentSpreadIndex,
     currentSpread,
     knownPagePath: (index: number) => pathsSignal()[index],
 
     // Chrome & overlays
-    setHudVisible: (visible: boolean) => hudSignal.set(visible),
-    toggleHud: () => hudSignal.update((v) => !v),
-    setHudPinned: (pinned: boolean) => hudPinnedSignal.set(pinned),
     setDragOver: (over: boolean) => dragOverSignal.set(over),
     setGoToOpen: (open: boolean) => goToOpenSignal.set(open),
     setThumbnailsOpen: (open: boolean) => thumbnailsOpenSignal.set(open),
@@ -556,11 +587,11 @@ export function createReaderStore(host: ReaderHost) {
     shiftSpread,
     shiftVisual,
     firstPage: () => {
-      const visible = visiblePages();
+      const visible = visiblePageList();
       if (visible.length > 0) goToPage(visible[0], { direction: -1 });
     },
     lastPage: () => {
-      const visible = visiblePages();
+      const visible = visiblePageList();
       if (visible.length > 0) goToPage(visible[visible.length - 1], { direction: 1 });
     },
 
@@ -613,7 +644,7 @@ export function createReaderStore(host: ReaderHost) {
           infoSignal.set(info);
           sizesSignal.set(info.sizes.length === info.pageCount ? info.sizes : emptySizes(info.pageCount));
           pathsSignal.set({});
-          pageSignal.set(nearestVisiblePage(pageSignal(), visiblePageIndices(info.pageCount, hiddenPageSet()), 1));
+          pageSignal.set(nearestVisiblePage(pageSignal(), visiblePageIndices(info.pageCount, hiddenPages()), 1));
           reloadEpochSignal.update((n) => n + 1);
         });
         book.prefetch(pageSignal());
@@ -674,6 +705,17 @@ export function createReaderStore(host: ReaderHost) {
     },
     runFind,
     stepFind,
+
+    /** Releases timers when the owning window closes. */
+    dispose: () => {
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = null;
+      if (noticeTimer) clearTimeout(noticeTimer);
+      noticeTimer = null;
+      searchToken++;
+      hud.dispose();
+      Comic.stopSpeaking();
+    },
   };
 
   return store;
@@ -682,11 +724,26 @@ export function createReaderStore(host: ReaderHost) {
 export type ReaderStore = ReturnType<typeof createReaderStore>;
 
 /** Default store used only when a component renders outside a `<Window>` provider. */
+const FALLBACK_PREFERENCES: AppPreferences = {
+  constrainUpscale: false,
+  swipePaging: true,
+  hideCursorFullscreen: true,
+  alwaysShowHudFullscreen: false,
+  loupeDiameter: 200,
+  loupeZoom: 2,
+  backgroundStyle: "dark",
+  liveText: true,
+  reopenWindows: true,
+};
+
 const fallbackHost: ReaderHost = {
   onSessionChange: () => {},
   refreshRecent: async () => {},
   sessionPasswords: new Map(),
+  preferences: () => FALLBACK_PREFERENCES,
   liveTextEnabled: () => true,
+  isFullScreen: () => false,
+  setFullScreen: () => {},
 };
 
 export const ReaderContext = context<ReaderStore>(createReaderStore(fallbackHost));

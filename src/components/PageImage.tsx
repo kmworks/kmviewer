@@ -1,5 +1,7 @@
-import { Image, resource, signal, Text, View } from "nsh";
+import { Image, resource, signal, Text, token, View } from "nsh";
 import { useReader } from "../reader";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { motion } from "../ui/tokens";
 
 /** Loads one comic page through the native cache and draws it into its box.
@@ -10,6 +12,8 @@ export function PageImage(props: {
   fade?: boolean;
   /** Clockwise rotation in degrees: 0, 90, 180 or 270. */
   rotation?: number;
+  /** Shows a Retry button on load failure (main reading viewports). */
+  interactive?: boolean;
   class?: string;
 }) {
   const r = useReader();
@@ -61,7 +65,15 @@ export function PageImage(props: {
         if (cur.width !== width || cur.height !== height) box.set({ width, height });
       }}
     >
-      <If when={page()} else={<PagePlaceholder error={page.error() ? String(page.error()) : null} />}>
+      <If
+        when={page()}
+        else={
+          <PagePlaceholder
+            error={page.error() ? String(page.error()) : null}
+            onRetry={props.interactive ? () => page.refetch() : undefined}
+          />
+        }
+      >
         {(loaded) =>
           quarterTurn() ? (
             <If when={box().width > 0 && box().height > 0}>
@@ -87,12 +99,21 @@ export function PageImage(props: {
   );
 }
 
-function PagePlaceholder(props: { error: string | null }) {
+function PagePlaceholder(props: { error: string | null; onRetry?: () => void }) {
   return (
-    <View class="flex-1 items-center justify-center p-4">
-      <If when={props.error}>
-        <Text class="text-xs text-destructive">{props.error}</Text>
-      </If>
+    <View class="flex-1 items-center justify-center gap-3 p-4">
+      {props.error ? (
+        <>
+          <Text class="text-center text-xs text-destructive">{props.error}</Text>
+          <If when={props.onRetry}>
+            <Button label="Retry" variant="hud" size="sm" onPress={() => props.onRetry?.()} />
+          </If>
+        </>
+      ) : (
+        <View style={{ opacity: 0.25 }}>
+          <Icon name="bookOpen" size={24} tint={token("reader-muted")} />
+        </View>
+      )}
     </View>
   );
 }
