@@ -21,10 +21,16 @@ test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [sampleCbzUri()]);
   await app.waitFor("sample");
-  await app.waitFor("1 / 5");
 
-  // Default direction is RTL; switch to double page: cover stands alone, then
-  // pages 2–3 pair up, wide page 4 stands alone, page 5 is last.
+  // Earlier runs may have saved progress for the deterministic fixture; start
+  // from page 1 in single-page RTL regardless.
+  await app.press("Single page (1)");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 5");
+  if (app.shows("LTR")) await app.press("LTR");
+
+  // Switch to double page: cover stands alone, then pages 2–3 pair up, wide
+  // page 4 stands alone, page 5 is last.
   await app.press("Double page (2)");
   await app.waitFor("1 / 5");
   await app.keyboard.press("space");

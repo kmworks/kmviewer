@@ -1,4 +1,4 @@
-import { effect, mount, platform, Text, View } from "nsh";
+import { effect, mount, platform, signal, Text, View } from "nsh";
 import { Application, currentWindow, isAvailable, Menu, type MenuItem, Window } from "nsh/desktop";
 import { promptForUpdate } from "nsh/updater";
 import { Comic } from "kmviewer-native";
@@ -40,6 +40,66 @@ function resolveLaunchPath(arg: string, cwd: string): string {
   return `${cwd.replace(/[\\/]$/, "")}/${arg}`;
 }
 
+/** App-lifetime owner of the main window: keeps listening for Dock reopens,
+ * Open With and second launches while no window is open (macOS keeps the app
+ * running in the Dock after its last window closes). */
+function Root() {
+  const mainOpen = signal(true);
+
+  const showMainWindow = () => {
+    if (mainOpen()) {
+      Window.get("main")?.focus();
+    } else {
+      mainOpen.set(true);
+    }
+  };
+
+  effect(() => {
+    void refreshRecent();
+    if (isAvailable) void promptForUpdate({ quiet: true });
+
+    const launch = Application.launch();
+    const firstArg = launch.args.find((a) => !a.startsWith("-"));
+    if (firstArg) void openBook(resolveLaunchPath(firstArg, launch.cwd));
+
+    const stopReopen = Application.on("reopen", showMainWindow);
+    const stopOpen = Application.on("openFiles", ({ paths }) => {
+      showMainWindow();
+      if (paths[0]) void openBook(paths[0]);
+    });
+    const stopSecond = Application.on("secondInstance", ({ args, cwd }) => {
+      showMainWindow();
+      const arg = args.find((a) => !a.startsWith("-"));
+      if (arg) void openBook(resolveLaunchPath(arg, cwd));
+    });
+    const stopQuit = Application.on("quit", () => flushProgressSave());
+    return () => {
+      stopReopen();
+      stopOpen();
+      stopSecond();
+      stopQuit();
+    };
+  });
+
+  return (
+    <Window
+      id="main"
+      open={mainOpen()}
+      onOpenChange={({ open }) => {
+        if (!open) flushProgressSave();
+        mainOpen.set(open);
+      }}
+      title="KMViewer"
+      defaultSize={{ width: 1120, height: 840 }}
+      minSize={{ width: 560, height: 420 }}
+      restoreBounds={true}
+      titleBar={{ style: "hidden", height: 40 }}
+    >
+      <App />
+    </Window>
+  );
+}
+
 function App() {
   const win = currentWindow();
 
@@ -50,30 +110,7 @@ function App() {
   // Window title follows the open book.
   effect(() => {
     const info = bookInfo();
-    win.set({ title: info ? `${info.title} — kmviewer` : "kmviewer" });
-  });
-
-  // Launch arguments, Finder / Explorer "Open With", second-instance launches.
-  effect(() => {
-    void refreshRecent();
-    if (isAvailable) void promptForUpdate({ quiet: true });
-    const launch = Application.launch();
-    const firstArg = launch.args.find((a) => !a.startsWith("-"));
-    if (firstArg) void openBook(resolveLaunchPath(firstArg, launch.cwd));
-
-    const stopOpen = Application.on("openFiles", ({ paths }) => {
-      if (paths[0]) void openBook(paths[0]);
-    });
-    const stopSecond = Application.on("secondInstance", ({ args, cwd }) => {
-      const arg = args.find((a) => !a.startsWith("-"));
-      if (arg) void openBook(resolveLaunchPath(arg, cwd));
-    });
-    const stopQuit = Application.on("quit", () => flushProgressSave());
-    return () => {
-      stopOpen();
-      stopSecond();
-      stopQuit();
-    };
+    win.set({ title: info ? `${info.title} — KMViewer` : "KMViewer" });
   });
 
   // Native application menu (macOS menu bar; shortcuts everywhere).
@@ -91,7 +128,7 @@ function App() {
 
     const items: (MenuItem | false)[] = [
       mac && {
-        label: "kmviewer",
+        label: "KMViewer",
         submenu: [
           { role: "about" },
           { label: "Check for Updates…", onSelect: () => void promptForUpdate() },
@@ -215,15 +252,4 @@ function App() {
   );
 }
 
-mount(() => (
-  <Window
-    id="main"
-    title="kmviewer"
-    defaultSize={{ width: 1120, height: 840 }}
-    minSize={{ width: 560, height: 420 }}
-    restoreBounds={true}
-    titleBar={{ style: "hidden", height: 40 }}
-  >
-    <App />
-  </Window>
-));
+mount(() => <Root />);
