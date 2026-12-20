@@ -19,11 +19,11 @@ Built with [Native Shell (NSH)](https://nsh.dev) and Rust, kmviewer opens local 
 
 Get the latest build from [Releases](https://github.com/kmworks/kmviewer/releases/latest):
 
-- **macOS** (14+): [Apple silicon](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer_arm64.dmg) · [Intel](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer_x64.dmg) — signed and notarized
-- **Windows** (10 1809+, x64): [portable zip](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer_windows_x64.zip) — unzip anywhere and run `kmviewer.exe`
+- **macOS** (14+): [Apple silicon](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer_arm64.dmg) · [Intel](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer_x86_64.dmg) — signed and notarized
+- **Windows** (10 1809+, x64): [installer](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer-setup.exe) (per-user, no admin required) · [portable zip](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer_windows_x64.zip)
 - **Linux** (GTK 4.14+): [x64 tar.gz](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer_linux_x64.tar.gz) · [arm64 tar.gz](https://github.com/kmworks/kmviewer/releases/latest/download/kmviewer_linux_arm64.tar.gz), plus `.deb` and `.rpm` packages on the release page
 
-Portable installs (macOS `.app`, Windows zip, Linux tarball) check for signed updates on launch and from **Check for Updates…**, and install them in place.
+Desktop installs check for signed updates on launch and from **Check for Updates…**, and install them in place (Linux `.deb` / `.rpm` installs open the release page instead).
 
 ## Features
 
