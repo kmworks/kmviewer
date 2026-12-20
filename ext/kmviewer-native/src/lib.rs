@@ -399,10 +399,12 @@ pub struct Comic;
 impl Comic {
     /// File extensions `kmviewer` opens.
     pub fn supported_extensions() -> Vec<String> {
-        ["cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar", "lha", "lzh", "pdf"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
+        [
+            "cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar", "lha", "lzh", "pdf",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
     }
 
     /// Filename encodings available for re-reading archive entry names.
@@ -425,7 +427,9 @@ impl Comic {
                 .button_label("Open")
                 .filter(FileFilter::new(
                     "Comic Archives & PDF",
-                    ["cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar", "lha", "lzh", "pdf"],
+                    [
+                        "cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar", "lha", "lzh", "pdf",
+                    ],
                 )),
         )
         .await?;
@@ -685,7 +689,8 @@ impl ComicBook {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, book_cache) = this.with(|book| (book.current_archive(), book.book_cache.clone()));
+        let (archive, book_cache) =
+            this.with(|book| (book.current_archive(), book.book_cache.clone()));
         let page = extract_on_worker(archive, index).await?;
         let blocks = blocking(move || {
             let cache_file = book_cache.join("ocr").join(format!("page-{index:05}.json"));
@@ -708,8 +713,13 @@ impl ComicBook {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, book_cache, count) =
-            this.with(|book| (book.current_archive(), book.book_cache.clone(), book.info.page_count));
+        let (archive, book_cache, count) = this.with(|book| {
+            (
+                book.current_archive(),
+                book.book_cache.clone(),
+                book.info.page_count,
+            )
+        });
         blocking(move || {
             let needle = query.trim().to_lowercase();
             let end = start.saturating_add(limit.max(1)).min(count);
@@ -814,8 +824,13 @@ impl ComicBook {
         if this.is_disposed() {
             return Ok(());
         }
-        let (key, count, archive) =
-            this.with(|book| (book.key.clone(), book.info.page_count, book.current_archive()));
+        let (key, count, archive) = this.with(|book| {
+            (
+                book.key.clone(),
+                book.info.page_count,
+                book.current_archive(),
+            )
+        });
         let clamped = page.min(count.saturating_sub(1));
         blocking(move || {
             let cover = archive
@@ -995,7 +1010,10 @@ fn initial_sizes(archive: &ComicArchive, book_cache: &Path, count: usize) -> Vec
 
 impl ComicBook {
     fn current_archive(&self) -> Arc<ComicArchive> {
-        self.archive.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.archive
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn open_blocking(
@@ -1007,7 +1025,9 @@ impl ComicBook {
         let book_cache = cache_root.join("books").join(&key);
         fs_create_dir(&book_cache)?;
         let saved_encoding = store::progress_for(&key).and_then(|p| p.encoding);
-        let encoding = saved_encoding.as_deref().and_then(archive::resolve_encoding);
+        let encoding = saved_encoding
+            .as_deref()
+            .and_then(archive::resolve_encoding);
         let archive = Arc::new(ComicArchive::open(
             &path,
             book_cache.clone(),

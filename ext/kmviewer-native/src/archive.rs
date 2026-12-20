@@ -160,7 +160,10 @@ fn rar_entry_name(path: &Path, encoding: Option<&'static Encoding>) -> String {
 }
 
 fn looks_like_lha(head: &[u8]) -> bool {
-    head.len() >= 7 && head[2] == b'-' && head[6] == b'-' && head[3..6].iter().all(u8::is_ascii_alphanumeric)
+    head.len() >= 7
+        && head[2] == b'-'
+        && head[6] == b'-'
+        && head[3..6].iter().all(u8::is_ascii_alphanumeric)
 }
 
 enum Backend {
@@ -574,8 +577,8 @@ impl ComicArchive {
         cache_dir: PathBuf,
         encoding: Option<&'static Encoding>,
     ) -> Result<Self, String> {
-        let mut reader = delharc::parse_file(path)
-            .map_err(|e| format!("Could not open LHA archive: {e}"))?;
+        let mut reader =
+            delharc::parse_file(path).map_err(|e| format!("Could not open LHA archive: {e}"))?;
         let mut pages = Vec::new();
         let mut notes = NotesIndex::default();
         loop {
@@ -614,11 +617,7 @@ impl ComicArchive {
         })
     }
 
-    fn open_7z(
-        path: &Path,
-        cache_dir: PathBuf,
-        password: Option<&str>,
-    ) -> Result<Self, String> {
+    fn open_7z(path: &Path, cache_dir: PathBuf, password: Option<&str>) -> Result<Self, String> {
         let reader = sevenz_rust2::ArchiveReader::open(path, sevenz_password(password))
             .map_err(|e| map_7z_error(e, "Could not open 7z archive"))?;
         let mut notes = NotesIndex::default();
@@ -726,13 +725,10 @@ impl ComicArchive {
         })
     }
 
-    fn open_pdf(
-        path: &Path,
-        cache_dir: PathBuf,
-        password: Option<&str>,
-    ) -> Result<Self, String> {
+    fn open_pdf(path: &Path, cache_dir: PathBuf, password: Option<&str>) -> Result<Self, String> {
         use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
-        let bytes = fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        let bytes =
+            fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
         let pdf = Pdf::new_with_password(bytes, password.unwrap_or("")).map_err(|e| match e {
             LoadPdfError::Decryption(DecryptionError::PasswordProtected) => {
                 if password.is_none() {
@@ -764,7 +760,12 @@ impl ComicArchive {
         };
         let sizes: Vec<(u32, u32)> = dims
             .iter()
-            .map(|&(w, h)| (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1)))
+            .map(|&(w, h)| {
+                (
+                    ((w * scale).round() as u32).max(1),
+                    ((h * scale).round() as u32).max(1),
+                )
+            })
             .collect();
         let pages = (1..=count).map(|i| format!("page-{i:05}.png")).collect();
         Ok(Self {
@@ -797,9 +798,10 @@ impl ComicArchive {
             return Ok(());
         };
         match &self.backend {
-            Backend::Folder { .. } | Backend::Tar { .. } | Backend::Pdf { .. } | Backend::Lha { .. } => {
-                Ok(())
-            }
+            Backend::Folder { .. }
+            | Backend::Tar { .. }
+            | Backend::Pdf { .. }
+            | Backend::Lha { .. } => Ok(()),
             Backend::Zip {
                 encrypted,
                 password,
@@ -830,8 +832,9 @@ impl ComicArchive {
                 if password.is_none() {
                     return Err(password_required());
                 }
-                let mut reader = sevenz_rust2::ArchiveReader::open(path, sevenz_password(password.as_deref()))
-                    .map_err(|e| map_7z_error(e, "Could not open 7z archive"))?;
+                let mut reader =
+                    sevenz_rust2::ArchiveReader::open(path, sevenz_password(password.as_deref()))
+                        .map_err(|e| map_7z_error(e, "Could not open 7z archive"))?;
                 let mut sink = Vec::new();
                 reader
                     .for_each_entries(|entry, reader| {
@@ -932,16 +935,22 @@ impl ComicArchive {
                     let pw = password.as_deref().ok_or_else(password_required)?;
                     guard
                         .by_index_decrypt(indices[index], pw.as_bytes())
-                        .map_err(|e| map_zip_error(e, &format!("Could not decrypt page {}", index + 1)))?
+                        .map_err(|e| {
+                            map_zip_error(e, &format!("Could not decrypt page {}", index + 1))
+                        })?
                 } else {
-                    guard
-                        .by_index(indices[index])
-                        .map_err(|e| map_zip_error(e, &format!("Could not read page {}", index + 1)))?
+                    guard.by_index(indices[index]).map_err(|e| {
+                        map_zip_error(e, &format!("Could not read page {}", index + 1))
+                    })?
                 };
                 let mut buf = Vec::with_capacity(file.size() as usize);
                 file.read_to_end(&mut buf).map_err(|e| {
                     if entry_encrypted {
-                        format!("{}: Could not decompress page {}: {e}", ERR_INVALID_PASSWORD, index + 1)
+                        format!(
+                            "{}: Could not decompress page {}: {e}",
+                            ERR_INVALID_PASSWORD,
+                            index + 1
+                        )
                     } else {
                         format!("Could not decompress page {}: {e}", index + 1)
                     }
@@ -1044,7 +1053,9 @@ impl ComicArchive {
                 let mut guard = archive.lock().unwrap_or_else(|e| e.into_inner());
                 let mut found = None;
                 for i in 0..guard.len() {
-                    let Ok(raw) = guard.by_index_raw(i) else { continue };
+                    let Ok(raw) = guard.by_index_raw(i) else {
+                        continue;
+                    };
                     if zip_entry_name(&raw, self.encoding) == target {
                         found = Some((i, raw.encrypted()));
                         break;
@@ -1070,11 +1081,10 @@ impl ComicArchive {
             Backend::Rar { path, password, .. } => {
                 read_rar_entry(path, password.as_deref(), self.encoding, target)
             }
-            Backend::SevenZ {
-                path, password, ..
-            } => {
-                let mut reader = sevenz_rust2::ArchiveReader::open(path, sevenz_password(password.as_deref()))
-                    .map_err(|e| map_7z_error(e, "Could not open 7z archive"))?;
+            Backend::SevenZ { path, password, .. } => {
+                let mut reader =
+                    sevenz_rust2::ArchiveReader::open(path, sevenz_password(password.as_deref()))
+                        .map_err(|e| map_7z_error(e, "Could not open 7z archive"))?;
                 let mut out = Vec::new();
                 reader
                     .for_each_entries(|entry, reader| {
@@ -1208,7 +1218,9 @@ fn collect_folder_notes(root: &Path, dir: &Path, notes: &mut NotesIndex) -> std:
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
-        let Some(name_str) = name.to_str() else { continue };
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
         if name_str.starts_with('.') || name_str == "__MACOSX" {
             continue;
         }
@@ -1216,7 +1228,9 @@ fn collect_folder_notes(root: &Path, dir: &Path, notes: &mut NotesIndex) -> std:
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
             collect_folder_notes(root, &path, notes)?;
-        } else if file_type.is_file() && entry.metadata().map(|m| m.len()).unwrap_or(0) <= MAX_NOTE_BYTES {
+        } else if file_type.is_file()
+            && entry.metadata().map(|m| m.len()).unwrap_or(0) <= MAX_NOTE_BYTES
+        {
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
@@ -1240,11 +1254,13 @@ fn read_lha_entry(
     encoding: Option<&'static Encoding>,
     target: &str,
 ) -> Result<Vec<u8>, String> {
-    let mut reader = delharc::parse_file(path).map_err(|e| format!("Could not open LHA archive: {e}"))?;
+    let mut reader =
+        delharc::parse_file(path).map_err(|e| format!("Could not open LHA archive: {e}"))?;
     loop {
         let name = rar_entry_name(&reader.header().parse_pathname(), encoding);
         if !reader.header().is_directory() && name == target {
-            let mut buf = Vec::with_capacity(reader.header().original_size.min(64 * 1024 * 1024) as usize);
+            let mut buf =
+                Vec::with_capacity(reader.header().original_size.min(64 * 1024 * 1024) as usize);
             reader
                 .read_to_end(&mut buf)
                 .map_err(|e| format!("Could not decompress LHA entry: {e}"))?;
@@ -1529,7 +1545,11 @@ mod tests {
         let kids: Vec<String> = (0..boxes.len()).map(|i| format!("{} 0 R", i + 3)).collect();
         let objs = [
             "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-            format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), boxes.len()),
+            format!(
+                "<< /Type /Pages /Kids [{}] /Count {} >>",
+                kids.join(" "),
+                boxes.len()
+            ),
         ];
         for (i, body) in objs.iter().enumerate() {
             offsets.push(out.len());
@@ -1578,7 +1598,11 @@ mod tests {
         for &b in data {
             crc ^= u16::from(b);
             for _ in 0..8 {
-                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xA001 } else { crc >> 1 };
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xA001
+                } else {
+                    crc >> 1
+                };
             }
         }
         crc
@@ -1630,7 +1654,11 @@ mod tests {
             for &b in data {
                 crc ^= u32::from(b);
                 for _ in 0..8 {
-                    crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                    crc = if crc & 1 != 0 {
+                        (crc >> 1) ^ 0xEDB8_8320
+                    } else {
+                        crc >> 1
+                    };
                 }
             }
             !crc
@@ -1717,7 +1745,9 @@ mod tests {
             writer.write_all(TINY_PNG).unwrap();
             writer.finish().unwrap();
         }
-        let missing = ComicArchive::open(&cbz, dir.join("c1"), None, None).err().unwrap();
+        let missing = ComicArchive::open(&cbz, dir.join("c1"), None, None)
+            .err()
+            .unwrap();
         assert!(missing.starts_with(ERR_PASSWORD_REQUIRED), "{missing}");
         let wrong = ComicArchive::open(&cbz, dir.join("c2"), Some("nope"), None).unwrap();
         let err = wrong.validate_access().err().unwrap();

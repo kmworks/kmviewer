@@ -63,7 +63,11 @@ pub fn available() -> bool {
 
 /// Recognizes text in the page image at `path`, using the JSON cache at
 /// `cache_file` when present.
-pub fn recognize_page(_index: u32, path: &Path, cache_file: &Path) -> Result<Vec<TextBlock>, String> {
+pub fn recognize_page(
+    _index: u32,
+    path: &Path,
+    cache_file: &Path,
+) -> Result<Vec<TextBlock>, String> {
     if let Ok(json) = std::fs::read_to_string(cache_file)
         && let Ok(blocks) = serde_json::from_str::<Vec<TextBlock>>(&json)
     {
@@ -201,11 +205,13 @@ mod macos {
         }
         SYNTHESIZER.with(|slot| {
             let mut slot = slot.borrow_mut();
-            let synth = slot
-                .get_or_insert_with(|| unsafe { AVSpeechSynthesizer::init(AVSpeechSynthesizer::alloc()) });
+            let synth = slot.get_or_insert_with(|| unsafe {
+                AVSpeechSynthesizer::init(AVSpeechSynthesizer::alloc())
+            });
             unsafe {
                 synth.stopSpeakingAtBoundary(objc2_avf_audio::AVSpeechBoundary::Immediate);
-                let utterance = AVSpeechUtterance::speechUtteranceWithString(&NSString::from_str(trimmed));
+                let utterance =
+                    AVSpeechUtterance::speechUtteranceWithString(&NSString::from_str(trimmed));
                 synth.speakUtterance(&utterance);
             }
         });
@@ -297,7 +303,9 @@ mod tests {
         std::fs::write(&text_img, png).unwrap();
         let blocks = recognize_page(0, &text_img, &dir.join("ocr/page-00001.json")).unwrap();
         assert!(
-            blocks.iter().any(|b| b.text.to_uppercase().contains("HELLO")),
+            blocks
+                .iter()
+                .any(|b| b.text.to_uppercase().contains("HELLO")),
             "expected HELLO in {blocks:?}"
         );
         assert!(available());
