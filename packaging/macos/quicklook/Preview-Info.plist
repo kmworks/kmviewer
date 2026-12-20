@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>KMViewer Quick Look Preview</string>
+	<key>CFBundleExecutable</key>
+	<string>KMViewerQuickLookPreview</string>
+	<key>CFBundleIdentifier</key>
+	<string>date.kmworks.kmviewer.quicklook-preview</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>KMViewerQuickLookPreview</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>MacOSX</string>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<key>QLSupportedContentTypes</key>
+			<array>
+				<string>public.cbz-archive</string>
+				<string>public.cbt-archive</string>
+				<string>com.macitbetter.cbz-archive</string>
+				<string>cx.c3.cbz-archive</string>
+				<string>com.yacreader.yacreader.cbz</string>
+				<string>com.simplecomic.cbz-archive</string>
+				<string>com.kmworks.kmreader.cbz</string>
+			</array>
+			<key>QLSupportsSearchableItems</key>
+			<false/>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.quicklook.preview</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>KMViewerQuickLookPreview.PreviewViewController</string>
+	</dict>
+</dict>
+</plist>

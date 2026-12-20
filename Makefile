@@ -20,6 +20,7 @@ run:
 
 package-macos:
 	nsh package --target macos --sign - -o dist
+	bash packaging/macos/embed_quicklook.sh dist/KMViewer.app - $(shell uname -m)
 	bash packaging/macos/make_dmg.sh dist/KMViewer.app dist/kmviewer_arm64.dmg
 
 fixtures:

@@ -145,6 +145,8 @@ jobs:
           IDENTITY="$(jq -er 'first(.[] | select(.name | startswith("Developer ID Application:")) | .hash)' <<<"$SIGNING_IDENTITIES")"
           mkdir -p dist
           nsh package --target macos --arch "$ARCH" --sign "$IDENTITY" -o dist
+          ENT=$(ls dist/*.entitlements 2>/dev/null | head -n1 || true)
+          APP_ENTITLEMENTS="$ENT" bash packaging/macos/embed_quicklook.sh "dist/${APP_NAME}.app" "$IDENTITY" "$ARCH"
           codesign --verify --deep --strict --verbose=2 "dist/${APP_NAME}.app"
           bash packaging/macos/notarize.sh "dist/${APP_NAME}.app"
           # Re-create the update archive from the notarized + stapled bundle so
@@ -162,6 +164,7 @@ jobs:
         run: |
           mkdir -p dist
           nsh package --target macos --arch "$ARCH" --sign - -o dist
+          bash packaging/macos/embed_quicklook.sh "dist/${APP_NAME}.app" - "$ARCH"
           bash packaging/macos/make_dmg.sh "dist/${APP_NAME}.app" "dist/kmviewer_${ARCH}.dmg"
           rm -rf "dist/${APP_NAME}.app" dist/*.entitlements
 
