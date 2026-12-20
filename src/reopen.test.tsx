@@ -24,6 +24,7 @@ function portraitUri(): string {
 test("reopening a window after closing all windows keeps the reader live", async () => {
   const app = await open("../App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [portraitUri()]);
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
   await app.press("Single page (1)");
   await app.keyboard.press("\\");

@@ -29,6 +29,7 @@ test("welcome screen shows open actions", async () => {
 test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [sampleCbzUri()]);
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("sample");
 
   // Earlier runs may have saved progress for the deterministic fixture; start
@@ -93,6 +94,7 @@ test("settings dialog edits preferences and resets to defaults", async () => {
 test("thumbnail overview, scrubber preview and rotation", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [sampleCbzUri()]);
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("sample");
   await app.press("Single page (1)");
   await app.keyboard.press("\\");
@@ -132,6 +134,7 @@ test("thumbnail overview, scrubber preview and rotation", async () => {
 test("shift one page realigns double-page spreads", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
   await app.keyboard.press("\\");
   await app.keyboard.press("home");
@@ -173,6 +176,7 @@ test("encrypted archive prompts for a password and retries on a wrong one", asyn
 test("hide page skips it in reading order and unhide all restores it", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
   await app.press("Single page (1)");
   await app.keyboard.press("\\");
@@ -207,6 +211,7 @@ test("hide page skips it in reading order and unhide all restores it", async () 
 test("multiple windows keep independent reading sessions", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [sampleCbzUri()]);
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("sample");
   await app.press("Single page (1)");
   await app.keyboard.press("home");
@@ -221,6 +226,7 @@ test("multiple windows keep independent reading sessions", async () => {
     const second = `id:window-${secondId}`;
     await app.waitFor(`${second} >> Open a comic to start reading`);
     await app.dropFiles(`${second} >> id:app-root`, [fixtureUri("portrait.cbz")]);
+    await app.waitFor(`${second} >> id:reader-hud-tools`);
     await app.waitFor(`${second} >> portrait`);
     expect(app.shows(`${second} >> sample`)).toBe(false);
     await app.press(`${second} >> Single page (1)`);
@@ -246,6 +252,7 @@ test("multiple windows keep independent reading sessions", async () => {
 test("opens an LHA archive in natural page order", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("sample.lzh")]);
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("sample");
   await app.keyboard.press("home");
   await app.waitFor("1 / 2");
@@ -267,11 +274,13 @@ test("reopens books from the previous session on launch", async () => {
   let second: Awaited<ReturnType<typeof open>> | undefined;
   try {
     await first.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await first.waitFor("id:reader-hud-tools");
     await first.waitFor("portrait");
     // Wait for the debounced open-book list save.
     await first.wait(500);
 
     second = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+    await second.waitFor("id:reader-hud-tools");
     await second.waitFor("portrait");
     expect(second.shows("Open a comic to start reading")).toBe(false);
   } finally {
@@ -288,6 +297,7 @@ test("reopens books from the previous session on launch", async () => {
 test("center click toggles controls cleanly; Escape closes and Welcome keyboard reopens", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
   // Start from a deterministic state regardless of progress saved by earlier tests.
   await app.press("Single page (1)");
@@ -321,6 +331,7 @@ test("center click toggles controls cleanly; Escape closes and Welcome keyboard 
   // The welcome screen stays keyboard-operable: Return opens the selected recent book.
   await app.waitFor("Recent");
   await app.keyboard.press("enter");
+  await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
   await showHud(app);
   await app.press("Close book");
