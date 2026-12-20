@@ -8,12 +8,16 @@
 
 [![CI](https://github.com/kmworks/kmviewer/actions/workflows/ci.yml/badge.svg)](https://github.com/kmworks/kmviewer/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kmworks/kmviewer)](https://github.com/kmworks/kmviewer/releases/latest)
+[![Status: Early Preview](https://img.shields.io/badge/status-early%20preview-orange.svg)](#download)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue.svg)](#download)
 [![License: MIT](https://img.shields.io/github/license/kmworks/kmviewer)](LICENSE)
 
 </div>
 
 Built with [Native Shell (NSH)](https://nsh.dev) and Rust, kmviewer opens local comic archives and image folders directly — no server, no library import, no waiting. It renders with each platform's own native views and image decoders, and updates itself in place.
+
+> [!NOTE]
+> **Early preview:** kmviewer is under active development. Expect rough edges, occasional bugs, and changes to behavior and saved settings between releases. PDF and EPUB are not supported yet. Bug reports and feedback are welcome in [Issues](https://github.com/kmworks/kmviewer/issues).
 
 ## Download
 
