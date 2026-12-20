@@ -87,6 +87,7 @@ function Root() {
   effect(() => {
     const r = activeReader();
     const open = r.currentBook() !== null;
+    const isPages = open && !r.isEpub();
     const s = r.settings();
     const recents = recentBooks();
     const page = r.currentPage();
@@ -101,7 +102,8 @@ function Root() {
     const spreadPages = r.currentSpread()?.pages ?? (open ? [page] : []);
     const hiddenCount = r.hiddenPageSet().size;
     const info = r.bookInfo();
-    const canReencode = open && info !== null && info.format !== "folder" && info.format !== "pdf";
+    const canReencode =
+      isPages && info !== null && info.format !== "folder" && info.format !== "pdf" && info.format !== "epub";
     const windowItems: MenuItem[] = list.map((w) => {
       const title = getReaderStore(w.id).bookInfo()?.title ?? "KMViewer";
       return {
@@ -139,30 +141,31 @@ function Root() {
           { label: "Open Folder…", shortcut: "mod+shift+o", onSelect: () => void pickAndOpenFolder() },
           { label: "Open Recent", submenu: recentItems },
           { type: "separator" },
-          ...(spreadPages.length > 1
-            ? spreadPages.map((p) => ({
-                label: `Export Page ${p + 1}…`,
-                onSelect: () => void r.exportPage(p),
-              }))
-            : [
-                {
-                  label: "Export Page…",
-                  shortcut: "mod+s",
-                  disabled: !open,
-                  onSelect: () => void r.exportPage(spreadPages[0] ?? page),
-                },
-              ]),
+          ...(!isPages
+            ? [{ label: "Export Page…", shortcut: "mod+s", disabled: true } as MenuItem]
+            : spreadPages.length > 1
+              ? spreadPages.map((p) => ({
+                  label: `Export Page ${p + 1}…`,
+                  onSelect: () => void r.exportPage(p),
+                }))
+              : [
+                  {
+                    label: "Export Page…",
+                    shortcut: "mod+s",
+                    onSelect: () => void r.exportPage(spreadPages[0] ?? page),
+                  },
+                ]),
           {
             label: "Copy Page Image",
             shortcut: "mod+shift+c",
-            disabled: !open,
+            disabled: !isPages,
             onSelect: () => void r.copyPageImage(spreadPages[0] ?? page),
           },
           { type: "separator" },
-          { label: "Hide Page", shortcut: "mod+backspace", disabled: !open, onSelect: r.hideCurrentPage },
+          { label: "Hide Page", shortcut: "mod+backspace", disabled: !isPages, onSelect: r.hideCurrentPage },
           {
             label: hiddenCount > 0 ? `Unhide All Pages (${hiddenCount})` : "Unhide All Pages",
-            disabled: !open || hiddenCount === 0,
+            disabled: !isPages || hiddenCount === 0,
             onSelect: r.unhideAllPages,
           },
           { type: "separator" },
@@ -220,7 +223,7 @@ function Root() {
           { type: "separator" },
           { label: "Right to Left (Manga)", checked: s.direction === "rtl", disabled: !open, onSelect: () => r.updateSettings({ direction: "rtl" }) },
           { label: "Left to Right", checked: s.direction === "ltr", disabled: !open, onSelect: () => r.updateSettings({ direction: "ltr" }) },
-          { label: "Cover Stands Alone", checked: s.coverAlone, disabled: !open || s.layout !== "double", onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }) },
+          { label: "Cover Stands Alone", checked: s.coverAlone, disabled: !isPages || s.layout !== "double", onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }) },
           {
             label: "Filename Encoding",
             disabled: !canReencode,
@@ -245,8 +248,8 @@ function Root() {
           { label: "Zoom Out", shortcut: "mod+minus", disabled: !open, onSelect: r.zoomOut },
           { label: "Actual Fit", shortcut: "mod+0", disabled: !open, onSelect: r.resetZoom },
           { type: "separator" },
-          { label: "Rotate Left", shortcut: "mod+l", disabled: !open, onSelect: r.rotateLeft },
-          { label: "Rotate Right", shortcut: "mod+r", disabled: !open, onSelect: r.rotateRight },
+          { label: "Rotate Left", shortcut: "mod+l", disabled: !isPages, onSelect: r.rotateLeft },
+          { label: "Rotate Right", shortcut: "mod+r", disabled: !isPages, onSelect: r.rotateRight },
           { label: "No Rotation", shortcut: "\\", disabled: !open || s.rotation === 0, onSelect: r.resetRotation },
           { type: "separator" },
           { label: "Thumbnail Overview", shortcut: "mod+t", disabled: !open, onSelect: r.toggleThumbnails },
@@ -265,13 +268,13 @@ function Root() {
           {
             label: "Shift One Page Left",
             shortcut: "mod+left",
-            disabled: !open || s.layout !== "double",
+            disabled: !isPages || s.layout !== "double",
             onSelect: () => r.shiftVisual("left"),
           },
           {
             label: "Shift One Page Right",
             shortcut: "mod+right",
-            disabled: !open || s.layout !== "double",
+            disabled: !isPages || s.layout !== "double",
             onSelect: () => r.shiftVisual("right"),
           },
           { type: "separator" },

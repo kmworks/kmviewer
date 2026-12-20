@@ -14,7 +14,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { sizes } from "../ui/tokens";
 
-const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "Folders"];
+const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "EPUB", "Folders"];
 const CARD_STEP = 124 + 16;
 
 /** Landing screen: drop zone, file/folder pickers and recent books. Sits

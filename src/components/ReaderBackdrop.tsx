@@ -1,14 +1,15 @@
 import { Image, View } from "nsh";
+import { epubThemeView } from "../epub";
 import { useReader } from "../reader";
 import { preferences } from "../store";
 
 /** Backdrop behind the reader viewport: solid theme token, pure black, gray,
- * or a blurred, dimmed fill of the current page ("blurred page edges"). */
+ * a blurred, dimmed fill of the current page, or the EPUB reading theme paper. */
 export function ReaderBackdrop() {
   const r = useReader();
   const style = () => preferences().backgroundStyle;
   const fillPath = () => {
-    if (style() !== "blurred") return "";
+    if (style() !== "blurred" || r.isEpub()) return "";
     const spread = r.currentSpread();
     const index = spread?.pages[0] ?? 0;
     return r.knownPagePath(index) ?? "";
@@ -26,8 +27,16 @@ export function ReaderBackdrop() {
 
   return (
     <View
-      style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
-      class={`overflow-hidden ${canvasClass()}`}
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        pointerEvents: "none",
+        backgroundColor: r.isEpub() ? epubThemeView(preferences().epubTheme).backdrop : undefined,
+      }}
+      class={`overflow-hidden ${r.isEpub() ? "" : canvasClass()}`}
     >
       <If when={fillPath()}>
         {(src) => (

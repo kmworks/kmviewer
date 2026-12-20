@@ -15,9 +15,47 @@ function sampleCbzUri(): string {
 }
 
 /** Reveals the auto-hiding reader controls when they are currently hidden. */
-async function showHud(app: Awaited<ReturnType<typeof open>>) {
-  if (app.viewStyle("id:reader-hud-tools")?.opacity === 0) await app.keyboard.press("h");
+async function showHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
+  const id = scope ? `${scope} >> id:reader-hud-tools` : "id:reader-hud-tools";
+  if (app.viewStyle(id)?.opacity === 0) {
+    await app.keyboard.press("h");
+    await app.waitUntil(() => app.viewStyle(id)?.opacity === 1);
+  }
 }
+
+/** Reveals the controls and rests the pointer on a HUD pill so auto-hide holds. */
+async function holdHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
+  const p = scope ? `${scope} >> ` : "";
+  await showHud(app, scope);
+  await app.hover(`${p}id:reader-hud-tools`);
+}
+
+/** Picks an option inside the reader's Display popover and closes it with Escape. */
+async function chooseDisplay(app: Awaited<ReturnType<typeof open>>, label: string, scope = "") {
+  const p = scope ? `${scope} >> ` : "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await holdHud(app, scope);
+    await app.press(`${p}Display options`);
+    try {
+      await app.waitFor(`${p}id:display-popover`, { timeout: 1000 });
+      break;
+    } catch {
+      // The controls may have faded out right before the press; reveal and retry.
+      await app.keyboard.press("h");
+    }
+  }
+  await app.waitFor(`${p}id:display-popover`);
+  await app.press(`${p}${label}`);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows(`${p}id:display-popover`));
+  // Move the pointer off the HUD pill so its hover hold is released.
+  await app.hover(`${p}id:app-root`);
+}
+
+const setLayout = (app: Awaited<ReturnType<typeof open>>, mode: "Single" | "Double" | "Scroll", scope = "") =>
+  chooseDisplay(app, mode, scope);
+const setDirection = (app: Awaited<ReturnType<typeof open>>, dir: "ltr" | "rtl") =>
+  chooseDisplay(app, dir === "rtl" ? "Right to Left" : "Left to Right");
 
 test("welcome screen shows open actions", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
@@ -34,15 +72,15 @@ test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
 
   // Earlier runs may have saved progress for the deterministic fixture; start
   // from page 1 in single-page RTL without rotation regardless.
-  await app.press("Single page (1)");
+  await setLayout(app, "Single");
   await app.keyboard.press("\\");
   await app.keyboard.press("home");
   await app.waitFor("1 / 5");
-  if (app.shows("LTR")) await app.press("LTR");
+  await setDirection(app, "rtl");
 
   // Switch to double page: cover stands alone, then pages 2–3 pair up, wide
   // page 4 stands alone, page 5 is last.
-  await app.press("Double page (2)");
+  await setLayout(app, "Double");
   await app.waitFor("1 / 5");
   await app.keyboard.press("space");
   await app.waitFor("2–3 / 5");
@@ -54,7 +92,7 @@ test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
   await app.waitFor("2–3 / 5");
 
   // Switch to LTR: Right arrow now advances.
-  await app.press("RTL");
+  await setDirection(app, "ltr");
   await app.keyboard.press("right");
   await app.waitFor("4 / 5");
 
@@ -68,7 +106,7 @@ test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
 
   // Continuous scroll mode keeps the current page.
   await showHud(app);
-  await app.press("Continuous scroll (3)");
+  await setLayout(app, "Scroll");
   await app.waitFor("5 / 5");
 
   // Close returns to the welcome screen with the book in Recent.
@@ -84,6 +122,7 @@ test("settings dialog edits preferences and resets to defaults", async () => {
 
   await app.keyboard.press("mod+,");
   await app.waitFor("Settings");
+  await app.press("Comics & PDF");
   await app.press("Constrain scaling to original resolution");
   await app.press("Black");
   await app.press("Reset to Defaults");
@@ -96,7 +135,7 @@ test("thumbnail overview, scrubber preview and rotation", async () => {
   await app.dropFiles("id:app-root", [sampleCbzUri()]);
   await app.waitFor("id:reader-hud-tools");
   await app.waitFor("sample");
-  await app.press("Single page (1)");
+  await setLayout(app, "Single");
   await app.keyboard.press("\\");
   await app.keyboard.press("home");
   await app.waitFor("1 / 5");
@@ -115,7 +154,7 @@ test("thumbnail overview, scrubber preview and rotation", async () => {
   // In double page mode, rotating 90° turns portrait pages into wide pages
   // so pages 2 and 3 no longer pair up; No Rotation restores pairing.
   await app.keyboard.press("home");
-  await app.press("Double page (2)");
+  await setLayout(app, "Double");
   await app.keyboard.press("space");
   await app.waitFor("2–3 / 5");
   await app.keyboard.press("home");
@@ -138,11 +177,11 @@ test("shift one page realigns double-page spreads", async () => {
   await app.waitFor("portrait");
   await app.keyboard.press("\\");
   await app.keyboard.press("home");
-  await app.press("Double page (2)");
+  await setLayout(app, "Double");
   await app.waitFor("1 / 6");
   // Ensure LTR so Shift+Right moves forward in reading order.
   await app.waitFor("1 / 6");
-  if (app.shows("RTL")) await app.press("RTL");
+  await setDirection(app, "ltr");
 
   await app.keyboard.press("space");
   await app.waitFor("2–3 / 6");
@@ -178,7 +217,7 @@ test("hide page skips it in reading order and unhide all restores it", async () 
   await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
   await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
-  await app.press("Single page (1)");
+  await setLayout(app, "Single");
   await app.keyboard.press("\\");
   await app.keyboard.press("home");
   await app.waitFor("1 / 6");
@@ -213,7 +252,7 @@ test("multiple windows keep independent reading sessions", async () => {
   await app.dropFiles("id:app-root", [sampleCbzUri()]);
   await app.waitFor("id:reader-hud-tools");
   await app.waitFor("sample");
-  await app.press("Single page (1)");
+  await setLayout(app, "Single");
   await app.keyboard.press("home");
   await app.waitFor("1 / 5");
 
@@ -229,7 +268,7 @@ test("multiple windows keep independent reading sessions", async () => {
     await app.waitFor(`${second} >> id:reader-hud-tools`);
     await app.waitFor(`${second} >> portrait`);
     expect(app.shows(`${second} >> sample`)).toBe(false);
-    await app.press(`${second} >> Single page (1)`);
+    await setLayout(app, "Single", second);
     await app.keyboard.press("home");
     await app.waitFor(`${second} >> 1 / 6`);
     await app.keyboard.press("space");
@@ -253,21 +292,27 @@ test("RTL mirrors scrubber paging buttons", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
   await app.waitFor("id:reader-hud-tools");
-  await app.press("Single page (1)");
+  await setLayout(app, "Single");
   await app.keyboard.press("home");
   await app.waitFor("1 / 6");
-  if (app.shows("LTR")) await app.press("LTR");
+  await setDirection(app, "rtl");
 
   // In RTL, Next sits left of the scrubber and advances in reading order.
   await showHud(app);
+  await app.hover("Page");
   await app.press("Next page");
   await app.waitFor("2 / 6");
+  await app.hover("Page");
   await app.press("Previous page");
   await app.waitFor("1 / 6");
+  await app.hover("Page");
   await app.press("Last page (End)");
   await app.waitFor("6 / 6");
+  await app.hover("Page");
   await app.press("First page (Home)");
   await app.waitFor("1 / 6");
+  await app.hover("id:app-root");
+  await showHud(app);
   await app.press("Close book");
   await app.waitFor("Recent");
 });
@@ -287,6 +332,75 @@ test("searches a text PDF through its embedded text layer", async () => {
   await app.waitFor("2 / 2");
 
   await app.keyboard.press("escape");
+  await showHud(app);
+  await app.press("Close book");
+  await app.waitFor("Recent");
+});
+
+test("opens a comic EPUB in the paged image reader with OPF metadata", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [fixtureUri("comic.epub")]);
+  await app.waitFor("id:reader-hud-tools");
+  await app.waitFor("Comic EPUB");
+  await setLayout(app, "Single");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 3");
+
+  // page-progression-direction="rtl" from the OPF: Left advances.
+  await setDirection(app, "rtl");
+  await app.keyboard.press("left");
+  await app.waitFor("2 / 3");
+
+  await app.keyboard.press("mod+i");
+  await app.waitFor("Fixture Artist");
+  await app.press("Done");
+  await showHud(app);
+  await app.press("Close book");
+  await app.waitFor("Recent");
+});
+
+test("reads a text EPUB natively with contents, find, bookmarks and themes", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [fixtureUri("novel.epub")]);
+  await app.waitFor("id:reader-hud-tools");
+  await app.waitFor("Novel EPUB");
+  await app.keyboard.press("home");
+  await app.wait(200);
+
+  // Contents sheet lists the OPF nav TOC and jumps to a chapter.
+  await app.keyboard.press("t");
+  await app.waitFor("id:epub-contents");
+  await app.waitFor("Chapter Two");
+  await app.press("Chapter Two");
+  await app.waitUntil(() => !app.shows("id:epub-contents"));
+  await app.waitFor("Chapter Two · 3 / 4 · 67%");
+
+  // Full-text search runs over the book's blocks without OCR.
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-bar");
+  await app.type("Find in book", "unique needle");
+  await app.waitFor("1 of 1");
+  await app.keyboard.press("enter");
+  await app.keyboard.press("escape");
+
+  // Typography popover: switch theme and enlarge text (re-typesets in place).
+  await holdHud(app);
+  await app.press("Display options");
+  await app.waitFor("Typography & Theme");
+  await app.press("Sepia theme");
+  await app.press("Increase font size");
+  await app.press("Increase font size");
+  await app.keyboard.press("escape");
+  await app.hover("id:app-root");
+  await app.wait(300);
+
+  // Bookmarks are saved per book and listed in the Contents sheet.
+  await app.keyboard.press("t");
+  await app.waitFor("id:epub-contents");
+  await app.press("Add Bookmark");
+  await app.waitFor("Bookmarks (1)");
+  await app.press("Done");
+
   await showHud(app);
   await app.press("Close book");
   await app.waitFor("Recent");
@@ -343,30 +457,33 @@ test("center click toggles controls cleanly; Escape closes and Welcome keyboard 
   await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
   // Start from a deterministic state regardless of progress saved by earlier tests.
-  await app.press("Single page (1)");
-  if (app.shows("RTL")) await app.press("RTL");
+  await setLayout(app, "Single");
+  await setDirection(app, "ltr");
   await app.keyboard.press("\\");
   await app.keyboard.press("home");
   await app.waitFor("1 / 6");
   const hudOpacity = () => app.viewStyle("id:reader-hud-tools")?.opacity;
+  await showHud(app);
   expect(hudOpacity()).toBe(1);
 
   // Center click hides the controls without flashing them first.
+  await app.hover("id:app-root");
   await app.press("Page 1");
-  expect(hudOpacity()).toBe(0);
+  await app.waitUntil(() => hudOpacity() === 0);
 
   // Turning pages by keyboard or side-zone click leaves hidden controls hidden.
   await app.keyboard.press("space");
   await app.waitFor("2 / 6");
   expect(hudOpacity()).toBe(0);
   await app.press("Page 2", { position: { x: 1000, y: 400 } });
+  await app.wait(250);
   expect(hudOpacity()).toBe(0);
 
   // Center click shows them again and H hides them.
   await app.press("Page 3");
-  expect(hudOpacity()).toBe(1);
+  await app.waitUntil(() => hudOpacity() === 1);
   await app.keyboard.press("h");
-  expect(hudOpacity()).toBe(0);
+  await app.waitUntil(() => hudOpacity() === 0);
 
   // A single Escape in windowed mode closes the book even after HUD changes.
   await app.keyboard.press("escape");

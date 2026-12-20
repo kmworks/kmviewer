@@ -1,75 +1,32 @@
-import { type JSX, platform, Scroll, Text, View } from "nsh";
-import type { BackgroundStyle, FitMode, LayoutMode, ReadingDirection } from "kmviewer-native";
-import {
-  defaultSettings,
-  preferences,
-  resetAllSettings,
-  updateDefaultSettings,
-  updatePreferences,
-} from "../store";
+import { platform, Scroll, signal, Text, token, View } from "nsh";
+import { preferences, resetAllSettings, updatePreferences } from "../store";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import { SegmentedControl, type SegmentOption } from "../ui/SegmentedControl";
+import { Icon } from "../ui/Icon";
 import { Slider } from "../ui/Slider";
 import { SwitchRow } from "../ui/Switch";
+import { type IconName, sizes } from "../ui/tokens";
+import { ComicDisplayControls, EpubDisplayControls, SettingRow, SettingSection } from "./DisplayControls";
 
-const DIRECTIONS: readonly SegmentOption<ReadingDirection>[] = [
-  { value: "rtl", label: "Right to Left" },
-  { value: "ltr", label: "Left to Right" },
+type Tab = "general" | "comics" | "books";
+
+const TABS: readonly { id: Tab; label: string; icon: IconName }[] = [
+  { id: "general", label: "General", icon: "settings" },
+  { id: "comics", label: "Comics & PDF", icon: "bookOpen" },
+  { id: "books", label: "Books (EPUB)", icon: "type" },
 ];
 
-const LAYOUTS: readonly SegmentOption<LayoutMode>[] = [
-  { value: "single", label: "Single" },
-  { value: "double", label: "Double" },
-  { value: "continuous", label: "Scroll" },
-];
-
-const FITS: readonly SegmentOption<FitMode>[] = [
-  { value: "page", label: "Page" },
-  { value: "width", label: "Width" },
-  { value: "height", label: "Height" },
-  { value: "original", label: "Original" },
-];
-
-const BACKGROUNDS: readonly SegmentOption<BackgroundStyle>[] = [
-  { value: "dark", label: "Dark" },
-  { value: "black", label: "Black" },
-  { value: "gray", label: "Gray" },
-  { value: "blurred", label: "Blurred" },
-];
-
-function Section(props: { title: string; children: JSX.Element }) {
-  return (
-    <View class="gap-2">
-      <Text role="header" accessibilityLevel={3} class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {props.title}
-      </Text>
-      <View class="gap-2.5">{props.children}</View>
-    </View>
-  );
-}
-
-function LabeledRow(props: { label: string; children: JSX.Element }) {
-  return (
-    <View class="gap-1.5">
-      <Text class="text-xs font-medium text-foreground">{props.label}</Text>
-      {props.children}
-    </View>
-  );
-}
-
-/** App settings: defaults applied to newly opened books and global reader preferences. */
+/** App settings organized by reader type: General, Comics & PDF, Books (EPUB). */
 export function SettingsDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const prefs = () => preferences();
-  const defaults = () => defaultSettings();
+  const tab = signal<Tab>("general");
 
   return (
     <Dialog
       open={props.open}
       onOpenChange={props.onOpenChange}
       title="Settings"
-      description="Defaults apply to books opened for the first time; each book remembers its own reading settings."
-      width={460}
+      width={660}
       footer={
         <View class="flex-1 flex-row items-center justify-between">
           <Button label="Reset to Defaults" variant="ghost" size="sm" onPress={resetAllSettings} />
@@ -77,120 +34,126 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
         </View>
       }
     >
-      <Scroll style={{ maxHeight: 460 }} contentStyle={{ gap: 18, paddingRight: 4 }}>
-        <Section title="New Books">
-          <LabeledRow label="Reading direction">
-            <SegmentedControl
-              accessibilityLabel="Default reading direction"
-              value={defaults().direction}
-              options={DIRECTIONS}
-              onChange={(direction) => updateDefaultSettings({ direction })}
-            />
-          </LabeledRow>
-          <LabeledRow label="Layout">
-            <SegmentedControl
-              accessibilityLabel="Default layout"
-              value={defaults().layout}
-              options={LAYOUTS}
-              onChange={(layout) => updateDefaultSettings({ layout })}
-            />
-          </LabeledRow>
-          <LabeledRow label="Fit">
-            <SegmentedControl
-              accessibilityLabel="Default fit"
-              value={defaults().fit}
-              options={FITS}
-              onChange={(fit) => updateDefaultSettings({ fit })}
-            />
-          </LabeledRow>
-          <SwitchRow
-            label="Cover stands alone"
-            description="Show the first page by itself in Double Page mode."
-            checked={defaults().coverAlone}
-            onChange={(coverAlone) => updateDefaultSettings({ coverAlone })}
-          />
-        </Section>
+      <View class="flex-row gap-4" style={{ height: 470 }}>
+        <View class="w-[148px] gap-1 rounded-(--radius) bg-secondary/60 p-1.5 self-start">
+          <Each of={TABS} key={(t) => t.id}>
+            {(t) => {
+              const active = () => tab() === t().id;
+              return (
+                <View
+                  role="button"
+                  accessibilityLabel={t().label}
+                  accessibilityState={{ selected: active() }}
+                  onPress={() => tab.set(t().id)}
+                  class={`flex-row items-center gap-2 rounded-[6px] px-2.5 py-1.5 ${
+                    active() ? "bg-background shadow-sm" : "hover:bg-accent/60"
+                  }`}
+                >
+                  <Icon name={t().icon} size={sizes.iconSm} tint={token(active() ? "foreground" : "muted-foreground")} />
+                  <Text class={`text-xs ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+                    {t().label}
+                  </Text>
+                </View>
+              );
+            }}
+          </Each>
+        </View>
 
-        <Section title="Reading">
-          <LabeledRow label="Background">
-            <SegmentedControl
-              accessibilityLabel="Reader background"
-              value={prefs().backgroundStyle}
-              options={BACKGROUNDS}
-              onChange={(backgroundStyle) => updatePreferences({ backgroundStyle })}
-            />
-          </LabeledRow>
-          <SwitchRow
-            label="Constrain scaling to original resolution"
-            description="Small pages are not enlarged past their pixel size in fit modes."
-            checked={prefs().constrainUpscale}
-            onChange={(constrainUpscale) => updatePreferences({ constrainUpscale })}
-          />
-          <SwitchRow
-            label="Two-finger swipe to turn pages"
-            checked={prefs().swipePaging}
-            onChange={(swipePaging) => updatePreferences({ swipePaging })}
-          />
-          <SwitchRow
-            label="Always show controls in full screen"
-            checked={prefs().alwaysShowHudFullscreen}
-            onChange={(alwaysShowHudFullscreen) => updatePreferences({ alwaysShowHudFullscreen })}
-          />
-          <SwitchRow
-            label="Hide pointer in full screen"
-            description="Hides the mouse pointer in full screen while controls are hidden."
-            checked={prefs().hideCursorFullscreen}
-            onChange={(hideCursorFullscreen) => updatePreferences({ hideCursorFullscreen })}
-          />
-        </Section>
-
-        <Section title="Loupe">
-          <LabeledRow label={`Diameter · ${Math.round(prefs().loupeDiameter)} pt`}>
-            <Slider
-              tone="surface"
-              min={120}
-              max={320}
-              step={10}
-              value={prefs().loupeDiameter}
-              accessibilityLabel="Loupe diameter"
-              onChange={(loupeDiameter) => updatePreferences({ loupeDiameter })}
-            />
-          </LabeledRow>
-          <LabeledRow label={`Magnification · ${prefs().loupeZoom.toFixed(1)}×`}>
-            <Slider
-              tone="surface"
-              min={1.5}
-              max={4}
-              step={0.5}
-              value={prefs().loupeZoom}
-              accessibilityLabel="Loupe magnification"
-              onChange={(loupeZoom) => updatePreferences({ loupeZoom })}
-            />
-          </LabeledRow>
-        </Section>
-
-        <Section title={platform.os === "macos" ? "Text Recognition" : "Text Selection"}>
-          <SwitchRow
-            label={platform.os === "macos" ? "Recognize text on pages" : "Select text in PDFs"}
-            description={
-              platform.os === "macos"
-                ? "Select, copy and search text on pages (on-device OCR) and in PDFs."
-                : "Select, copy and search text in PDFs."
-            }
-            checked={prefs().liveText}
-            onChange={(liveText) => updatePreferences({ liveText })}
-          />
-        </Section>
-
-        <Section title="Windows">
-          <SwitchRow
-            label="Reopen books from last session"
-            description="Restore the windows that were open when you quit."
-            checked={prefs().reopenWindows}
-            onChange={(reopenWindows) => updatePreferences({ reopenWindows })}
-          />
-        </Section>
-      </Scroll>
+        <Scroll class="flex-1" contentStyle={{ gap: 18, paddingRight: 6, paddingBottom: 8 }}>
+          {tab() === "general" ? (
+            <>
+              <SettingSection title="Windows">
+                <SwitchRow
+                  label="Reopen books from last session"
+                  description="Restore the windows that were open when you quit."
+                  checked={prefs().reopenWindows}
+                  onChange={(reopenWindows) => updatePreferences({ reopenWindows })}
+                />
+              </SettingSection>
+              <SettingSection title="Full Screen">
+                <SwitchRow
+                  label="Always show controls in full screen"
+                  checked={prefs().alwaysShowHudFullscreen}
+                  onChange={(alwaysShowHudFullscreen) => updatePreferences({ alwaysShowHudFullscreen })}
+                />
+                <SwitchRow
+                  label="Hide pointer in full screen"
+                  description="Hides the mouse pointer after it sits idle while controls are hidden."
+                  checked={prefs().hideCursorFullscreen}
+                  onChange={(hideCursorFullscreen) => updatePreferences({ hideCursorFullscreen })}
+                />
+              </SettingSection>
+              <SettingSection title={platform.os === "macos" ? "Text Recognition" : "Text Selection"}>
+                <SwitchRow
+                  label={platform.os === "macos" ? "Recognize text on pages" : "Select text in PDFs and EPUBs"}
+                  description={
+                    platform.os === "macos"
+                      ? "Select, copy and search text on pages (on-device OCR), in PDFs and in EPUBs."
+                      : "Select, copy and search text in PDFs and EPUBs."
+                  }
+                  checked={prefs().liveText}
+                  onChange={(liveText) => updatePreferences({ liveText })}
+                />
+              </SettingSection>
+            </>
+          ) : tab() === "comics" ? (
+            <>
+              <SettingSection title="New Books">
+                <Text class="text-[11px] text-muted-foreground">
+                  Defaults for comics opened for the first time; each book remembers its own settings.
+                </Text>
+                <ComicDisplayControls scope="defaults" />
+              </SettingSection>
+              <SettingSection title="Reading">
+                <SwitchRow
+                  label="Constrain scaling to original resolution"
+                  description="Small pages are not enlarged past their pixel size in fit modes."
+                  checked={prefs().constrainUpscale}
+                  onChange={(constrainUpscale) => updatePreferences({ constrainUpscale })}
+                />
+                <SwitchRow
+                  label="Two-finger swipe to turn pages"
+                  checked={prefs().swipePaging}
+                  onChange={(swipePaging) => updatePreferences({ swipePaging })}
+                />
+              </SettingSection>
+              <SettingSection title="Loupe">
+                <SettingRow label={`Diameter · ${Math.round(prefs().loupeDiameter)} pt`}>
+                  <Slider
+                    tone="surface"
+                    min={120}
+                    max={320}
+                    step={10}
+                    value={prefs().loupeDiameter}
+                    accessibilityLabel="Loupe diameter"
+                    onChange={(loupeDiameter) => updatePreferences({ loupeDiameter })}
+                  />
+                </SettingRow>
+                <SettingRow label={`Magnification · ${prefs().loupeZoom.toFixed(1)}×`}>
+                  <Slider
+                    tone="surface"
+                    min={1.5}
+                    max={4}
+                    step={0.5}
+                    value={prefs().loupeZoom}
+                    accessibilityLabel="Loupe magnification"
+                    onChange={(loupeZoom) => updatePreferences({ loupeZoom })}
+                  />
+                </SettingRow>
+              </SettingSection>
+            </>
+          ) : (
+            <>
+              <SettingSection title="Typography & Theme">
+                <Text class="text-[11px] text-muted-foreground">
+                  Applies to text EPUBs. Comic EPUBs open in the paged image reader.
+                </Text>
+                <EpubDisplayControls />
+              </SettingSection>
+            </>
+          )}
+        </Scroll>
+      </View>
     </Dialog>
   );
 }

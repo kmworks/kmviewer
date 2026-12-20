@@ -94,7 +94,11 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
   return (
     <View
       class="flex-1 bg-transparent"
-      onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+      onLayout={(e) => {
+        const { width, height } = e.bounds.size;
+        viewport.set({ width, height });
+        if (r.isEpub() && width > 0 && height > 0) r.scheduleEpubRetypeset({ width, height });
+      }}
       onPress={() => props.onToggleHud()}
     >
       <Scroll

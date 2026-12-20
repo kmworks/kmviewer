@@ -2,21 +2,22 @@ import { cleanup, effect, keymap, signal, Text, token, View } from "nsh";
 import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
-import { isSettingsOpenFor } from "../store";
-import { Button } from "../ui/Button";
+import { isSettingsOpenFor, preferences } from "../store";
+import { Button, IconButton } from "../ui/Button";
 import { ContinuousViewport } from "./ContinuousViewport";
+import { EpubContentsSheet } from "./EpubContentsSheet";
 import { FindBar } from "./FindBar";
 import { GoToPageDialog } from "./GoToPageDialog";
 import { PagedViewport } from "./PagedViewport";
 import { ReaderBackdrop } from "./ReaderBackdrop";
-import { ReaderHud } from "./ReaderHud";
+import { ReaderHud, type EpubHudController } from "./ReaderHud";
 import { ThumbnailGrid } from "./ThumbnailGrid";
 
 /** The open book: viewport, auto-hiding HUD, keyboard shortcuts and context menu. */
 export function ReaderView(props: { windowId: string; onToggleFullScreen: () => void }) {
   const r = useReader();
   const win = currentWindow();
-  const height = signal(0);
+  const size = signal({ width: 0, height: 0 });
   const fullScreen = () => win.state()?.mode === "fullScreen";
 
   effect(() => {
@@ -26,6 +27,35 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       r.stopSpeaking();
       r.flushProgressSave();
     });
+  });
+
+  // EPUB pages are typeset to the viewport: re-typeset (debounced, keeping the
+  // reading anchor) when the page box, layout or typography preferences change.
+  effect(() => {
+    if (!r.isEpub()) return;
+    const p = preferences();
+    void p.epubFontFamily;
+    void p.epubFontSize;
+    void p.epubLineHeight;
+    void p.epubPageMargins;
+    void p.epubTextAlign;
+    const double = r.settings().layout === "double";
+    const { width, height } = size();
+    if (width > 0 && height > 0) {
+      r.scheduleEpubRetypeset({ width: double ? width / 2 : width, height });
+    }
+  });
+
+  // Theme switches only recolor rendered EPUB pages; no re-typesetting needed.
+  effect(() => {
+    const theme = preferences().epubTheme;
+    const book = r.currentBook();
+    if (!r.isEpub() || !book) return;
+    const id = setTimeout(() => {
+      book.setEpubTheme(theme);
+      r.refreshEpubRender();
+    }, 0);
+    return () => clearTimeout(id);
   });
 
   // ⌘C copies the Live Text selection while one exists (menu Copy does the same).
@@ -94,10 +124,18 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         "mod+minus": idle(r.zoomOut),
         "mod+0": idle(r.resetZoom),
         f: idle(props.onToggleFullScreen),
-        // Escape unwinds one layer at a time: dialogs, overlays, text
+        // Escape unwinds one layer at a time: dialogs, popovers, overlays, text
         // selection, full screen, and only then closes the book.
         escape: () => {
           if (r.isGoToOpen() || r.isNotesOpen() || r.passwordPrompt() || isSettingsOpenFor(props.windowId)) return;
+          if (r.epubFootnote()) {
+            r.setEpubFootnote(null);
+            return;
+          }
+          if (r.isDisplayOpen()) {
+            r.setDisplayOpen(false);
+            return;
+          }
           if (r.isThumbnailsOpen() || r.isFindOpen()) return;
           if (r.textSelection()) {
             r.clearTextSelection();
@@ -113,6 +151,52 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       opts,
     );
   });
+
+  const chapterPages = () => {
+    const toc = r.bookInfo()?.epub?.toc ?? [];
+    const pages = toc.filter((t) => t.depth === 0 && t.chapter >= 0).map((t) => t.chapter);
+    return [...new Set(pages)].sort((a, b) => a - b);
+  };
+  const prevChapterPage = () => {
+    const cur = r.currentPage();
+    const before = chapterPages().filter((p) => p < cur);
+    return before.length > 0 ? before[before.length - 1] : null;
+  };
+  const nextChapterPage = () => {
+    const cur = r.currentPage();
+    return chapterPages().find((p) => p > cur) ?? null;
+  };
+
+  const epubHud: EpubHudController = {
+    chapterTitle: () => r.epubChapterTitle(),
+    position: () => r.currentPage(),
+    totalPositions: () => r.bookInfo()?.pageCount ?? 0,
+    pageLabel: () => {
+      const total = r.bookInfo()?.pageCount ?? 0;
+      const ratio = total > 1 ? (r.currentPage() / (total - 1)) * 100 : 100;
+      const pct = total > 200 && ratio < 10 ? ratio.toFixed(1) : String(Math.round(ratio));
+      return `${r.currentPage() + 1} / ${total} · ${pct}%`;
+    },
+    rtl: () => r.settings().direction === "rtl",
+    atStart: () => r.currentPage() <= 0,
+    atEnd: () => r.currentPage() >= (r.bookInfo()?.pageCount ?? 1) - 1,
+    canPrevChapter: () => prevChapterPage() !== null,
+    canNextChapter: () => nextChapterPage() !== null,
+    onPrev: () => r.stepReading(-1),
+    onNext: () => r.stepReading(1),
+    onPrevChapter: () => {
+      const p = prevChapterPage();
+      if (p !== null) r.goToPage(p);
+    },
+    onNextChapter: () => {
+      const p = nextChapterPage();
+      if (p !== null) r.goToPage(p);
+    },
+    onScrub: (position) => r.goToPage(position),
+    onOpenToc: () => r.toggleThumbnails(),
+    onOpenFind: () => r.setFindOpen(true),
+    onAddBookmark: () => r.addEpubBookmark(),
+  };
 
   const contextMenu = (): MenuItem[] => {
     const s = r.settings();
@@ -225,9 +309,9 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       class="flex-1 bg-reader-canvas"
       style={{ cursor: r.hud.cursorHidden() ? "none" : "default" }}
       accessibilityLabel={pageRange()}
-      onLayout={(e) => height.set(e.bounds.size.height)}
+      onLayout={(e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
       onContextMenu={(e) => void Menu.popup(contextMenu(), e.pagePosition)}
-      onMouseMove={(e) => r.hud.pointerMove(e.position.y, height())}
+      onMouseMove={(e) => r.hud.pointerMove(e.position.y, size().height)}
     >
       <ReaderBackdrop />
 
@@ -238,7 +322,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       )}
 
       <If when={!r.isThumbnailsOpen()}>
-        <ReaderHud onClose={r.closeBook} onToggleFullScreen={props.onToggleFullScreen} />
+        <ReaderHud onClose={r.closeBook} onToggleFullScreen={props.onToggleFullScreen} epub={r.isEpub() ? epubHud : undefined} />
       </If>
 
       {/* Quiet shortcut hint shown only on the first page while HUD is visible. */}
@@ -252,6 +336,25 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
             </Text>
           </View>
         </View>
+      </If>
+
+      <If when={r.epubFootnote()}>
+        {(note) => (
+          <View
+            style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+            onPress={() => r.setEpubFootnote(null)}
+          >
+            <View
+              testID="epub-footnote"
+              style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "box-none" }}
+            >
+              <View class="max-w-[520px] flex-row items-start gap-2 rounded-(--radius) border border-border bg-popover px-4 py-3 shadow-lg">
+                <Text class="flex-1 text-xs leading-relaxed text-popover-foreground">{note()}</Text>
+                <IconButton icon="x" label="Close footnote" variant="ghost" class="size-6" onPress={() => r.setEpubFootnote(null)} />
+              </View>
+            </View>
+          </View>
+        )}
       </If>
 
       <If when={r.isFindOpen()}>
@@ -286,7 +389,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       </If>
 
       <If when={r.isThumbnailsOpen()}>
-        <ThumbnailGrid />
+        {r.isEpub() ? <EpubContentsSheet /> : <ThumbnailGrid />}
       </If>
 
       <GoToPageDialog />

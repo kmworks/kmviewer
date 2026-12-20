@@ -31,7 +31,13 @@
       "reader-hud-hover": "#ffffff1f",
       "reader-hud-active": "#ffffff33",
       "reader-track": "#ffffff40",
-      "reader-highlight": "#eab308"
+      "reader-highlight": "#eab308",
+      "epub-day-bg": "#ffffff",
+      "epub-day-fg": "#1a1a1e",
+      "epub-sepia-bg": "#f4ecd8",
+      "epub-sepia-fg": "#4b3a26",
+      "epub-night-bg": "#121215",
+      "epub-night-fg": "#d8d8de"
     },
     "dark": {
       "background": "#0d0d10",
@@ -64,7 +70,13 @@
       "reader-hud-hover": "#ffffff1f",
       "reader-hud-active": "#ffffff33",
       "reader-track": "#ffffff40",
-      "reader-highlight": "#facc15"
+      "reader-highlight": "#facc15",
+      "epub-day-bg": "#ffffff",
+      "epub-day-fg": "#1a1a1e",
+      "epub-sepia-bg": "#f4ecd8",
+      "epub-sepia-fg": "#4b3a26",
+      "epub-night-bg": "#121215",
+      "epub-night-fg": "#d8d8de"
     }
   }
 }

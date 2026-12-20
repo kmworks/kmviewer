@@ -33,6 +33,13 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   let drag: { x: number; y: number; panX: number; panY: number; moved: boolean } | null = null;
   let textDrag: { page: number; nx: number; ny: number; moved: boolean } | null = null;
   let suppressClick = false;
+  let linkActivated = false;
+
+  const reportEpubSheet = (width: number, height: number) => {
+    if (!r.isEpub() || width <= 0 || height <= 0) return;
+    const double = untracked(r.settings).layout === "double";
+    r.scheduleEpubRetypeset({ width: double ? width / 2 : width, height });
+  };
   let wheelAccum = 0;
   let edgeAccum = 0;
   let lastWheelAt = 0;
@@ -243,6 +250,16 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   };
 
   const onPressDown = (e: PressEvent) => {
+    linkActivated = false;
+    if (r.isEpub() && e.clickCount <= 1) {
+      const hit = pagePointAt(e.position.x, e.position.y);
+      const link = hit ? r.epubLinkAt(hit.page, hit.nx, hit.ny) : null;
+      if (link) {
+        linkActivated = true;
+        r.activateEpubLink(link);
+        return;
+      }
+    }
     if (r.ocrEnabled() && e.clickCount <= 1) {
       const hit = pagePointAt(e.position.x, e.position.y);
       const rot = untracked(r.settings).rotation;
@@ -323,6 +340,10 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   };
 
   const onPress = (e: PressEvent) => {
+    if (linkActivated) {
+      linkActivated = false;
+      return;
+    }
     if (suppressClick) return;
     if (untracked(r.textSelection) && e.clickCount <= 1) {
       r.clearTextSelection();
@@ -401,7 +422,11 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     <View
       class="flex-1 items-center justify-center overflow-hidden bg-transparent"
       style={{ cursor: overText() && !dragging() ? "text" : undefined }}
-      onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+      onLayout={(e) => {
+        const { width, height } = e.bounds.size;
+        viewport.set({ width, height });
+        reportEpubSheet(width, height);
+      }}
       onWheel={onWheel}
       onPinch={onPinch}
       onPressDown={onPressDown}

@@ -178,6 +178,32 @@ export const lucidePaths = {
   check: [{ tag: "path", d: "M20 6 9 17l-5-5" }],
   chevronUp: [{ tag: "path", d: "m18 15-6-6-6 6" }],
   chevronDown: [{ tag: "path", d: "m6 9 6 6 6-6" }],
+  minus: [{ tag: "path", d: "M5 12h14" }],
+  sliders: [
+    { tag: "line", x1: "21", x2: "14", y1: "4", y2: "4" },
+    { tag: "line", x1: "10", x2: "3", y1: "4", y2: "4" },
+    { tag: "line", x1: "21", x2: "12", y1: "12", y2: "12" },
+    { tag: "line", x1: "8", x2: "3", y1: "12", y2: "12" },
+    { tag: "line", x1: "21", x2: "16", y1: "20", y2: "20" },
+    { tag: "line", x1: "12", x2: "3", y1: "20", y2: "20" },
+    { tag: "line", x1: "14", x2: "14", y1: "2", y2: "6" },
+    { tag: "line", x1: "8", x2: "8", y1: "10", y2: "14" },
+    { tag: "line", x1: "16", x2: "16", y1: "18", y2: "22" },
+  ],
+  moreHorizontal: [
+    { tag: "circle", cx: "12", cy: "12", r: "1" },
+    { tag: "circle", cx: "19", cy: "12", r: "1" },
+    { tag: "circle", cx: "5", cy: "12", r: "1" },
+  ],
+  list: [
+    { tag: "path", d: "M3 12h.01" },
+    { tag: "path", d: "M3 18h.01" },
+    { tag: "path", d: "M3 6h.01" },
+    { tag: "path", d: "M8 12h13" },
+    { tag: "path", d: "M8 18h13" },
+    { tag: "path", d: "M8 6h13" },
+  ],
+  bookmark: [{ tag: "path", d: "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" }],
 } as const satisfies Record<string, readonly LucideElement[]>;
 
 export type IconName = keyof typeof lucidePaths;

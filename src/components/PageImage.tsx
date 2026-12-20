@@ -40,12 +40,13 @@ export function PageImage(props: {
     },
   );
 
-  const image = (loaded: { path: string }) => (
+  // Take the accessor (not its value) so `src` updates when a page reloads in place.
+  const image = (loaded: () => { path: string }) => (
     <Image
-      src={loaded.path}
+      src={loaded().path}
       accessibilityLabel={`Page ${props.index + 1}`}
       fadeDuration={props.fade === false ? 0 : motion.page}
-      onLoad={({ size }) => r.recordPageLoaded(props.index, loaded.path, size.width, size.height)}
+      onLoad={({ size }) => r.recordPageLoaded(props.index, loaded().path, size.width, size.height)}
       style={{
         width: "100%",
         height: "100%",
@@ -87,11 +88,11 @@ export function PageImage(props: {
                   transform: [{ rotate: `${rotation()}deg` }],
                 }}
               >
-                {image(loaded())}
+                {image(loaded)}
               </View>
             </If>
           ) : (
-            image(loaded())
+            image(loaded)
           )
         }
       </If>

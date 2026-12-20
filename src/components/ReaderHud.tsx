@@ -1,75 +1,80 @@
 import { signal, Text, View } from "nsh";
 import { Menu, windowState } from "nsh/desktop";
-import type { FitMode, LayoutMode } from "kmviewer-native";
+import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
-import { Button, IconButton } from "../ui/Button";
+import { setSettingsOpen } from "../store";
+import { IconButton } from "../ui/Button";
 import { Slider } from "../ui/Slider";
 import { HudPill } from "../ui/Surface";
+import { ComicDisplayControls, EpubDisplayControls } from "./DisplayControls";
 import { PageImage } from "./PageImage";
 
 const PREVIEW_W = 96;
 const PREVIEW_H = 132;
 
-const LAYOUTS: { id: LayoutMode; icon: "square" | "columns" | "scrollText"; label: string }[] = [
-  { id: "single", icon: "square", label: "Single page (1)" },
-  { id: "double", icon: "columns", label: "Double page (2)" },
-  { id: "continuous", icon: "scrollText", label: "Continuous scroll (3)" },
-];
+/** Navigation state and actions the HUD needs from the EPUB reader. */
+export interface EpubHudController {
+  chapterTitle: () => string;
+  position: () => number;
+  totalPositions: () => number;
+  pageLabel: () => string;
+  rtl: () => boolean;
+  atStart: () => boolean;
+  atEnd: () => boolean;
+  canPrevChapter: () => boolean;
+  canNextChapter: () => boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  onPrevChapter: () => void;
+  onNextChapter: () => void;
+  onScrub: (position: number) => void;
+  onOpenToc: () => void;
+  onOpenFind: () => void;
+  onAddBookmark: () => void;
+}
 
-const FITS: { id: FitMode; label: string }[] = [
-  { id: "page", label: "Fit Page" },
-  { id: "width", label: "Fit Width" },
-  { id: "height", label: "Fit Height" },
-  { id: "original", label: "Original Size" },
-];
-
-/** Floating top and bottom reader controls. */
-export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () => void }) {
+/** Floating top and bottom reader controls shared by the image and EPUB readers. */
+export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () => void; epub?: EpubHudController }) {
   const r = useReader();
   const scrub = signal<number | null>(null);
   const hover = signal<{ pageX: number; trackLeft: number } | null>(null);
   const trackWidth = signal(0);
   const visible = () => r.hud.visible();
   const info = () => r.bookInfo();
-  const count = () => info()?.pageCount ?? 0;
+  const isEpub = () => props.epub !== undefined;
+  const epub = () => props.epub!;
+  const count = () => (isEpub() ? epub().totalPositions() : (info()?.pageCount ?? 0));
+  const currentValue = () => (isEpub() ? epub().position() : r.currentPage());
+  const rtl = () => (isEpub() ? epub().rtl() : r.settings().direction === "rtl");
+  const isFullScreen = () => windowState()?.mode === "fullScreen";
+  const displayOpen = () => r.isDisplayOpen();
+
   const pageText = () => {
     const s = scrub();
     if (s !== null) return `${s + 1} / ${count()}`;
+    if (isEpub()) return epub().pageLabel();
     if (r.settings().layout === "continuous") return `${r.currentPage() + 1} / ${count()}`;
     return `${spreadLabel(r.currentSpread())} / ${count()}`;
   };
+  const subtitle = () => {
+    if (!isEpub()) return pageText();
+    const chapter = epub().chapterTitle();
+    return chapter ? `${chapter} · ${pageText()}` : pageText();
+  };
+
   const atStart = () => {
+    if (isEpub()) return epub().atStart();
     const visibleList = r.visiblePages();
     return visibleList.length === 0 || r.currentPage() <= visibleList[0];
   };
   const atEnd = () => {
+    if (isEpub()) return epub().atEnd();
     const visibleList = r.visiblePages();
     if (visibleList.length === 0) return true;
     const spread = r.currentSpread();
     const last = spread ? spread.pages[spread.pages.length - 1] : r.currentPage();
     return last >= visibleList[visibleList.length - 1];
-  };
-  const isFullScreen = () => windowState()?.mode === "fullScreen";
-  const rtl = () => r.settings().direction === "rtl";
-
-  const openFitMenu = () => {
-    const s = r.settings();
-    r.hud.hold("menu", true);
-    void Menu.popup([
-      ...FITS.map((f) => ({
-        label: f.label,
-        checked: s.fit === f.id,
-        onSelect: () => r.updateSettings({ fit: f.id }),
-      })),
-      { type: "separator" as const },
-      {
-        label: "Cover Stands Alone",
-        checked: s.coverAlone,
-        disabled: s.layout !== "double",
-        onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }),
-      },
-    ]).then(() => r.hud.hold("menu", false));
   };
 
   const pillHold = (key: string) => ({
@@ -77,12 +82,12 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
     onMouseLeave: () => r.hud.hold(key, false),
   });
 
-  // Maps a page fraction (0 = first page) to a physical track position from
-  // the left; in RTL the first page sits at the right end of the scrubber.
+  // Maps a value fraction (0 = first page/position) to a physical track
+  // position from the left; in RTL the first page sits at the right end.
   const along = (fraction: number) => (rtl() ? 1 - fraction : fraction);
 
-  // Scrubber preview follows the drag value first, then the hovered track position.
   const preview = () => {
+    if (isEpub()) return null;
     const total = count();
     const h = hover();
     const width = trackWidth();
@@ -95,6 +100,74 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
     const page = drag !== null ? drag : Math.round(fraction * (total - 1));
     const centerX = h.trackLeft + inset + along(fraction) * usable;
     return { page, centerX };
+  };
+
+  const openMoreMenu = () => {
+    r.hud.hold("menu", true);
+    const bookInfo = info();
+    const canReencode = bookInfo !== null && !["folder", "pdf", "epub"].includes(bookInfo.format);
+    const items = isEpub()
+      ? [
+          { label: "Add Bookmark", onSelect: epub().onAddBookmark },
+          { type: "separator" as const },
+          { label: "Book Info & Notes…", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
+          { label: "Show in File Manager", onSelect: r.revealCurrentBook },
+          { type: "separator" as const },
+          { label: "Settings…", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
+          { label: "Close Book", onSelect: props.onClose },
+        ]
+      : [
+          ...(r.currentSpread()?.pages ?? [r.currentPage()]).map((p, _i, all) => ({
+            label: all.length > 1 ? `Export Page ${p + 1}…` : "Export Page…",
+            onSelect: () => void r.exportPage(p),
+          })),
+          {
+            label: "Copy Page Image",
+            onSelect: () => void r.copyPageImage(r.currentSpread()?.pages[0] ?? r.currentPage()),
+          },
+          { label: "Hide Page", onSelect: r.hideCurrentPage },
+          ...(r.hiddenPageSet().size > 0
+            ? [{ label: `Unhide All Pages (${r.hiddenPageSet().size})`, onSelect: r.unhideAllPages }]
+            : []),
+          { type: "separator" as const },
+          { label: "Rotate Left", onSelect: r.rotateLeft },
+          { label: "Rotate Right", onSelect: r.rotateRight },
+          ...(canReencode
+            ? [
+                {
+                  label: "Filename Encoding",
+                  submenu: Comic.supportedEncodings().map((enc) => ({
+                    label: enc.label,
+                    checked: bookInfo.encoding === enc.id,
+                    onSelect: () => void r.setEncoding(enc.id),
+                  })),
+                },
+              ]
+            : []),
+          { type: "separator" as const },
+          { label: "Book Info & Notes…", onSelect: () => r.setNotesOpen(true) },
+          { label: "Show in File Manager", onSelect: r.revealCurrentBook },
+          { type: "separator" as const },
+          { label: "Settings…", onSelect: () => setSettingsOpen(true) },
+          { label: "Close Book", onSelect: props.onClose },
+        ];
+    void Menu.popup(items).then(() => r.hud.hold("menu", false));
+  };
+
+  const stepPrev = () => (isEpub() ? epub().onPrev() : r.stepReading(-1));
+  const stepNext = () => (isEpub() ? epub().onNext() : r.stepReading(1));
+  const jumpStart = () => (isEpub() ? epub().onPrevChapter() : r.firstPage());
+  const jumpEnd = () => (isEpub() ? epub().onNextChapter() : r.lastPage());
+  const startDisabled = () => (isEpub() ? !epub().canPrevChapter() : atStart());
+  const endDisabled = () => (isEpub() ? !epub().canNextChapter() : atEnd());
+  const startLabel = () => (isEpub() ? "Previous chapter" : "First page (Home)");
+  const endLabel = () => (isEpub() ? "Next chapter" : "Last page (End)");
+
+  const commitScrub = (v: number) => {
+    scrub.set(null);
+    r.hud.hold("scrub", false);
+    if (isEpub()) epub().onScrub(v);
+    else r.goToPage(v);
   };
 
   return (
@@ -121,6 +194,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           </View>
         )}
       </If>
+
       {/* Top bar: sits inside the content area below the system title bar. */}
       <View
         style={{
@@ -140,12 +214,10 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
       >
         <HudPill visible={visible()} edge="top" {...pillHold("title")} class="max-w-[55%] p-1">
           <IconButton icon="x" label="Close book" tooltipPlacement="bottom" onPress={props.onClose} />
-          <View class="min-w-0 shrink px-1 gap-0.5">
-            <Text class="line-clamp-1 text-xs font-semibold text-reader-foreground">
-              {info()?.title ?? ""}
-            </Text>
-            <Text class="text-[11px] text-reader-muted" style={{ fontVariant: ["tabular-nums"] }}>
-              {pageText()}
+          <View class="min-w-0 shrink px-1.5 gap-0.5">
+            <Text class="line-clamp-1 text-xs font-semibold text-reader-foreground">{info()?.title ?? ""}</Text>
+            <Text class="line-clamp-1 text-[11px] text-reader-muted" style={{ fontVariant: ["tabular-nums"] }}>
+              {subtitle()}
             </Text>
           </View>
         </HudPill>
@@ -153,37 +225,38 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         <View style={{ flex: 1, pointerEvents: "none" }} />
 
         <HudPill visible={visible()} edge="top" testID="reader-hud-tools" {...pillHold("tools")} class="p-1">
-          <IconButton icon="layoutGrid" label="Thumbnail overview (T)" tooltipPlacement="bottom" onPress={r.toggleThumbnails} />
+          {isEpub() ? (
+            <IconButton icon="search" label="Find in book (⌘F)" tooltipPlacement="bottom" onPress={epub().onOpenFind} />
+          ) : (
+            <If when={r.ocrEnabled()}>
+              <IconButton icon="search" label="Find in book (⌘F)" tooltipPlacement="bottom" onPress={() => r.setFindOpen(true)} />
+            </If>
+          )}
+          {isEpub() ? (
+            <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={epub().onOpenToc} />
+          ) : (
+            <IconButton icon="layoutGrid" label="Thumbnail overview (T)" tooltipPlacement="bottom" onPress={r.toggleThumbnails} />
+          )}
           <IconButton
-            icon="search"
-            label="Image loupe (U)"
+            icon={isEpub() ? "type" : "sliders"}
+            label="Display options"
             tooltipPlacement="bottom"
-            variant={r.isLoupeActive() ? "hudActive" : "hud"}
-            selected={r.isLoupeActive()}
-            onPress={r.toggleLoupe}
+            variant={displayOpen() ? "hudActive" : "hud"}
+            selected={displayOpen()}
+            onPress={() => r.setDisplayOpen(!displayOpen())}
           />
+          <If when={!isEpub()}>
+            <IconButton
+              icon="zoomIn"
+              label="Image loupe (U)"
+              tooltipPlacement="bottom"
+              variant={r.isLoupeActive() ? "hudActive" : "hud"}
+              selected={r.isLoupeActive()}
+              onPress={r.toggleLoupe}
+            />
+          </If>
           <View class="mx-0.5 h-4 w-px bg-reader-hud-border" />
-          <Each of={LAYOUTS} key={(l) => l.id}>
-            {(layout) => (
-              <IconButton
-                icon={layout().icon}
-                label={layout().label}
-                tooltipPlacement="bottom"
-                variant={r.settings().layout === layout().id ? "hudActive" : "hud"}
-                selected={r.settings().layout === layout().id}
-                onPress={() => r.updateSettings({ layout: layout().id })}
-              />
-            )}
-          </Each>
-          <View class="mx-0.5 h-4 w-px bg-reader-hud-border" />
-          <Button
-            label={rtl() ? "RTL" : "LTR"}
-            icon={rtl() ? "arrowRightLeft" : "arrowLeftRight"}
-            variant="hud"
-            size="sm"
-            onPress={r.toggleDirection}
-          />
-          <IconButton icon="fit" label="Fit mode" tooltipPlacement="bottom" onPress={openFitMenu} />
+          <IconButton icon="moreHorizontal" label="More actions" tooltipPlacement="bottom" onPress={openMoreMenu} />
           <IconButton
             icon={isFullScreen() ? "minimize" : "maximize"}
             label={isFullScreen() ? "Exit full screen" : "Enter full screen"}
@@ -193,7 +266,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         </HudPill>
       </View>
 
-      {/* Bottom bar: page scrubber. */}
+      {/* Bottom bar: scrubber and paging buttons (mirrored in RTL). */}
       <View
         style={{
           position: "absolute",
@@ -204,31 +277,16 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           pointerEvents: "box-none",
         }}
       >
-        <HudPill
-          visible={visible()}
-          edge="bottom"
-          {...pillHold("scrubber")}
-          class="w-[560px] max-w-full p-1.5"
-        >
+        <HudPill visible={visible()} edge="bottom" {...pillHold("scrubber")} class="w-[560px] max-w-full p-1.5">
           {rtl() ? (
             <>
-              <IconButton icon="chevronsLeft" label="Last page (End)" disabled={atEnd()} onPress={r.lastPage} />
-              <IconButton
-                icon="chevronLeft"
-                label="Next page"
-                disabled={atEnd()}
-                onPress={() => r.stepReading(1)}
-              />
+              <IconButton icon="chevronsLeft" label={endLabel()} disabled={endDisabled()} onPress={jumpEnd} />
+              <IconButton icon="chevronLeft" label="Next page" disabled={atEnd()} onPress={stepNext} />
             </>
           ) : (
             <>
-              <IconButton icon="chevronsLeft" label="First page (Home)" disabled={atStart()} onPress={r.firstPage} />
-              <IconButton
-                icon="chevronLeft"
-                label="Previous page"
-                disabled={atStart()}
-                onPress={() => r.stepReading(-1)}
-              />
+              <IconButton icon="chevronsLeft" label={startLabel()} disabled={startDisabled()} onPress={jumpStart} />
+              <IconButton icon="chevronLeft" label="Previous page" disabled={atStart()} onPress={stepPrev} />
             </>
           )}
           <View
@@ -246,45 +304,62 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             <Slider
               min={0}
               max={Math.max(0, count() - 1)}
-              value={scrub() ?? r.currentPage()}
+              value={scrub() ?? currentValue()}
               disabled={count() <= 1}
               accessibilityLabel="Page"
               onChange={(v) => {
                 scrub.set(v);
                 r.hud.hold("scrub", true);
               }}
-              onChangeEnd={(v) => {
-                scrub.set(null);
-                r.hud.hold("scrub", false);
-                r.goToPage(v);
-              }}
+              onChangeEnd={commitScrub}
             />
           </View>
           {rtl() ? (
             <>
-              <IconButton
-                icon="chevronRight"
-                label="Previous page"
-                disabled={atStart()}
-                onPress={() => r.stepReading(-1)}
-              />
-              <IconButton icon="chevronsRight" label="First page (Home)" disabled={atStart()} onPress={r.firstPage} />
+              <IconButton icon="chevronRight" label="Previous page" disabled={atStart()} onPress={stepPrev} />
+              <IconButton icon="chevronsRight" label={startLabel()} disabled={startDisabled()} onPress={jumpStart} />
             </>
           ) : (
             <>
-              <IconButton icon="chevronRight" label="Next page" disabled={atEnd()} onPress={() => r.stepReading(1)} />
-              <IconButton icon="chevronsRight" label="Last page (End)" disabled={atEnd()} onPress={r.lastPage} />
+              <IconButton icon="chevronRight" label="Next page" disabled={atEnd()} onPress={stepNext} />
+              <IconButton icon="chevronsRight" label={endLabel()} disabled={endDisabled()} onPress={jumpEnd} />
             </>
           )}
-          <Button
-            label={pageText()}
-            variant="hud"
-            size="sm"
-            class="min-w-[64px]"
-            onPress={() => r.setGoToOpen(true)}
-          />
+          <View
+            role="button"
+            accessibilityLabel={isEpub() ? "Open contents" : "Go to page"}
+            onPress={() => (isEpub() ? epub().onOpenToc() : r.setGoToOpen(true))}
+            style={{ borderCurve: "continuous" }}
+            class="h-7 min-w-[68px] items-center justify-center rounded-full px-2.5 hover:bg-reader-hud-hover active:bg-reader-hud-active"
+          >
+            <Text class="text-xs font-medium text-reader-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {pageText()}
+            </Text>
+          </View>
         </HudPill>
       </View>
+
+      {/* Display popover: layout / fit for comics, typography for EPUB. */}
+      <If when={displayOpen()}>
+        <View
+          testID="display-popover"
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+          onPress={() => r.setDisplayOpen(false)}
+        >
+          <View
+            style={{ position: "absolute", top: 56, right: 16, width: 324 }}
+            class="rounded-(--radius) border border-border bg-popover p-4 shadow-lg"
+            onPress={() => {}}
+          >
+            <View class="gap-3">
+              <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-popover-foreground">
+                {isEpub() ? "Typography & Theme" : "Display"}
+              </Text>
+              {isEpub() ? <EpubDisplayControls /> : <ComicDisplayControls scope="book" />}
+            </View>
+          </View>
+        </View>
+      </If>
     </View>
   );
 }
