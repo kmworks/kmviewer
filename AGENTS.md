@@ -28,7 +28,7 @@ After code changes run `make check`, `make build` and `make test`. For UI change
 - **Ownership**: TSX owns presentation and screen state; Rust owns files, archives, extraction cache and persistence. Every item exported from `ext/kmviewer-native` must have a `///` doc comment (TS declarations are generated from them).
 - **Engine thread**: never block it in Rust. Archive I/O, decompression and header probing run inside `nsh_core::prelude::blocking(...)`. Opening a book only indexes entry names; pages extract on demand and prefetch on a coalescing worker.
 - **Image decoding**: Rust never decodes page pixels for display. It hands local file paths to `<Image>` so NSH decodes natively, and only probes header dimensions (`imagesize`) for spread and scroll layout.
-- **State**: one owner per piece of state. `src/store.ts` keeps signals private behind reader/action functions. Do not manually `dispose()` a `ComicBook` that may still have in-flight async calls.
+- **State**: one owner per piece of state. `src/store.ts` owns app-level state (recents, preferences, window registry) and `src/reader.ts` owns one `ReaderStore` per window (including its `src/hud.ts` controller). Do not manually `dispose()` a `ComicBook` that may still have in-flight async calls.
 - **Formats**: new image-based sources (PDF, fixed-layout EPUB) plug into `archive.rs` and return local page files like archives; reflowable EPUB uses its own WebView reader surface.
 
 ## NSH Rules
@@ -41,13 +41,22 @@ After code changes run `make check`, `make build` and `make test`. For UI change
 - **Icons**: Lucide vectors through `src/ui/Icon.tsx`, never text glyphs or emoji.
 - **Text**: strings and numbers render only inside `<Text>`.
 - **Design system**: update `DESIGN.md` (tokens and motion inventory) with any screen or motion change.
+- **Reactive lifetimes**: `computed` / `effect` / `cleanup` belong to the component or `effect` scope that creates them and are disposed with it; a disposed `computed` silently keeps returning its last value. Stores created on demand (e.g. `getReaderStore`) must derive with plain accessors (memoized on their signal inputs), never `computed`.
+
+## UI & Interaction Rules
+
+- **Window chrome**: reader windows use the system title bar (`titleBar: { style: "default" }`) so the window is always draggable and traffic lights never overlap content. Never pad content with `titleBar().left` or draw in-content fake title bars.
+- **Shape consistency**: controls inside a capsule/pill surface use `rounded-full` (`borderCurve: "continuous"`) with symmetric container padding so hover/active highlights are concentric with the pill's ends; controls inside `--radius` cards or dialogs use `rounded-(--radius)`. Keep tooltips inside the window (`placement="bottom"` on top bars).
+- **HUD visibility**: only `src/hud.ts` decides whether reader controls show. Edge hover, center click, `H`/`Tab` and the menu change it; page turns, panning, zooming and keyboard navigation must not; hovering controls, scrubbing or an open HUD menu must hold it visible.
+- **Escape & keyboard**: Escape unwinds one layer at a time (dialog → overlay → text selection → exit full screen → close book in windowed mode); closing a book exits full screen. Every screen, including Welcome, must be keyboard-operable with a visible selection.
+- **Async images**: never mount `<Image>` into a zero or 1×1 box before layout; show visible loading and error (with retry) states instead of a blank canvas.
 
 ## Coding Conventions
 
 1. **Comments**: minimal, English only, explaining why rather than what; no issue/PR numbers or change history.
 2. **Git-facing text**: commit messages, PR titles/bodies and review comments are in English. Never add `Co-Authored-By` trailers.
 3. **Semantic commits**: every commit subject follows Conventional Commits (`<type>(<scope>): <imperative summary>`, types `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; lowercase, no trailing period).
-4. **Rust**: edition 2024; keep `cargo check --all-targets` warning-free.
+4. **Rust**: edition 2024; CI requires `cargo fmt --all -- --check` and `cargo clippy --all-targets --locked -- -D warnings` to pass.
 5. **Tests**: assert observable behavior, not internal layout. Keep `tests/fixtures/sample.cbz` deterministic via `make fixtures`.
 6. **Dependencies**: prefer pure-Rust crates so macOS (arm64/x86_64), Windows (MSVC) and Linux (GNU) build without extra system libraries.
 

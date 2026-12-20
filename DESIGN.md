@@ -2,7 +2,7 @@
 
 ## Targets
 
-- **Desktop first**: macOS, Windows, Linux. Pointer + keyboard interaction, compact controls (28–32pt), native window chrome with an immersive hidden title bar while reading, native application menus and shortcuts, drag-and-drop and file associations.
+- **Desktop first**: macOS, Windows, Linux. Pointer + keyboard interaction, compact controls (28–32pt), the system title bar in windowed mode (always draggable, window controls never overlap content; hidden by the OS in full screen where the floating HUD takes over), native application menus and shortcuts, drag-and-drop and file associations.
 
 ## Visual Language
 
@@ -14,12 +14,13 @@
   - Dialogs (`Settings`, `Go to Page`, `Password Required`, `Book Info & Notes`, `Find in Book`): `popover` surface, `border-border`, `--radius`, 360pt default width (460–480pt for Settings and Info).
 - **Tokens only**: presentation code uses semantic tokens (`bg-reader-canvas`, `text-reader-foreground`, `text-reader-muted`, `bg-primary`, `bg-muted`, `border-border`, `ring`, `reader-highlight`), never raw hex.
 - **Liquid Glass tint**: floating reader pills set `glassTintColor: token("reader-hud")` so their `reader-foreground` text stays legible in both light and dark system appearances.
+- **Shape consistency**: controls inside a capsule surface (`HudPill`, Find bar, text-selection pill) use `rounded-full` with `borderCurve: "continuous"`, and the capsule uses symmetric padding (`p-1` on top pills / Find / selection pill, `p-1.5` on the bottom scrubber) so hover and active highlights are concentric with its rounded ends. Controls on `--radius` cards and dialogs use `rounded-(--radius)`. Tooltips on top-bar controls open below (`placement="bottom"`) so they stay inside the window.
 
 ## Typography & Spacing
 
 - Book title: 13pt semibold, single line with tail ellipsis.
 - Metadata / page counter: 12pt medium with `tabular-nums` so page numbers never jitter while turning.
-- Spacing scale: 4 / 8 / 12 / 16 / 24pt. Radius: `--radius` (8px) on buttons/cards, `9999px` on floating HUD pills.
+- Spacing scale: 4 / 8 / 12 / 16pt. Radius: `--radius` (8px) on cards/dialogs/buttons, `9999px` on floating HUD pills and the controls inside them.
 
 ## Motion Inventory
 
@@ -35,7 +36,13 @@
 | Thumbnail overview | full-window blurred sheet; current spread cells outlined in `primary` | `motion.overlay` (160ms) |
 | Image loupe | circular `reader-canvas` lens (`reader-hud-border` ring) tracking the pointer at 1.5–4× | none (tracks pointer directly) |
 | Status notice (export / copy / hide) | floating `reader-hud` pill above the scrubber, auto-dismiss after 2.4s | `motion.hud` |
-| Full screen pointer | hidden (`cursor: none`) while controls are hidden (configurable) | instant |
+| Full screen pointer | hidden (`cursor: none`) after 2s of pointer idle while controls are hidden (configurable); any movement restores it without revealing controls | instant |
+
+## Reader Chrome & Keyboard
+
+- **Controls visibility** (`src/hud.ts`, one controller per window): moving the pointer into the top 56pt or bottom 96pt strip reveals the controls until 2.6s of idle; moving across the page itself never reveals them. Center click, `H` / `Tab` and View → Toggle Controls switch them explicitly. Hovering a pill, dragging the scrubber or an open HUD menu holds them visible (0.6s grace after leaving). Page turns, panning, zooming and keyboard navigation never change them.
+- **Escape ladder**: modal dialog → thumbnail overview / Find bar → Live Text selection → exit full screen → close the book (windowed mode only). Closing a book while in full screen also exits full screen.
+- **Welcome screen**: sits directly below the system title bar; `O` opens a file, `⇧O` opens a folder, arrow keys move a `border-primary` selection across Recent cards and `Return` / `Space` opens the selection.
 
 ## Reader Tools
 

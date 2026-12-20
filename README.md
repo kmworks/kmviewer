@@ -41,7 +41,7 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 - **Live Text on macOS**: select text right on the page (click or drag) to copy or have it read aloud, and search the whole book with Find in Book (`⌘F`), powered by Apple's on-device Vision OCR.
 - **Quick Look on macOS**: bundled Finder thumbnail and spacebar preview extensions for CBZ and CBT archives (installed with `KMViewer.app`).
 - **Multiple windows**: read several books side by side (`⌘N`), and reopen the books from your last session on launch.
-- **Quiet chrome**: auto-hiding floating controls (Liquid Glass on macOS), full screen with optional pointer hiding, configurable reader backdrop (dark, black, gray or blurred page edges), native menus, and a right-click menu.
+- **Quiet chrome**: floating controls (Liquid Glass on macOS) that appear at the window edges or on a center click and stay out of the way while you read, a native title bar in windowed mode, full screen with optional idle pointer hiding, configurable reader backdrop (dark, black, gray or blurred page edges), native menus, and a right-click menu.
 - **Settings (`⌘,`)**: defaults for newly opened books plus reading, loupe, text recognition and window preferences.
 - **Pick up where you left off**: per-book page, reader settings, rotation, spread alignment, hidden pages and filename encoding are remembered locally, with cover thumbnails and progress on the welcome screen.
 - **Fast by design**: opening only indexes entry names; pages extract on demand into a bounded disk cache with background prefetching, while images decode natively (ImageIO, WIC, glycin).
@@ -70,9 +70,10 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 | Book info & notes | `⌘I` (`Ctrl+I`) |
 | Find in book (macOS) | `⌘F` |
 | Copy selected text (macOS) | `⌘C` |
-| Show / hide controls | `H` or `Tab` |
-| Full screen | `F` (or `⌃⌘F` / `F11`) |
-| Close book / close window | `Esc` or `⌘W` / `⇧⌘W` |
+| Show / hide controls | `H`, `Tab`, or click the center of the page |
+| Full screen | `F` (or `⌃⌘F` / `F11`); `Esc` exits full screen |
+| Close book / close window | `Esc` (windowed) or `⌘W` / `⇧⌘W` |
+| Welcome screen | `O` / `⇧O` open file / folder, arrow keys + `Return` open a recent book |
 
 ## Build from source
 
