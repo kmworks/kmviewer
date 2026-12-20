@@ -30,7 +30,8 @@
       "reader-hud-border": "#2e2e36",
       "reader-hud-hover": "#ffffff1f",
       "reader-hud-active": "#ffffff33",
-      "reader-track": "#ffffff40"
+      "reader-track": "#ffffff40",
+      "reader-highlight": "#eab308"
     },
     "dark": {
       "background": "#0d0d10",
@@ -62,7 +63,8 @@
       "reader-hud-border": "#2c2c35",
       "reader-hud-hover": "#ffffff1f",
       "reader-hud-active": "#ffffff33",
-      "reader-track": "#ffffff40"
+      "reader-track": "#ffffff40",
+      "reader-highlight": "#facc15"
     }
   }
 }

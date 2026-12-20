@@ -1,9 +1,11 @@
-import { cleanup, effect, keymap, Text, View } from "nsh";
+import { cleanup, effect, keymap, Text, token, View } from "nsh";
 import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
 import { preferences } from "../store";
+import { Button } from "../ui/Button";
 import { ContinuousViewport } from "./ContinuousViewport";
+import { FindBar } from "./FindBar";
 import { GoToPageDialog } from "./GoToPageDialog";
 import { PagedViewport } from "./PagedViewport";
 import { ReaderBackdrop } from "./ReaderBackdrop";
@@ -51,8 +53,15 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
     cleanup(() => {
       stopMode();
       if (hideTimer) clearTimeout(hideTimer);
+      r.stopSpeaking();
       r.flushProgressSave();
     });
+  });
+
+  // ⌘C copies the Live Text selection while one exists (menu Copy does the same).
+  effect(() => {
+    if (!r.textSelection()) return;
+    keymap.bind({ "mod+c": () => void r.copySelectedText() }, { when: "notEditing" });
   });
 
   // Reader keyboard shortcuts. Arrows follow reading direction; Space always
@@ -108,12 +117,19 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
         "mod+backspace": idle(r.hideCurrentPage),
         "mod+delete": idle(r.hideCurrentPage),
         "mod+i": idle(() => r.setNotesOpen(true)),
+        "mod+f": idle(() => {
+          if (r.ocrEnabled()) r.setFindOpen(true);
+        }),
         "mod+plus": idle(r.zoomIn),
         "mod+minus": idle(r.zoomOut),
         "mod+0": idle(r.resetZoom),
         f: idle(props.onToggleFullScreen),
         escape: () => {
-          if (r.isThumbnailsOpen()) return;
+          if (r.isThumbnailsOpen() || r.isFindOpen()) return;
+          if (r.textSelection()) {
+            r.clearTextSelection();
+            return;
+          }
           if (r.hudVisible() === false) r.setHudVisible(true);
           else r.closeBook();
         },
@@ -126,7 +142,16 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
     const s = r.settings();
     const info = r.bookInfo();
     const total = info?.pageCount ?? 0;
+    const selection = r.textSelection();
     return [
+      ...(selection
+        ? [
+            { label: "Copy Text", shortcut: "mod+c", onSelect: () => void r.copySelectedText() } as MenuItem,
+            { label: "Speak", onSelect: r.speakSelectedText } as MenuItem,
+            { label: "Stop Speaking", onSelect: r.stopSpeaking } as MenuItem,
+            { type: "separator" } as MenuItem,
+          ]
+        : []),
       {
         label: "Previous Page",
         shortcut: "pageup",
@@ -251,6 +276,29 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
                 ? "Right-to-left · ← next · Space next · click center for controls"
                 : "Left-to-right · → next · Space next · click center for controls"}
             </Text>
+          </View>
+        </View>
+      </If>
+
+      <If when={r.isFindOpen()}>
+        <FindBar />
+      </If>
+
+      <If when={r.textSelection() && !r.isFindOpen()}>
+        <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "box-none" }}>
+          <View
+            style={{
+              borderRadius: 9999,
+              borderCurve: "continuous",
+              glassEffect: "regular",
+              glassTintColor: token("reader-hud"),
+              backdropFilter: "blur(20px)",
+            }}
+            class="flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/90 px-1.5 py-1 shadow-lg"
+          >
+            <Button label="Copy" icon="copy" variant="hud" size="sm" onPress={() => void r.copySelectedText()} />
+            <Button label="Speak" icon="volume" variant="hud" size="sm" onPress={r.speakSelectedText} />
+            <Button label="Clear" icon="x" variant="hud" size="sm" onPress={r.clearTextSelection} />
           </View>
         </View>
       </If>

@@ -73,6 +73,7 @@ export function getReaderStore(id: string): ReaderStore {
       onSessionChange: scheduleSessionSave,
       refreshRecent,
       sessionPasswords,
+      liveTextEnabled: () => preferencesSignal().liveText,
     });
     stores.set(id, store);
   }

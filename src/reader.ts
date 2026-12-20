@@ -1,7 +1,7 @@
 // Per-window reader session: owns one window's open book, reader settings,
 // page position, overlays, Live Text selection and Find state.
 
-import { batch, computed, context, signal, untracked } from "nsh";
+import { batch, Clipboard, computed, context, signal, untracked } from "nsh";
 import { pickSavePath, revealPath } from "nsh/desktop";
 import {
   Comic,
@@ -9,11 +9,15 @@ import {
   type BookInfo,
   type PageSize,
   type ReaderSettings,
+  type TextBlock,
+  type TextSearchHit,
 } from "kmviewer-native";
 import { buildSpreads, spreadIndexOf, visiblePageIndices } from "./spread";
+import { type NormRect, rectsIntersect, rotateNormRect } from "./text";
 
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 5;
+export const ocrAvailable = Comic.ocrAvailable();
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
   direction: "rtl",
@@ -25,12 +29,20 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   hiddenPages: [],
 };
 
+export interface TextSelection {
+  page: number;
+  indices: number[];
+  text: string;
+}
+
 export interface ReaderHost {
   /** Called after a book opens or closes so the app can persist the session. */
   onSessionChange: () => void;
   refreshRecent: () => Promise<void>;
   /** Archive passwords remembered for this app run, shared across windows. */
   sessionPasswords: Map<string, string>;
+  /** Whether text recognition is enabled in app preferences. */
+  liveTextEnabled: () => boolean;
 }
 
 function emptySizes(count: number): PageSize[] {
@@ -87,10 +99,22 @@ export function createReaderStore(host: ReaderHost) {
   // Bumped when cached page paths become invalid (e.g. filename encoding change).
   const reloadEpochSignal = signal(0);
 
+  const selectionSignal = signal<TextSelection | null>(null);
+  const textDragSignal = signal(false);
+  const findOpenSignal = signal(false);
+  const findQuerySignal = signal("");
+  const findHitsSignal = signal<TextSearchHit[]>([]);
+  const findIndexSignal = signal(0);
+  const findProgressSignal = signal<{ scanned: number; total: number } | null>(null);
+  const marqueeSignal = signal<{ page: number; rect: NormRect } | null>(null);
 
   let openToken = 0;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  let pageTextBook: ComicBook | null = null;
+  let pageTextCache = new Map<number, Promise<TextBlock[]>>();
+  const mountedBlocks = new Map<number, TextBlock[]>();
+  let searchToken = 0;
 
   const hiddenPageSet = computed(() => new Set(settingsSignal().hiddenPages));
   const visiblePages = computed(() => {
@@ -142,6 +166,21 @@ export function createReaderStore(host: ReaderHost) {
     persistProgressNow();
   }
 
+  function resetTextState() {
+    searchToken++;
+    selectionSignal.set(null);
+    textDragSignal.set(false);
+    findOpenSignal.set(false);
+    findQuerySignal.set("");
+    findHitsSignal.set([]);
+    findIndexSignal.set(0);
+    findProgressSignal.set(null);
+    marqueeSignal.set(null);
+    mountedBlocks.clear();
+    pageTextBook = null;
+    pageTextCache = new Map();
+  }
+
   function showNotice(message: string) {
     noticeSignal.set(message);
     if (noticeTimer) clearTimeout(noticeTimer);
@@ -173,6 +212,7 @@ export function createReaderStore(host: ReaderHost) {
         visiblePageIndices(info.pageCount, hidden),
         1,
       );
+      resetTextState();
       // In-flight async calls hold the previous instance alive until they finish;
       // QuickJS's collector frees it afterwards.
       batch(() => {
@@ -211,6 +251,7 @@ export function createReaderStore(host: ReaderHost) {
   function closeBook() {
     openToken++;
     flushProgressSave();
+    resetTextState();
     batch(() => {
       bookSignal.set(null);
       infoSignal.set(null);
@@ -352,6 +393,103 @@ export function createReaderStore(host: ReaderHost) {
     else showNotice("Cannot hide the last visible page");
   }
 
+  function loadPageText(book: ComicBook, index: number): Promise<TextBlock[]> {
+    if (pageTextBook !== book) {
+      pageTextBook = book;
+      pageTextCache = new Map();
+    }
+    let pending = pageTextCache.get(index);
+    if (!pending) {
+      pending = book.recognizePageText(index).then((r) => r.blocks);
+      pageTextCache.set(index, pending);
+    }
+    return pending;
+  }
+
+  function displayedBlocks(page: number, rotation: number) {
+    const blocks = mountedBlocks.get(page);
+    if (!blocks) return [];
+    return blocks.map((b, index) => ({ index, text: b.text, rect: rotateNormRect(b, rotation) }));
+  }
+
+  function blockAtPoint(page: number, rotation: number, nx: number, ny: number, pad = 0.004): number | null {
+    if (nx < -pad || ny < -pad || nx > 1 + pad || ny > 1 + pad) return null;
+    const list = displayedBlocks(page, rotation);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const r = list[i].rect;
+      if (nx >= r.x - pad && nx <= r.x + r.width + pad && ny >= r.y - pad && ny <= r.y + r.height + pad) {
+        return list[i].index;
+      }
+    }
+    return null;
+  }
+
+  function selectBlocksInRect(page: number, rotation: number, rect: NormRect) {
+    const blocks = mountedBlocks.get(page);
+    if (!blocks) return;
+    const indices: number[] = [];
+    const parts: string[] = [];
+    blocks.forEach((b, i) => {
+      if (rectsIntersect(rect, rotateNormRect(b, rotation))) {
+        indices.push(i);
+        parts.push(b.text);
+      }
+    });
+    selectionSignal.set(indices.length > 0 ? { page, indices, text: parts.join("\n") } : null);
+  }
+
+  function selectBlock(page: number, index: number) {
+    const block = mountedBlocks.get(page)?.[index];
+    if (!block) return;
+    selectionSignal.set({ page, indices: [index], text: block.text });
+  }
+
+  async function runFind(query: string) {
+    const book = bookSignal();
+    const token = ++searchToken;
+    const trimmed = query.trim();
+    findQuerySignal.set(trimmed);
+    findHitsSignal.set([]);
+    findIndexSignal.set(0);
+    if (!book || !trimmed || !store.ocrEnabled()) {
+      findProgressSignal.set(null);
+      return;
+    }
+    const visible = visiblePages();
+    const total = visible.length;
+    const visibleSet = new Set(visible);
+    const all = book.info.pageCount;
+    const hits: TextSearchHit[] = [];
+    findProgressSignal.set({ scanned: 0, total });
+    let start = 0;
+    let scanned = 0;
+    while (start < all) {
+      const batchResult = await book.searchText(trimmed, start, 12).catch(() => null);
+      if (token !== searchToken) return;
+      if (!batchResult) break;
+      for (let i = start; i < batchResult.nextIndex; i++) {
+        if (visibleSet.has(i)) scanned++;
+      }
+      for (const hit of batchResult.hits) {
+        if (visibleSet.has(hit.page)) hits.push(hit);
+      }
+      hits.sort((a, b) => visible.indexOf(a.page) - visible.indexOf(b.page));
+      findHitsSignal.set(hits.slice());
+      findProgressSignal.set({ scanned, total });
+      if (batchResult.done || batchResult.nextIndex <= start) break;
+      start = batchResult.nextIndex;
+    }
+    if (token === searchToken) findProgressSignal.set(null);
+  }
+
+  function stepFind(delta: 1 | -1): number | null {
+    const hits = findHitsSignal();
+    if (hits.length === 0) return null;
+    const next = (findIndexSignal() + delta + hits.length) % hits.length;
+    findIndexSignal.set(next);
+    return hits[next].page;
+  }
+
   const store = {
     // Reads
     currentBook: () => bookSignal(),
@@ -467,6 +605,10 @@ export function createReaderStore(host: ReaderHost) {
       if (!book) return;
       try {
         const info = await book.setEncoding(encoding);
+        pageTextBook = null;
+        pageTextCache = new Map();
+        mountedBlocks.clear();
+        selectionSignal.set(null);
         batch(() => {
           infoSignal.set(info);
           sizesSignal.set(info.sizes.length === info.pageCount ? info.sizes : emptySizes(info.pageCount));
@@ -489,6 +631,49 @@ export function createReaderStore(host: ReaderHost) {
       await openBook(prompt.path);
     },
 
+    // Live Text & Find
+    ocrEnabled: () => ocrAvailable && host.liveTextEnabled(),
+    textSelection: () => selectionSignal(),
+    isTextDragging: () => textDragSignal(),
+    textMarquee: () => marqueeSignal(),
+    isFindOpen: () => findOpenSignal(),
+    findQuery: () => findQuerySignal(),
+    findHits: () => findHitsSignal(),
+    findActiveIndex: () => findIndexSignal(),
+    findProgress: () => findProgressSignal(),
+    loadPageText,
+    displayedBlocks,
+    blockAtPoint,
+    selectBlocksInRect,
+    selectBlock,
+    setTextDragging: (active: boolean) => textDragSignal.set(active),
+    setTextMarquee: (next: { page: number; rect: NormRect } | null) => marqueeSignal.set(next),
+    clearTextSelection: () => selectionSignal.set(null),
+    registerMountedText: (page: number, blocks: TextBlock[]) => mountedBlocks.set(page, blocks),
+    unregisterMountedText: (page: number) => {
+      mountedBlocks.delete(page);
+    },
+    copySelectedText: async () => {
+      const sel = selectionSignal();
+      if (!sel) return;
+      await Clipboard.writeText(sel.text);
+      showNotice("Copied selected text");
+    },
+    speakSelectedText: () => {
+      const sel = selectionSignal();
+      if (sel) Comic.speak(sel.text);
+    },
+    stopSpeaking: () => Comic.stopSpeaking(),
+    setFindOpen: (open: boolean) => {
+      findOpenSignal.set(open);
+      if (!open) {
+        searchToken++;
+        findProgressSignal.set(null);
+        findQuerySignal.set("");
+      }
+    },
+    runFind,
+    stepFind,
   };
 
   return store;
@@ -501,6 +686,7 @@ const fallbackHost: ReaderHost = {
   onSessionChange: () => {},
   refreshRecent: async () => {},
   sessionPasswords: new Map(),
+  liveTextEnabled: () => true,
 };
 
 export const ReaderContext = context<ReaderStore>(createReaderStore(fallbackHost));

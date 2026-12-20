@@ -3,8 +3,10 @@ import type { MouseEvent, PinchEvent, PressEvent, WheelEvent } from "nsh";
 import { MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
 import { preferences } from "../store";
 import { rotatedAspect, rotatedSize, visualOrder } from "../spread";
+import { normalizeRect } from "../text";
 import { motion } from "../ui/tokens";
 import { PageImage } from "./PageImage";
+import { PageTextLayer } from "./PageTextLayer";
 
 const DEFAULT_ASPECT = 2 / 3;
 const DRAG_SLOP = 5;
@@ -25,8 +27,10 @@ export function PagedViewport(props: { onInteract: () => void }) {
   const animate = signal(false);
   const pointer = signal<{ x: number; y: number } | null>(null);
   const dragging = signal(false);
+  const overText = signal(false);
 
   let drag: { x: number; y: number; panX: number; panY: number; moved: boolean } | null = null;
+  let textDrag: { page: number; nx: number; ny: number; moved: boolean } | null = null;
   let suppressClick = false;
   let wheelAccum = 0;
   let edgeAccum = 0;
@@ -216,8 +220,42 @@ export function PagedViewport(props: { onInteract: () => void }) {
     zoomAround(g.z * (1 + e.delta), e.position.x, e.position.y, false);
   };
 
+  /** Maps a viewport point to normalized coordinates of `target` page (or the
+   * page under the point when `target` is omitted). */
+  const pagePointAt = (
+    px: number,
+    py: number,
+    target?: number,
+  ): { page: number; nx: number; ny: number } | null => {
+    const g = untracked(geometry);
+    if (g.vw <= 0 || g.vh <= 0 || g.baseW <= 0 || g.baseH <= 0) return null;
+    const p = untracked(pan);
+    const lx = (px - g.vw / 2 - p.x) / g.z + g.baseW / 2;
+    const ly = (py - g.vh / 2 - p.y) / g.z + g.baseH / 2;
+    let x = 0;
+    for (let i = 0; i < g.order.length; i++) {
+      const w = g.baseH * (g.aspects[i] ?? DEFAULT_ASPECT);
+      if (g.order[i] === target || (target === undefined && lx >= x && lx <= x + w)) {
+        return { page: g.order[i], nx: (lx - x) / w, ny: ly / g.baseH };
+      }
+      x += w;
+    }
+    return null;
+  };
+
   const onPressDown = (e: PressEvent) => {
     props.onInteract();
+    if (r.ocrEnabled() && e.clickCount <= 1) {
+      const hit = pagePointAt(e.position.x, e.position.y);
+      const rot = untracked(r.settings).rotation;
+      const block = hit ? r.blockAtPoint(hit.page, rot, hit.nx, hit.ny) : null;
+      if (hit && block !== null) {
+        textDrag = { page: hit.page, nx: hit.nx, ny: hit.ny, moved: false };
+        r.setTextDragging(true);
+        r.selectBlock(hit.page, block);
+        return;
+      }
+    }
     const p = untracked(pan);
     drag = { x: e.pagePosition.x, y: e.pagePosition.y, panX: p.x, panY: p.y, moved: false };
   };
@@ -225,6 +263,24 @@ export function PagedViewport(props: { onInteract: () => void }) {
   const onMouseMove = (e: MouseEvent) => {
     props.onInteract();
     pointer.set({ x: e.position.x, y: e.position.y });
+    if (textDrag) {
+      const hit = pagePointAt(e.position.x, e.position.y, textDrag.page);
+      if (!hit) return;
+      if (!textDrag.moved && Math.hypot(hit.nx - textDrag.nx, hit.ny - textDrag.ny) > 0.006) {
+        textDrag.moved = true;
+      }
+      if (textDrag.moved) {
+        const rect = normalizeRect(textDrag.nx, textDrag.ny, hit.nx, hit.ny);
+        r.setTextMarquee({ page: textDrag.page, rect });
+        r.selectBlocksInRect(textDrag.page, untracked(r.settings).rotation, rect);
+      }
+      return;
+    }
+    if (!drag && r.ocrEnabled()) {
+      const hit = pagePointAt(e.position.x, e.position.y);
+      const next = hit !== null && r.blockAtPoint(hit.page, untracked(r.settings).rotation, hit.nx, hit.ny) !== null;
+      if (next !== untracked(overText)) overText.set(next);
+    }
     if (!drag || e.pressedButton !== "left") return;
     const dx = e.pagePosition.x - drag.x;
     const dy = e.pagePosition.y - drag.y;
@@ -240,6 +296,16 @@ export function PagedViewport(props: { onInteract: () => void }) {
   };
 
   const onPressUp = (e: PressEvent) => {
+    if (textDrag) {
+      textDrag = null;
+      r.setTextMarquee(null);
+      suppressClick = true;
+      setTimeout(() => {
+        suppressClick = false;
+        r.setTextDragging(false);
+      }, 50);
+      return;
+    }
     if (!drag) return;
     const dx = e.pagePosition.x - drag.x;
     const dy = e.pagePosition.y - drag.y;
@@ -262,6 +328,10 @@ export function PagedViewport(props: { onInteract: () => void }) {
   const onPress = (e: PressEvent) => {
     if (suppressClick) return;
     props.onInteract();
+    if (untracked(r.textSelection) && e.clickCount <= 1) {
+      r.clearTextSelection();
+      return;
+    }
     const g = untracked(geometry);
     if (e.clickCount >= 2) {
       if (Math.abs(g.z - 1) > 0.05) {
@@ -297,7 +367,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
     return { width: Math.max(1, g.baseW), height: Math.max(1, g.baseH) };
   };
 
-  const spreadPages = () => (
+  const spreadPages = (withText: boolean) => (
     <Each of={geometry().order} key={(index) => `${r.currentSpreadIndex()}:${index}`}>
       {(index, i) => (
         <View
@@ -307,6 +377,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
           }}
         >
           <PageImage index={index()} rotation={r.settings().rotation} fade={false} class="size-full" />
+          {withText ? <PageTextLayer index={index()} rotation={r.settings().rotation} /> : null}
         </View>
       )}
     </Each>
@@ -333,6 +404,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
   return (
     <View
       class="flex-1 items-center justify-center overflow-hidden bg-transparent"
+      style={{ cursor: overText() && !dragging() ? "text" : undefined }}
       onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
       onWheel={onWheel}
       onPinch={onPinch}
@@ -354,7 +426,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
           transitionTimingFunction: "ease-out",
         }}
       >
-        {spreadPages()}
+        {spreadPages(true)}
       </View>
 
       <If when={loupe()}>
@@ -387,7 +459,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
                 ],
               }}
             >
-              {spreadPages()}
+              {spreadPages(false)}
             </View>
           </View>
         )}

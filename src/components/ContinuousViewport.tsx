@@ -2,6 +2,7 @@ import { computed, effect, Scroll, type ScrollRef, signal, untracked, View } fro
 import { useReader } from "../reader";
 import { rotatedAspect } from "../spread";
 import { PageImage } from "./PageImage";
+import { PageTextLayer } from "./PageTextLayer";
 
 const DEFAULT_ASPECT = 2 / 3;
 const OVERSCAN_VIEWPORTS = 2.5;
@@ -121,6 +122,7 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
               }}
             >
               <PageImage index={index()} rotation={r.settings().rotation} fit="contain" fade={false} class="size-full" />
+              <PageTextLayer index={index()} rotation={r.settings().rotation} />
             </View>
           )}
         </Each>

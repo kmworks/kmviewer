@@ -176,6 +176,8 @@ export const lucidePaths = {
     { tag: "line", x1: "12", x2: "12", y1: "4", y2: "20" },
   ],
   check: [{ tag: "path", d: "M20 6 9 17l-5-5" }],
+  chevronUp: [{ tag: "path", d: "m18 15-6-6-6 6" }],
+  chevronDown: [{ tag: "path", d: "m6 9 6 6 6-6" }],
 } as const satisfies Record<string, readonly LucideElement[]>;
 
 export type IconName = keyof typeof lucidePaths;

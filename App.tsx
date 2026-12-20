@@ -180,6 +180,37 @@ function Root() {
         ],
       },
       {
+        label: "Edit",
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          {
+            label: "Copy",
+            shortcut: "mod+c",
+            onSelect: () => {
+              if (r.textSelection()) void r.copySelectedText();
+              else Menu.perform("copy");
+            },
+          },
+          { role: "paste" },
+          { role: "selectAll" },
+          ...(r.ocrEnabled()
+            ? [
+                { type: "separator" } as const,
+                {
+                  label: "Find in Book…",
+                  shortcut: "mod+f",
+                  disabled: !open,
+                  onSelect: () => r.setFindOpen(true),
+                } as const,
+                { label: "Stop Speaking", onSelect: r.stopSpeaking } as const,
+              ]
+            : []),
+        ],
+      },
+      {
         label: "View",
         submenu: [
           { label: "Single Page", shortcut: "1", checked: open && s.layout === "single", disabled: !open, onSelect: () => r.updateSettings({ layout: "single" }) },
