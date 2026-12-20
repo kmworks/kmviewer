@@ -1,0 +1,71 @@
+name: Setup NSH and Rust
+description: Install the pinned NSH CLI, Rust toolchain, Cargo registry cache and sccache.
+
+inputs:
+  rust-targets:
+    description: Comma-separated Rust targets to install
+    required: false
+    default: ""
+  cache-key:
+    description: Extra cache key segment (for example the release matrix leg)
+    required: false
+    default: ""
+  rust:
+    description: Whether to install Rust and compile caches (false for manifest-only jobs)
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Install NSH CLI (macOS / Linux)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        curl -fsSL https://nsh.dev/install.sh | sh
+        echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Install NSH CLI (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        irm https://nsh.dev/install.ps1 | iex
+        "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
+
+    - name: Configure Windows build environment
+      if: runner.os == 'Windows' && inputs.rust == 'true'
+      shell: pwsh
+      run: |
+        "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+        "RUST_MIN_STACK=268435456" >> $env:GITHUB_ENV
+
+    - name: Setup Rust
+      if: inputs.rust == 'true'
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ inputs.rust-targets }}
+
+    - name: Use toolchain rustc directly (Windows)
+      if: runner.os == 'Windows' && inputs.rust == 'true'
+      shell: pwsh
+      run: |
+        $rustc = rustup which rustc
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "RUSTC=$rustc" >> $env:GITHUB_ENV
+
+    - name: Cache Cargo registry
+      if: inputs.rust == 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        # Registry downloads only; compile caching is sccache's job, because
+        # `nsh` builds its describe and runner hosts under <repo>/target.
+        cache-targets: "false"
+        workspaces: |
+          .
+          ext/kmviewer-native
+        key: ${{ inputs.cache-key }}
+
+    - name: Setup sccache
+      if: inputs.rust == 'true'
+      uses: mozilla-actions/sccache-action@v0.0.11

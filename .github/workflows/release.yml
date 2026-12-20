@@ -1,10 +1,8 @@
 name: Release
 
-# Publishes a GitHub release whenever `version` in nsh.json is bumped on main
-# (`make bump` / `make minor` / `make major`). Skips if release v<version>
-# already exists; otherwise packages macOS (arm64 + x64), Windows (x64) and
-# Linux (x64 + arm64), signs the update manifest (`latest.json` + `.sig`) and
-# publishes everything as one GitHub release.
+# Packaging and publishing only (verification lives in ci.yml). Runs when
+# `version` in nsh.json changes on main (`make bump` / `minor` / `major`) or
+# on manual dispatch; skips if release v<version> already exists.
 on:
   push:
     branches: [main]
@@ -21,6 +19,8 @@ concurrency:
 env:
   NSH_VERSION: v0.10.1
   CARGO_INCREMENTAL: "0"
+  RUSTC_WRAPPER: sccache
+  SCCACHE_GHA_ENABLED: "true"
 
 jobs:
   version:
@@ -28,7 +28,6 @@ jobs:
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       version: ${{ steps.v.outputs.version }}
-      build: ${{ steps.v.outputs.build }}
       skip: ${{ steps.v.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
@@ -37,9 +36,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
-          build=$(python3 -c 'import json; print(json.load(open("nsh.json")).get("build", 1))')
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           if gh release view "v$version" > /dev/null 2>&1; then
             echo "::notice::release v$version already exists, skipping"
@@ -70,42 +67,24 @@ jobs:
           - name: windows-x64
             os: windows-latest
             kind: windows
-            arch: x64
             rust_target: x86_64-pc-windows-msvc
-            updater_platform: windows-x86_64
           - name: linux-x64
             os: ubuntu-24.04
             kind: linux
             arch: x64
             rust_target: x86_64-unknown-linux-gnu
-            updater_platform: linux-x86_64
           - name: linux-arm64
             os: ubuntu-24.04-arm
             kind: linux
             arch: arm64
             rust_target: aarch64-unknown-linux-gnu
-            updater_platform: linux-aarch64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install NSH CLI (macOS / Linux)
-        if: runner.os != 'Windows'
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Install NSH CLI (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          irm https://nsh.dev/install.ps1 | iex
-          "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
 
       - name: Install Linux build dependencies
         if: matrix.kind == 'linux'
@@ -114,24 +93,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-nsh
         with:
-          targets: ${{ matrix.rust_target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ext/kmviewer-native
-          key: ${{ matrix.name }}
-
-      - name: Configure Windows build environment
-        if: matrix.kind == 'windows'
-        shell: pwsh
-        run: |
-          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
-          "RUST_MIN_STACK=268435456" >> $env:GITHUB_ENV
-          $rustc = rustup which rustc
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "RUSTC=$rustc" >> $env:GITHUB_ENV
+          rust-targets: ${{ matrix.rust_target }}
+          cache-key: ${{ matrix.name }}
 
       # --- macOS ---
       - name: Check macOS signing secrets
@@ -201,7 +166,7 @@ jobs:
         run: |
           mkdir -p dist
           nsh package --target windows -o dist
-          # Version-less name keeps /releases/latest/download/ links stable.
+          # Version-less names keep /releases/latest/download/ links stable.
           mv dist/kmviewer.zip dist/kmviewer_windows_x64.zip
           rm -rf dist/kmviewer dist/kmviewer.iss
 
@@ -218,9 +183,6 @@ jobs:
           mv dist/kmviewer.tar.gz "dist/kmviewer_linux_${ARCH}.tar.gz"
           rm -rf dist/kmviewer
 
-      - name: List artifacts
-        run: ls -lh dist/
-
       - uses: actions/upload-artifact@v7
         with:
           name: kmviewer-${{ matrix.name }}
@@ -230,16 +192,15 @@ jobs:
     needs: [version, build]
     if: needs.version.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Install NSH CLI
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-nsh
+        with:
+          rust: "false"
 
       - uses: actions/download-artifact@v8
         with:
@@ -248,8 +209,6 @@ jobs:
           path: dist
 
       - name: Generate release notes
-        env:
-          TAG: ${{ needs.version.outputs.tag }}
         run: |
           prev=$(git describe --tags --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null || true)
           {
@@ -260,7 +219,6 @@ jobs:
             fi
             echo ""
           } > "$RUNNER_TEMP/notes.md"
-          cat "$RUNNER_TEMP/notes.md"
 
       - name: Sign update manifest (latest.json)
         env:
@@ -281,7 +239,6 @@ jobs:
             echo "::error::No update archives found for ${VERSION}"
             exit 1
           fi
-          printf 'Update archive: %s\n' "${archives[@]}"
           nsh update-manifest "${archives[@]}" \
             --base-url "https://github.com/${REPO}/releases/download/${TAG}" \
             --key "$RUNNER_TEMP/update.secret" \
@@ -293,7 +250,6 @@ jobs:
         run: |
           rm -f SHA256SUMS
           sha256sum * > SHA256SUMS
-          ls -lh
 
       - name: Publish GitHub release
         env:

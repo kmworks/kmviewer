@@ -1,5 +1,8 @@
 name: CI
 
+# Fast verification for code changes: formatting, lints, types, headless tests
+# and per-desktop compile checks (plus the macOS AppKit test). Docs-only
+# changes skip the build legs. Packaging and publishing live in release.yml.
 on:
   push:
     branches: [main]
@@ -16,50 +19,85 @@ concurrency:
 env:
   NSH_VERSION: v0.10.1
   CARGO_INCREMENTAL: "0"
+  RUSTC_WRAPPER: sccache
+  SCCACHE_GHA_ENABLED: "true"
 
 jobs:
-  check-and-test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
     steps:
       - uses: actions/checkout@v7
-      - name: Install NSH CLI
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          predicate-quantifier: 'some-with-excludes'
+          filters: |
+            code:
+              - '**'
+              - '!**.md'
+              - '!LICENSE'
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
       - name: Install Linux build dependencies
         run: |
+          (grep -rls packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y clang libclang-dev libgtk-4-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ext/kmviewer-native
-      - name: Check
-        run: nsh check
-      - name: Build
-        run: nsh build
-      - name: Test (headless)
+      - uses: ./.github/actions/setup-nsh
+      - name: Format and lint Rust crate
+        working-directory: ext/kmviewer-native
         run: |
-          python3 scripts/make_fixtures.py
-          nsh test
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - name: Generate test fixtures
+        run: python3 scripts/make_fixtures.py
+      - name: Check types and bundle
+        run: |
+          nsh check
+          nsh build
+      - name: Run Rust and headless UI tests
+        run: nsh test
 
-  test-macos:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
-      - name: Install NSH CLI
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ext/kmviewer-native
-      - name: Test on macOS backend
+      - uses: ./.github/actions/setup-nsh
+      - name: Check compile and link on ${{ matrix.os }}
+        run: nsh check
+      - name: Run AppKit backend tests
+        if: matrix.os == 'macos-latest'
         run: |
           python3 scripts/make_fixtures.py
           nsh test --target macos App.test.tsx
+
+  ci:
+    # Single status check for branch rules: legs skipped by `changes` count as green.
+    needs: [test, desktop]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every leg passed or was filtered out
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key')
+          [ -z "$failed" ] || { echo "red legs: $failed"; exit 1; }
+          echo "all legs green or filtered out"
