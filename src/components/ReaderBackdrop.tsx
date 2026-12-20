@@ -1,19 +1,17 @@
 import { Image, View } from "nsh";
-import {
-  currentSpread,
-  knownPagePath,
-  preferences,
-} from "../store";
+import { useReader } from "../reader";
+import { preferences } from "../store";
 
 /** Backdrop behind the reader viewport: solid theme token, pure black, gray,
  * or a blurred, dimmed fill of the current page ("blurred page edges"). */
 export function ReaderBackdrop() {
+  const r = useReader();
   const style = () => preferences().backgroundStyle;
   const fillPath = () => {
     if (style() !== "blurred") return "";
-    const spread = currentSpread();
+    const spread = r.currentSpread();
     const index = spread?.pages[0] ?? 0;
-    return knownPagePath(index) ?? "";
+    return r.knownPagePath(index) ?? "";
   };
   const canvasClass = () => {
     switch (style()) {

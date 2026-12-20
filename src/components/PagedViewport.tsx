@@ -1,20 +1,7 @@
 import { batch, computed, pixelRatio, signal, untracked, View } from "nsh";
 import type { MouseEvent, PinchEvent, PressEvent, WheelEvent } from "nsh";
-import {
-  currentPage,
-  currentSpread,
-  currentSpreadIndex,
-  isLoupeActive,
-  MAX_ZOOM,
-  MIN_ZOOM,
-  pageSizes,
-  preferences,
-  settings,
-  setZoom,
-  stepReading,
-  toggleHud,
-  zoom,
-} from "../store";
+import { MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
+import { preferences } from "../store";
 import { rotatedAspect, rotatedSize, visualOrder } from "../spread";
 import { motion } from "../ui/tokens";
 import { PageImage } from "./PageImage";
@@ -31,6 +18,7 @@ function clamp(v: number, lo: number, hi: number): number {
 /** Single and double page viewport with fit modes, pinch/wheel zoom around the
  * pointer, drag panning, double-click zoom and direction-aware click zones. */
 export function PagedViewport(props: { onInteract: () => void }) {
+  const r = useReader();
   const viewport = signal({ width: 0, height: 0 });
   const rawPan = signal({ x: 0, y: 0 });
   const panOwner = signal("");
@@ -47,9 +35,9 @@ export function PagedViewport(props: { onInteract: () => void }) {
 
   const geometry = () => {
     const { width: vw, height: vh } = viewport();
-    const spread = currentSpread();
-    const s = settings();
-    const sizes = pageSizes();
+    const spread = r.currentSpread();
+    const s = r.settings();
+    const sizes = r.pageSizes();
     const order = spread ? visualOrder(spread, s.direction) : [];
     const aspects = order.map((index) => rotatedAspect(sizes[index], s.rotation, DEFAULT_ASPECT));
     const sumAspect = aspects.reduce((a, b) => a + b, 0) || DEFAULT_ASPECT;
@@ -90,7 +78,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
         }
       }
     }
-    const z = zoom();
+    const z = r.zoom();
     const dispW = baseW * z;
     const dispH = baseH * z;
     const maxX = Math.max(0, (dispW - vw) / 2);
@@ -103,7 +91,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
     y: clamp(y, -g.maxY, g.maxY),
   });
 
-  const ownerKey = () => `${currentSpreadIndex()}:${settings().fit}:${settings().rotation}`;
+  const ownerKey = () => `${r.currentSpreadIndex()}:${r.settings().fit}:${r.settings().rotation}`;
 
   // Pan belongs to the current spread + fit mode; changing either resets it,
   // and resizing or zooming clamps it without an effect writing state.
@@ -141,7 +129,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
           });
     batch(() => {
       animate.set(animated);
-      setZoom(z2);
+      r.setZoom(z2);
       setPan(nextPan);
     });
   };
@@ -150,7 +138,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
     const now = Date.now();
     if (now - lastTurnAt < 220) return;
     lastTurnAt = now;
-    stepReading(delta);
+    r.stepReading(delta);
   };
 
   const onWheel = (e: WheelEvent) => {
@@ -204,7 +192,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
       if (Math.abs(wheelAccum) >= SWIPE_THRESHOLD) {
         const swipedLeft = wheelAccum < 0;
         wheelAccum = 0;
-        const rtl = untracked(settings).direction === "rtl";
+        const rtl = untracked(r.settings).direction === "rtl";
         const forward = rtl ? !swipedLeft : swipedLeft;
         turnByWheel(forward ? 1 : -1);
       }
@@ -265,9 +253,9 @@ export function PagedViewport(props: { onInteract: () => void }) {
     }, 50);
     const g = untracked(geometry);
     if (g.maxX <= 0.5 && g.maxY <= 0.5 && Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      const rtl = untracked(settings).direction === "rtl";
+      const rtl = untracked(r.settings).direction === "rtl";
       const forward = rtl ? dx > 0 : dx < 0;
-      stepReading(forward ? 1 : -1);
+      r.stepReading(forward ? 1 : -1);
     }
   };
 
@@ -279,7 +267,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
       if (Math.abs(g.z - 1) > 0.05) {
         batch(() => {
           animate.set(true);
-          setZoom(1);
+          r.setZoom(1);
         });
         const reset = clampPan(0, 0, {
           ...g,
@@ -294,13 +282,13 @@ export function PagedViewport(props: { onInteract: () => void }) {
     }
     if (g.vw <= 0) return;
     const ratio = e.position.x / g.vw;
-    const rtl = untracked(settings).direction === "rtl";
+    const rtl = untracked(r.settings).direction === "rtl";
     if (ratio < 0.25) {
-      stepReading(rtl ? 1 : -1);
+      r.stepReading(rtl ? 1 : -1);
     } else if (ratio > 0.75) {
-      stepReading(rtl ? -1 : 1);
+      r.stepReading(rtl ? -1 : 1);
     } else {
-      toggleHud();
+      r.toggleHud();
     }
   };
 
@@ -310,7 +298,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
   };
 
   const spreadPages = () => (
-    <Each of={geometry().order} key={(index) => `${currentSpreadIndex()}:${index}`}>
+    <Each of={geometry().order} key={(index) => `${r.currentSpreadIndex()}:${index}`}>
       {(index, i) => (
         <View
           style={{
@@ -318,7 +306,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
             height: "100%",
           }}
         >
-          <PageImage index={index()} rotation={settings().rotation} fade={false} class="size-full" />
+          <PageImage index={index()} rotation={r.settings().rotation} fade={false} class="size-full" />
         </View>
       )}
     </Each>
@@ -328,7 +316,7 @@ export function PagedViewport(props: { onInteract: () => void }) {
   // scaled by `loupeZoom` around the page point under the cursor.
   const loupe = () => {
     const pt = pointer();
-    if (!isLoupeActive() || !pt || dragging()) return null;
+    if (!r.isLoupeActive() || !pt || dragging()) return null;
     const g = geometry();
     if (g.vw <= 0 || g.vh <= 0) return null;
     const d = preferences().loupeDiameter;
@@ -353,14 +341,14 @@ export function PagedViewport(props: { onInteract: () => void }) {
       onMouseLeave={() => pointer.set(null)}
       onPressUp={onPressUp}
       onPress={onPress}
-      accessibilityLabel={`Page ${currentPage() + 1}`}
+      accessibilityLabel={`Page ${r.currentPage() + 1}`}
     >
       <View
         class="flex-row items-stretch justify-center"
         style={{
           width: rowSize().width,
           height: rowSize().height,
-          transform: [{ translateX: pan().x }, { translateY: pan().y }, { scale: zoom() }],
+          transform: [{ translateX: pan().x }, { translateY: pan().y }, { scale: r.zoom() }],
           transitionProperty: animate() ? "transform" : "none",
           transitionDuration: motion.zoom,
           transitionTimingFunction: "ease-out",

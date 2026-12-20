@@ -1,24 +1,10 @@
 import { computed, effect, keymap, linkedSignal, Scroll, type ScrollRef, signal, Text, token, untracked, View } from "nsh";
 import { Menu } from "nsh/desktop";
+import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { motion } from "../ui/tokens";
 import { PageImage } from "./PageImage";
-import {
-  bookInfo,
-  copyPageImage,
-  currentPage,
-  currentSpread,
-  exportPage,
-  goToPage,
-  hiddenPageSet,
-  hidePages,
-  isThumbnailsOpen,
-  setThumbnailsOpen,
-  settings,
-  unhideAllPages,
-  unhidePage,
-} from "../store";
 
 const CELL_W = 112;
 const THUMB_H = 152;
@@ -31,14 +17,15 @@ const OVERSCAN_ROWS = 2;
 /** Full-window thumbnail overview (Thumbnail Exposé) with windowed rows so
  * long books only decode the pages on screen. */
 export function ThumbnailGrid() {
+  const r = useReader();
   let scrollRef: ScrollRef | undefined;
   const viewport = signal({ width: 0, height: 0 });
   const scrollY = signal(0);
   // Starts on the current page each time the overview opens; arrow keys then move it.
-  const selected = linkedSignal(() => (isThumbnailsOpen() ? currentPage() : 0));
+  const selected = linkedSignal(() => (r.isThumbnailsOpen() ? r.currentPage() : 0));
   let needsInitialScroll = true;
 
-  const count = () => bookInfo()?.pageCount ?? 0;
+  const count = () => r.bookInfo()?.pageCount ?? 0;
   const cols = () => Math.max(1, Math.floor((viewport().width - PAD * 2 + GAP) / (CELL_W + GAP)));
   const rowCount = () => Math.ceil(count() / cols());
   const rowH = CELL_H + GAP;
@@ -62,8 +49,8 @@ export function ThumbnailGrid() {
   });
 
   const openPage = (index: number) => {
-    setThumbnailsOpen(false);
-    goToPage(index);
+    r.setThumbnailsOpen(false);
+    r.goToPage(index);
   };
 
   const scrollToPage = (index: number) => {
@@ -73,7 +60,7 @@ export function ThumbnailGrid() {
   };
 
   effect(() => {
-    if (!isThumbnailsOpen()) return;
+    if (!r.isThumbnailsOpen()) return;
     const move = (delta: number) => {
       const next = Math.max(0, Math.min(count() - 1, selected() + delta));
       selected.set(next);
@@ -89,32 +76,32 @@ export function ThumbnailGrid() {
         end: () => move(count()),
         enter: () => openPage(selected()),
         space: () => openPage(selected()),
-        escape: () => setThumbnailsOpen(false),
+        escape: () => r.setThumbnailsOpen(false),
       },
       { when: "notEditing", overFocused: "pointer" },
     );
   });
 
   const cellMenu = (index: number): Parameters<typeof Menu.popup>[0] => {
-    const hidden = hiddenPageSet().has(index);
+    const hidden = r.hiddenPageSet().has(index);
     return [
       { label: "Go to Page", onSelect: () => openPage(index) },
       { type: "separator" },
       {
         label: "Export Page…",
         onSelect: () => {
-          setThumbnailsOpen(false);
-          void exportPage(index);
+          r.setThumbnailsOpen(false);
+          void r.exportPage(index);
         },
       },
-      { label: "Copy Page Image", onSelect: () => void copyPageImage(index) },
+      { label: "Copy Page Image", onSelect: () => void r.copyPageImage(index) },
       { type: "separator" },
       hidden
-        ? { label: "Unhide Page", onSelect: () => unhidePage(index) }
+        ? { label: "Unhide Page", onSelect: () => r.unhidePage(index) }
         : {
             label: "Hide Page",
-            disabled: count() - hiddenPageSet().size <= 1,
-            onSelect: () => hidePages([index]),
+            disabled: count() - r.hiddenPageSet().size <= 1,
+            onSelect: () => r.hidePages([index]),
           },
     ];
   };
@@ -148,16 +135,16 @@ export function ThumbnailGrid() {
             Pages
           </Text>
           <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-            {hiddenPageSet().size > 0
-              ? `${count()} pages · ${hiddenPageSet().size} hidden`
+            {r.hiddenPageSet().size > 0
+              ? `${count()} pages · ${r.hiddenPageSet().size} hidden`
               : `${count()} pages`}
           </Text>
         </View>
         <View class="flex-row items-center gap-2">
-          <If when={hiddenPageSet().size > 0}>
-            <Button label="Unhide All" icon="eye" variant="secondary" size="sm" onPress={unhideAllPages} />
+          <If when={r.hiddenPageSet().size > 0}>
+            <Button label="Unhide All" icon="eye" variant="secondary" size="sm" onPress={r.unhideAllPages} />
           </If>
-          <Button label="Done" variant="primary" size="sm" onPress={() => setThumbnailsOpen(false)} />
+          <Button label="Done" variant="primary" size="sm" onPress={() => r.setThumbnailsOpen(false)} />
         </View>
       </View>
 
@@ -196,13 +183,13 @@ export function ThumbnailGrid() {
               <ThumbCell
                 index={index()}
                 current={
-                  settings().layout === "double"
-                    ? (currentSpread()?.pages.includes(index()) ?? false)
-                    : currentPage() === index()
+                  r.settings().layout === "double"
+                    ? (r.currentSpread()?.pages.includes(index()) ?? false)
+                    : r.currentPage() === index()
                 }
                 selected={selected() === index()}
-                hidden={hiddenPageSet().has(index())}
-                rotation={settings().rotation}
+                hidden={r.hiddenPageSet().has(index())}
+                rotation={r.settings().rotation}
                 onOpen={() => openPage(index())}
                 onMenu={(pos) => void Menu.popup(cellMenu(index()), pos)}
               />

@@ -1,31 +1,12 @@
 import { signal, Text, View } from "nsh";
 import { Menu, titleBar, windowState } from "nsh/desktop";
 import type { FitMode, LayoutMode } from "kmviewer-native";
+import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
 import { Button, IconButton } from "../ui/Button";
 import { Slider } from "../ui/Slider";
 import { HudPill } from "../ui/Surface";
 import { PageImage } from "./PageImage";
-import {
-  bookInfo,
-  currentPage,
-  currentSpread,
-  firstPage,
-  goToPage,
-  hudVisible,
-  isHudPinned,
-  isLoupeActive,
-  lastPage,
-  setGoToOpen,
-  setHudPinned,
-  settings,
-  stepReading,
-  toggleDirection,
-  toggleLoupe,
-  toggleThumbnails,
-  updateSettings,
-  visiblePages,
-} from "../store";
 
 const PREVIEW_W = 96;
 const PREVIEW_H = 132;
@@ -45,53 +26,54 @@ const FITS: { id: FitMode; label: string }[] = [
 
 /** Floating top and bottom reader controls. */
 export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () => void }) {
+  const r = useReader();
   const scrub = signal<number | null>(null);
   const hover = signal<{ pageX: number; trackLeft: number } | null>(null);
   const trackWidth = signal(0);
-  const visible = () => hudVisible();
-  const info = () => bookInfo();
+  const visible = () => r.hudVisible();
+  const info = () => r.bookInfo();
   const count = () => info()?.pageCount ?? 0;
   const pageText = () => {
     const s = scrub();
     if (s !== null) return `${s + 1} / ${count()}`;
-    if (settings().layout === "continuous") return `${currentPage() + 1} / ${count()}`;
-    return `${spreadLabel(currentSpread())} / ${count()}`;
+    if (r.settings().layout === "continuous") return `${r.currentPage() + 1} / ${count()}`;
+    return `${spreadLabel(r.currentSpread())} / ${count()}`;
   };
   const atStart = () => {
-    const visibleList = visiblePages();
-    return visibleList.length === 0 || currentPage() <= visibleList[0];
+    const visibleList = r.visiblePages();
+    return visibleList.length === 0 || r.currentPage() <= visibleList[0];
   };
   const atEnd = () => {
-    const visibleList = visiblePages();
+    const visibleList = r.visiblePages();
     if (visibleList.length === 0) return true;
-    const spread = currentSpread();
-    const last = spread ? spread.pages[spread.pages.length - 1] : currentPage();
+    const spread = r.currentSpread();
+    const last = spread ? spread.pages[spread.pages.length - 1] : r.currentPage();
     return last >= visibleList[visibleList.length - 1];
   };
   const isFullScreen = () => windowState()?.mode === "fullScreen";
-  const rtl = () => settings().direction === "rtl";
+  const rtl = () => r.settings().direction === "rtl";
 
   const openFitMenu = () => {
-    const s = settings();
-    setHudPinned(true);
+    const s = r.settings();
+    r.setHudPinned(true);
     void Menu.popup([
       ...FITS.map((f) => ({
         label: f.label,
         checked: s.fit === f.id,
-        onSelect: () => updateSettings({ fit: f.id }),
+        onSelect: () => r.updateSettings({ fit: f.id }),
       })),
       { type: "separator" as const },
       {
         label: "Cover Stands Alone",
         checked: s.coverAlone,
         disabled: s.layout !== "double",
-        onSelect: () => updateSettings({ coverAlone: !settings().coverAlone }),
+        onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }),
       },
-    ]).then(() => setHudPinned(false));
+    ]).then(() => r.setHudPinned(false));
   };
 
-  const keepOpen = () => setHudPinned(true);
-  const release = () => setHudPinned(false);
+  const keepOpen = () => r.setHudPinned(true);
+  const release = () => r.setHudPinned(false);
 
   // Scrubber preview follows the drag value first, then the hovered track position.
   const preview = () => {
@@ -127,7 +109,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             class="items-center gap-1 rounded-(--radius) border border-reader-hud-border bg-popover p-1.5 shadow-lg"
           >
             <View style={{ width: PREVIEW_W - 12, height: PREVIEW_H }} class="overflow-hidden rounded-[4px] bg-reader-canvas">
-              <PageImage index={p().page} rotation={settings().rotation} fade={false} class="size-full" />
+              <PageImage index={p().page} rotation={r.settings().rotation} fade={false} class="size-full" />
             </View>
             <Text class="text-[11px] font-medium text-popover-foreground" style={{ fontVariant: ["tabular-nums"] }}>
               {`${p().page + 1} / ${count()}`}
@@ -168,13 +150,13 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         <View style={{ flex: 1, pointerEvents: "none" }} />
 
         <HudPill visible={visible()} edge="top" onMouseEnter={keepOpen} onMouseLeave={release}>
-          <IconButton icon="layoutGrid" label="Thumbnail overview (T)" onPress={toggleThumbnails} />
+          <IconButton icon="layoutGrid" label="Thumbnail overview (T)" onPress={r.toggleThumbnails} />
           <IconButton
             icon="search"
             label="Image loupe (U)"
-            variant={isLoupeActive() ? "hudActive" : "hud"}
-            selected={isLoupeActive()}
-            onPress={toggleLoupe}
+            variant={r.isLoupeActive() ? "hudActive" : "hud"}
+            selected={r.isLoupeActive()}
+            onPress={r.toggleLoupe}
           />
           <View class="mx-0.5 h-4 w-px bg-reader-hud-border" />
           <Each of={LAYOUTS} key={(l) => l.id}>
@@ -182,9 +164,9 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               <IconButton
                 icon={layout().icon}
                 label={layout().label}
-                variant={settings().layout === layout().id ? "hudActive" : "hud"}
-                selected={settings().layout === layout().id}
-                onPress={() => updateSettings({ layout: layout().id })}
+                variant={r.settings().layout === layout().id ? "hudActive" : "hud"}
+                selected={r.settings().layout === layout().id}
+                onPress={() => r.updateSettings({ layout: layout().id })}
               />
             )}
           </Each>
@@ -194,7 +176,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             icon={rtl() ? "arrowRightLeft" : "arrowLeftRight"}
             variant="hud"
             size="sm"
-            onPress={toggleDirection}
+            onPress={r.toggleDirection}
           />
           <IconButton icon="fit" label="Fit mode" onPress={openFitMenu} />
           <IconButton
@@ -217,18 +199,18 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         }}
       >
         <HudPill
-          visible={visible() || isHudPinned()}
+          visible={visible() || r.isHudPinned()}
           edge="bottom"
           onMouseEnter={keepOpen}
           onMouseLeave={release}
           class="w-[560px] max-w-full px-3 py-1.5 gap-1"
         >
-          <IconButton icon="chevronsLeft" label="First page (Home)" disabled={atStart()} onPress={firstPage} />
+          <IconButton icon="chevronsLeft" label="First page (Home)" disabled={atStart()} onPress={r.firstPage} />
           <IconButton
             icon="chevronLeft"
             label="Previous page"
             disabled={atStart()}
-            onPress={() => stepReading(-1)}
+            onPress={() => r.stepReading(-1)}
           />
           <View
             class="flex-1 mx-1"
@@ -244,24 +226,24 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             <Slider
               min={0}
               max={Math.max(0, count() - 1)}
-              value={scrub() ?? currentPage()}
+              value={scrub() ?? r.currentPage()}
               disabled={count() <= 1}
               accessibilityLabel="Page"
               onChange={(v) => scrub.set(v)}
               onChangeEnd={(v) => {
                 scrub.set(null);
-                goToPage(v);
+                r.goToPage(v);
               }}
             />
           </View>
-          <IconButton icon="chevronRight" label="Next page" disabled={atEnd()} onPress={() => stepReading(1)} />
-          <IconButton icon="chevronsRight" label="Last page (End)" disabled={atEnd()} onPress={lastPage} />
+          <IconButton icon="chevronRight" label="Next page" disabled={atEnd()} onPress={() => r.stepReading(1)} />
+          <IconButton icon="chevronsRight" label="Last page (End)" disabled={atEnd()} onPress={r.lastPage} />
           <Button
             label={pageText()}
             variant="hud"
             size="sm"
             class="min-w-[64px]"
-            onPress={() => setGoToOpen(true)}
+            onPress={() => r.setGoToOpen(true)}
           />
         </HudPill>
       </View>

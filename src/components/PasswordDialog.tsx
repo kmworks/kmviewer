@@ -1,20 +1,17 @@
+import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Dialog, Field } from "../ui/Dialog";
-import {
-  cancelPassword,
-  passwordPrompt,
-  submitPassword,
-} from "../store";
 
 /** Prompts for the password of an encrypted archive (ZIP, RAR, 7Z or PDF). */
 export function PasswordDialog() {
+  const r = useReader();
   // Uncontrolled field: avoids controlled-value round-trips while typing fast.
   let password = "";
-  const prompt = () => passwordPrompt();
+  const prompt = () => r.passwordPrompt();
 
   const submit = () => {
     if (!prompt()) return;
-    void submitPassword(password);
+    void r.submitPassword(password);
   };
 
   return (
@@ -22,13 +19,13 @@ export function PasswordDialog() {
       open={prompt() !== null}
       onOpenChange={(open) => {
         if (open) password = "";
-        else cancelPassword();
+        else r.cancelPassword();
       }}
       title="Password Required"
       description={prompt() ? `“${prompt()!.name}” is password protected.` : undefined}
       footer={
         <>
-          <Button label="Cancel" variant="secondary" size="sm" onPress={cancelPassword} />
+          <Button label="Cancel" variant="secondary" size="sm" onPress={r.cancelPassword} />
           <Button label="Unlock" variant="primary" size="sm" onPress={submit} />
         </>
       }

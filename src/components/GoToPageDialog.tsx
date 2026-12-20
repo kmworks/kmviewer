@@ -1,19 +1,14 @@
 import { signal } from "nsh";
+import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Dialog, Field } from "../ui/Dialog";
-import {
-  bookInfo,
-  currentPage,
-  goToPage,
-  isGoToOpen,
-  setGoToOpen,
-} from "../store";
 
 /** Modal page jump dialog (Cmd/Ctrl+G). */
 export function GoToPageDialog() {
-  const text = signal(String(currentPage() + 1));
+  const r = useReader();
+  const text = signal(String(r.currentPage() + 1));
   const tried = signal(false);
-  const count = () => bookInfo()?.pageCount ?? 1;
+  const count = () => r.bookInfo()?.pageCount ?? 1;
   const parsed = () => Number.parseInt(text(), 10);
   const error = () => {
     if (!tried()) return null;
@@ -27,25 +22,25 @@ export function GoToPageDialog() {
   const submit = () => {
     tried.set(true);
     if (error()) return;
-    goToPage(parsed() - 1);
-    setGoToOpen(false);
+    r.goToPage(parsed() - 1);
+    r.setGoToOpen(false);
   };
 
   return (
     <Dialog
-      open={isGoToOpen()}
+      open={r.isGoToOpen()}
       onOpenChange={(open) => {
         if (open) {
-          text.set(String(currentPage() + 1));
+          text.set(String(r.currentPage() + 1));
           tried.set(false);
         }
-        setGoToOpen(open);
+        r.setGoToOpen(open);
       }}
       title="Go to Page"
       description={`This book has ${count()} pages.`}
       footer={
         <>
-          <Button label="Cancel" variant="secondary" size="sm" onPress={() => setGoToOpen(false)} />
+          <Button label="Cancel" variant="secondary" size="sm" onPress={() => r.setGoToOpen(false)} />
           <Button label="Go" variant="primary" size="sm" onPress={submit} />
         </>
       }

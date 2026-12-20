@@ -1,19 +1,16 @@
 import { resource, Scroll, Text, View } from "nsh";
 import type { BookNotes } from "kmviewer-native";
+import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import {
-  currentBook,
-  isNotesOpen,
-  setNotesOpen,
-} from "../store";
 
 const EMPTY: BookNotes = { info: [], rightToLeft: null, notes: [] };
 
 /** Book metadata (`ComicInfo.xml`) and bundled text notes (`⌘I`). */
 export function NotesDialog() {
+  const r = useReader();
   const data = resource(
-    () => (isNotesOpen() ? currentBook() : null),
+    () => (r.isNotesOpen() ? r.currentBook() : null),
     async (book) => (book ? book.notes() : EMPTY),
   );
   const notes = () => data() ?? EMPTY;
@@ -21,11 +18,11 @@ export function NotesDialog() {
 
   return (
     <Dialog
-      open={isNotesOpen()}
-      onOpenChange={setNotesOpen}
+      open={r.isNotesOpen()}
+      onOpenChange={r.setNotesOpen}
       title="Book Info & Notes"
       width={480}
-      footer={<Button label="Done" variant="primary" size="sm" onPress={() => setNotesOpen(false)} />}
+      footer={<Button label="Done" variant="primary" size="sm" onPress={() => r.setNotesOpen(false)} />}
     >
       <Scroll style={{ maxHeight: 420 }} contentStyle={{ gap: 16, paddingRight: 4 }}>
         <If when={data.loading()}>

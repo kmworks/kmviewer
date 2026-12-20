@@ -193,6 +193,45 @@ test("hide page skips it in reading order and unhide all restores it", async () 
   await app.press("Close book (Esc)");
 });
 
+test("multiple windows keep independent reading sessions", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [sampleCbzUri()]);
+  await app.waitFor("sample");
+  await app.press("Single page (1)");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 5");
+
+  let secondId: string | undefined;
+  try {
+    // Open a second window and read a different book in it.
+    await app.keyboard.press("mod+n");
+    expect(app.windowIds().length).toBe(2);
+    secondId = app.windowIds().find((id) => id !== "main")!;
+    const second = `id:window-${secondId}`;
+    await app.waitFor(`${second} >> Open a comic to start reading`);
+    await app.dropFiles(`${second} >> id:app-root`, [fixtureUri("portrait.cbz")]);
+    await app.waitFor(`${second} >> portrait`);
+    expect(app.shows(`${second} >> sample`)).toBe(false);
+    await app.press(`${second} >> Single page (1)`);
+    await app.keyboard.press("home");
+    await app.waitFor(`${second} >> 1 / 6`);
+    await app.keyboard.press("space");
+    await app.waitFor(`${second} >> 2 / 6`);
+    // The first window stays on its own page.
+    expect(app.shows("id:window-main >> 1 / 5")).toBe(true);
+
+    // Closing the second window leaves the first on its own book and page.
+    await app.window(secondId).pressClose();
+    secondId = undefined;
+    expect(app.windowIds()).toEqual(["main"]);
+    await app.waitFor("id:window-main >> sample");
+    expect(app.shows("id:window-main >> 1 / 5")).toBe(true);
+  } finally {
+    if (secondId && app.windowIds().includes(secondId)) await app.window(secondId).pressClose();
+    await closeBookFromKeyboard(app);
+  }
+});
+
 test("opens an LHA archive in natural page order", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("sample.lzh")]);
@@ -205,3 +244,32 @@ test("opens an LHA archive in natural page order", async () => {
   await app.wait(400);
 });
 
+/** Closes any open book via `escape` (once if the HUD shows, twice if hidden). */
+async function closeBookFromKeyboard(app: Awaited<ReturnType<typeof open>>) {
+  await app.keyboard.press("escape");
+  await app.keyboard.press("escape");
+  await app.wait(400);
+}
+
+test("reopens books from the previous session on launch", async () => {
+  const first = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  let second: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    await first.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await first.waitFor("portrait");
+    // Wait for the debounced open-book list save.
+    await first.wait(500);
+
+    second = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+    await second.waitFor("portrait");
+    expect(second.shows("Open a comic to start reading")).toBe(false);
+  } finally {
+    // Leave a clean session for other tests.
+    if (second) {
+      await closeBookFromKeyboard(second);
+      await second.waitFor("Open a comic to start reading");
+      await second.wait(300);
+    }
+    await closeBookFromKeyboard(first);
+  }
+});

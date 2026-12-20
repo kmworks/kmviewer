@@ -1,17 +1,8 @@
 import { Image, platform, Scroll, Text, token, View } from "nsh";
 import { Menu, revealPath, titleBar } from "nsh/desktop";
 import type { RecentBook } from "kmviewer-native";
-import {
-  clearError,
-  isDragOver,
-  isLoading,
-  loadError,
-  openBook,
-  pickAndOpenFile,
-  pickAndOpenFolder,
-  recentBooks,
-  removeRecent,
-} from "../store";
+import { useReader } from "../reader";
+import { openNewWindow, pickAndOpenFile, pickAndOpenFolder, recentBooks, removeRecent } from "../store";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { sizes } from "../ui/tokens";
@@ -20,6 +11,7 @@ const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "
 
 /** Landing screen: drop zone, file/folder pickers and recent books. */
 export function WelcomeView() {
+  const r = useReader();
   const recents = () => recentBooks();
   return (
     <View class="flex-1 bg-background">
@@ -40,19 +32,19 @@ export function WelcomeView() {
         contentStyle={{ flexGrow: 1, justifyContent: "center", padding: 32, gap: 32, alignItems: "center" }}
       >
         <View class="w-full max-w-[760px] gap-8">
-          <If when={loadError()}>
+          <If when={r.loadError()}>
             <View
               role="alert"
               class="flex-row items-center gap-3 rounded-(--radius) border border-destructive bg-card px-4 py-3"
             >
-              <Text class="flex-1 text-xs text-destructive">{loadError()}</Text>
-              <Button label="Dismiss" variant="ghost" size="sm" onPress={clearError} />
+              <Text class="flex-1 text-xs text-destructive">{r.loadError()}</Text>
+              <Button label="Dismiss" variant="ghost" size="sm" onPress={r.clearError} />
             </View>
           </If>
 
           <View
             class={`items-center justify-center gap-4 rounded-[16px] border-2 border-dashed px-8 py-14 ${
-              isDragOver() ? "border-primary bg-primary/10" : "border-border bg-card"
+              r.isDragOver() ? "border-primary bg-primary/10" : "border-border bg-card"
             }`}
             style={{
               transitionProperty: "border-color, background-color",
@@ -65,7 +57,7 @@ export function WelcomeView() {
             </View>
             <View class="items-center gap-1.5">
               <Text role="header" class="text-lg font-semibold text-foreground">
-                {isLoading() ? "Opening comic…" : "Open a comic to start reading"}
+                {r.isLoading() ? "Opening comic…" : "Open a comic to start reading"}
               </Text>
               <Text class="text-center text-sm text-muted-foreground">
                 Drop a comic archive or an image folder anywhere in this window.
@@ -73,17 +65,17 @@ export function WelcomeView() {
             </View>
             <View class="flex-row flex-wrap items-center justify-center gap-2.5 pt-1">
               <Button
-                label={isLoading() ? "Opening…" : "Open File…"}
+                label={r.isLoading() ? "Opening…" : "Open File…"}
                 icon="bookOpen"
                 variant="primary"
-                disabled={isLoading()}
+                disabled={r.isLoading()}
                 onPress={() => void pickAndOpenFile()}
               />
               <Button
                 label="Open Folder…"
                 icon="folderOpen"
                 variant="secondary"
-                disabled={isLoading()}
+                disabled={r.isLoading()}
                 onPress={() => void pickAndOpenFolder()}
               />
             </View>
@@ -108,7 +100,7 @@ export function WelcomeView() {
               </View>
               <View class="flex-row flex-wrap gap-4">
                 <Each of={recents()} key={(book) => book.path}>
-                  {(book) => <RecentCard book={book()} onOpen={() => void openBook(book().path)} />}
+                  {(book) => <RecentCard book={book()} onOpen={() => void r.openBook(book().path)} />}
                 </Each>
               </View>
             </View>
@@ -133,6 +125,7 @@ function RecentCard(props: { book: RecentBook; onOpen: () => void }) {
         void Menu.popup(
           [
             { label: "Open", onSelect: props.onOpen },
+            { label: "Open in New Window", onSelect: () => openNewWindow(props.book.path) },
             ...(platform.desktop
               ? [{ label: "Show in File Manager", onSelect: () => void revealPath(props.book.path).catch(() => {}) }]
               : []),

@@ -1,12 +1,6 @@
 import { Image, resource, signal, Text, View } from "nsh";
+import { useReader } from "../reader";
 import { motion } from "../ui/tokens";
-import {
-  currentBook,
-  knownPagePath,
-  pageSizes,
-  recordPageLoaded,
-  reloadEpoch,
-} from "../store";
 
 /** Loads one comic page through the native cache and draws it into its box.
  * The box is expected to have the page's aspect *after* `rotation`. */
@@ -18,24 +12,25 @@ export function PageImage(props: {
   rotation?: number;
   class?: string;
 }) {
+  const r = useReader();
   const box = signal({ width: 0, height: 0 });
   const rotation = () => (((props.rotation ?? 0) % 360) + 360) % 360;
   const quarterTurn = () => rotation() % 180 !== 0;
 
   const page = resource(
     () => {
-      const book = currentBook();
-      return book ? { book, index: props.index, epoch: reloadEpoch() } : null;
+      const book = r.currentBook();
+      return book ? { book, index: props.index, epoch: r.reloadEpoch() } : null;
     },
     async ({ book, index }, { signal: abort }) => {
-      const cached = knownPagePath(index);
+      const cached = r.knownPagePath(index);
       if (cached) {
-        const size = pageSizes()[index];
+        const size = r.pageSizes()[index];
         return { path: cached, width: size?.width ?? 0, height: size?.height ?? 0 };
       }
       const loaded = await book.loadPage(index);
       if (!abort.aborted) {
-        recordPageLoaded(index, loaded.path, loaded.width, loaded.height);
+        r.recordPageLoaded(index, loaded.path, loaded.width, loaded.height);
       }
       return loaded;
     },
@@ -46,7 +41,7 @@ export function PageImage(props: {
       src={loaded.path}
       accessibilityLabel={`Page ${props.index + 1}`}
       fadeDuration={props.fade === false ? 0 : motion.page}
-      onLoad={({ size }) => recordPageLoaded(props.index, loaded.path, size.width, size.height)}
+      onLoad={({ size }) => r.recordPageLoaded(props.index, loaded.path, size.width, size.height)}
       style={{
         width: "100%",
         height: "100%",

@@ -1,44 +1,8 @@
 import { cleanup, effect, keymap, Text, View } from "nsh";
 import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
-import {
-  bookInfo,
-  closeBook,
-  copyPageImage,
-  currentPage,
-  currentSpread,
-  exportPage,
-  firstPage,
-  flushProgressSave,
-  hiddenPageSet,
-  hideCurrentPage,
-  hudVisible,
-  isLoupeActive,
-  isThumbnailsOpen,
-  lastPage,
-  notice,
-  preferences,
-  resetRotation,
-  resetZoom,
-  revealCurrentBook,
-  rotateLeft,
-  rotateRight,
-  setEncoding,
-  setGoToOpen,
-  setHudVisible,
-  setNotesOpen,
-  settings,
-  shiftVisual,
-  stepReading,
-  toggleDirection,
-  toggleHud,
-  toggleLoupe,
-  toggleThumbnails,
-  unhideAllPages,
-  updateSettings,
-  zoomIn,
-  zoomOut,
-} from "../store";
+import { useReader } from "../reader";
+import { preferences } from "../store";
 import { ContinuousViewport } from "./ContinuousViewport";
 import { GoToPageDialog } from "./GoToPageDialog";
 import { PagedViewport } from "./PagedViewport";
@@ -50,12 +14,13 @@ const HUD_IDLE_MS = 2600;
 
 /** The open book: viewport, auto-hiding HUD, keyboard shortcuts and context menu. */
 export function ReaderView(props: { onToggleFullScreen: () => void }) {
+  const r = useReader();
   const win = currentWindow();
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
   const fullScreen = () => win.state()?.mode === "fullScreen";
   const keepHudInFullScreen = () => fullScreen() && preferences().alwaysShowHudFullscreen;
-  const hidePointer = () => fullScreen() && preferences().hideCursorFullscreen && !hudVisible();
+  const hidePointer = () => fullScreen() && preferences().hideCursorFullscreen && !r.hudVisible();
 
   const scheduleHide = () => {
     if (hideTimer) clearTimeout(hideTimer);
@@ -63,12 +28,12 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
     if (keepHudInFullScreen()) return;
     hideTimer = setTimeout(() => {
       hideTimer = null;
-      if (!keepHudInFullScreen()) setHudVisible(false);
+      if (!keepHudInFullScreen()) r.setHudVisible(false);
     }, HUD_IDLE_MS);
   };
 
   const interact = () => {
-    if (!hudVisible()) setHudVisible(true);
+    if (!r.hudVisible()) r.setHudVisible(true);
     scheduleHide();
   };
 
@@ -78,7 +43,7 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
       if (keepHudInFullScreen()) {
         if (hideTimer) clearTimeout(hideTimer);
         hideTimer = null;
-        setHudVisible(true);
+        r.setHudVisible(true);
       } else {
         scheduleHide();
       }
@@ -86,7 +51,7 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
     cleanup(() => {
       stopMode();
       if (hideTimer) clearTimeout(hideTimer);
-      flushProgressSave();
+      r.flushProgressSave();
     });
   });
 
@@ -95,12 +60,12 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
   // while open, so the rest stand down then.
   effect(() => {
     const idle = (fn: () => void) => () => {
-      if (!isThumbnailsOpen()) fn();
+      if (!r.isThumbnailsOpen()) fn();
     };
-    const forwardKey = idle(() => stepReading(1));
-    const backwardKey = idle(() => stepReading(-1));
-    const leftKey = idle(() => stepReading(settings().direction === "rtl" ? 1 : -1));
-    const rightKey = idle(() => stepReading(settings().direction === "rtl" ? -1 : 1));
+    const forwardKey = idle(() => r.stepReading(1));
+    const backwardKey = idle(() => r.stepReading(-1));
+    const leftKey = idle(() => r.stepReading(r.settings().direction === "rtl" ? 1 : -1));
+    const rightKey = idle(() => r.stepReading(r.settings().direction === "rtl" ? -1 : 1));
     const opts = { when: "notEditing" as const, overFocused: "pointer" as const };
     keymap.bind(
       {
@@ -108,10 +73,10 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
         right: rightKey,
         a: leftKey,
         d: rightKey,
-        "shift+left": idle(() => shiftVisual("left")),
-        "shift+right": idle(() => shiftVisual("right")),
-        "mod+left": idle(() => shiftVisual("left")),
-        "mod+right": idle(() => shiftVisual("right")),
+        "shift+left": idle(() => r.shiftVisual("left")),
+        "shift+right": idle(() => r.shiftVisual("right")),
+        "mod+left": idle(() => r.shiftVisual("left")),
+        "mod+right": idle(() => r.shiftVisual("right")),
         up: backwardKey,
         down: forwardKey,
         k: backwardKey,
@@ -120,37 +85,37 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
         pagedown: forwardKey,
         space: forwardKey,
         "shift+space": backwardKey,
-        home: idle(firstPage),
-        end: idle(lastPage),
-        "1": idle(() => updateSettings({ layout: "single" })),
-        "2": idle(() => updateSettings({ layout: "double" })),
-        "3": idle(() => updateSettings({ layout: "continuous" })),
-        r: idle(toggleDirection),
-        t: toggleThumbnails,
-        "mod+t": toggleThumbnails,
-        u: idle(toggleLoupe),
-        "mod+u": idle(toggleLoupe),
-        "mod+l": idle(rotateLeft),
-        "mod+r": idle(rotateRight),
-        "[": idle(rotateLeft),
-        "]": idle(rotateRight),
-        "\\": idle(resetRotation),
-        h: idle(toggleHud),
-        tab: idle(toggleHud),
-        "mod+g": idle(() => setGoToOpen(true)),
-        "mod+s": idle(() => void exportPage(currentSpread()?.pages[0] ?? currentPage())),
-        "mod+shift+c": idle(() => void copyPageImage(currentSpread()?.pages[0] ?? currentPage())),
-        "mod+backspace": idle(hideCurrentPage),
-        "mod+delete": idle(hideCurrentPage),
-        "mod+i": idle(() => setNotesOpen(true)),
-        "mod+plus": idle(zoomIn),
-        "mod+minus": idle(zoomOut),
-        "mod+0": idle(resetZoom),
+        home: idle(r.firstPage),
+        end: idle(r.lastPage),
+        "1": idle(() => r.updateSettings({ layout: "single" })),
+        "2": idle(() => r.updateSettings({ layout: "double" })),
+        "3": idle(() => r.updateSettings({ layout: "continuous" })),
+        r: idle(r.toggleDirection),
+        t: r.toggleThumbnails,
+        "mod+t": r.toggleThumbnails,
+        u: idle(r.toggleLoupe),
+        "mod+u": idle(r.toggleLoupe),
+        "mod+l": idle(r.rotateLeft),
+        "mod+r": idle(r.rotateRight),
+        "[": idle(r.rotateLeft),
+        "]": idle(r.rotateRight),
+        "\\": idle(r.resetRotation),
+        h: idle(r.toggleHud),
+        tab: idle(r.toggleHud),
+        "mod+g": idle(() => r.setGoToOpen(true)),
+        "mod+s": idle(() => void r.exportPage(r.currentSpread()?.pages[0] ?? r.currentPage())),
+        "mod+shift+c": idle(() => void r.copyPageImage(r.currentSpread()?.pages[0] ?? r.currentPage())),
+        "mod+backspace": idle(r.hideCurrentPage),
+        "mod+delete": idle(r.hideCurrentPage),
+        "mod+i": idle(() => r.setNotesOpen(true)),
+        "mod+plus": idle(r.zoomIn),
+        "mod+minus": idle(r.zoomOut),
+        "mod+0": idle(r.resetZoom),
         f: idle(props.onToggleFullScreen),
         escape: () => {
-          if (isThumbnailsOpen()) return;
-          if (hudVisible() === false) setHudVisible(true);
-          else closeBook();
+          if (r.isThumbnailsOpen()) return;
+          if (r.hudVisible() === false) r.setHudVisible(true);
+          else r.closeBook();
         },
       },
       opts,
@@ -158,50 +123,50 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
   });
 
   const contextMenu = (): MenuItem[] => {
-    const s = settings();
-    const info = bookInfo();
+    const s = r.settings();
+    const info = r.bookInfo();
     const total = info?.pageCount ?? 0;
     return [
       {
         label: "Previous Page",
         shortcut: "pageup",
-        disabled: currentPage() <= 0,
-        onSelect: () => stepReading(-1),
+        disabled: r.currentPage() <= 0,
+        onSelect: () => r.stepReading(-1),
       },
       {
         label: "Next Page",
         shortcut: "pagedown",
-        disabled: currentPage() >= total - 1,
-        onSelect: () => stepReading(1),
+        disabled: r.currentPage() >= total - 1,
+        onSelect: () => r.stepReading(1),
       },
-      { label: "Go to Page…", shortcut: "mod+g", onSelect: () => setGoToOpen(true) },
+      { label: "Go to Page…", shortcut: "mod+g", onSelect: () => r.setGoToOpen(true) },
       { type: "separator" },
       {
         label: "Layout",
         submenu: [
-          { label: "Single Page", checked: s.layout === "single", onSelect: () => updateSettings({ layout: "single" }) },
-          { label: "Double Page", checked: s.layout === "double", onSelect: () => updateSettings({ layout: "double" }) },
+          { label: "Single Page", checked: s.layout === "single", onSelect: () => r.updateSettings({ layout: "single" }) },
+          { label: "Double Page", checked: s.layout === "double", onSelect: () => r.updateSettings({ layout: "double" }) },
           {
             label: "Continuous Scroll",
             checked: s.layout === "continuous",
-            onSelect: () => updateSettings({ layout: "continuous" }),
+            onSelect: () => r.updateSettings({ layout: "continuous" }),
           },
         ],
       },
       {
         label: "Direction",
         submenu: [
-          { label: "Right to Left (Manga)", checked: s.direction === "rtl", onSelect: () => updateSettings({ direction: "rtl" }) },
-          { label: "Left to Right", checked: s.direction === "ltr", onSelect: () => updateSettings({ direction: "ltr" }) },
+          { label: "Right to Left (Manga)", checked: s.direction === "rtl", onSelect: () => r.updateSettings({ direction: "rtl" }) },
+          { label: "Left to Right", checked: s.direction === "ltr", onSelect: () => r.updateSettings({ direction: "ltr" }) },
         ],
       },
       {
         label: "Fit",
         submenu: [
-          { label: "Fit Page", checked: s.fit === "page", onSelect: () => updateSettings({ fit: "page" }) },
-          { label: "Fit Width", checked: s.fit === "width", onSelect: () => updateSettings({ fit: "width" }) },
-          { label: "Fit Height", checked: s.fit === "height", onSelect: () => updateSettings({ fit: "height" }) },
-          { label: "Original Size", checked: s.fit === "original", onSelect: () => updateSettings({ fit: "original" }) },
+          { label: "Fit Page", checked: s.fit === "page", onSelect: () => r.updateSettings({ fit: "page" }) },
+          { label: "Fit Width", checked: s.fit === "width", onSelect: () => r.updateSettings({ fit: "width" }) },
+          { label: "Fit Height", checked: s.fit === "height", onSelect: () => r.updateSettings({ fit: "height" }) },
+          { label: "Original Size", checked: s.fit === "original", onSelect: () => r.updateSettings({ fit: "original" }) },
         ],
       },
       ...(info && info.format !== "folder" && info.format !== "pdf"
@@ -211,7 +176,7 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
               submenu: Comic.supportedEncodings().map((enc) => ({
                 label: enc.label,
                 checked: info.encoding === enc.id,
-                onSelect: () => void setEncoding(enc.id),
+                onSelect: () => void r.setEncoding(enc.id),
               })),
             } as MenuItem,
           ]
@@ -219,39 +184,39 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
       {
         label: "Rotate",
         submenu: [
-          { label: "Rotate Left", shortcut: "mod+l", onSelect: rotateLeft },
-          { label: "Rotate Right", shortcut: "mod+r", onSelect: rotateRight },
-          { label: "No Rotation", disabled: s.rotation === 0, onSelect: resetRotation },
+          { label: "Rotate Left", shortcut: "mod+l", onSelect: r.rotateLeft },
+          { label: "Rotate Right", shortcut: "mod+r", onSelect: r.rotateRight },
+          { label: "No Rotation", disabled: s.rotation === 0, onSelect: r.resetRotation },
         ],
       },
       { type: "separator" },
-      { label: "Thumbnail Overview", shortcut: "t", onSelect: toggleThumbnails },
-      { label: "Image Loupe", shortcut: "u", checked: isLoupeActive(), onSelect: toggleLoupe },
+      { label: "Thumbnail Overview", shortcut: "t", onSelect: r.toggleThumbnails },
+      { label: "Image Loupe", shortcut: "u", checked: r.isLoupeActive(), onSelect: r.toggleLoupe },
       { type: "separator" },
-      ...(currentSpread()?.pages ?? [currentPage()]).map((p, _i, all) => ({
+      ...(r.currentSpread()?.pages ?? [r.currentPage()]).map((p, _i, all) => ({
         label: all.length > 1 ? `Export Page ${p + 1}…` : "Export Page…",
         shortcut: all.length > 1 ? undefined : "mod+s",
-        onSelect: () => void exportPage(p),
+        onSelect: () => void r.exportPage(p),
       })),
       {
         label: "Copy Page Image",
         shortcut: "mod+shift+c",
-        onSelect: () => void copyPageImage(currentSpread()?.pages[0] ?? currentPage()),
+        onSelect: () => void r.copyPageImage(r.currentSpread()?.pages[0] ?? r.currentPage()),
       },
-      { label: "Hide Page", shortcut: "mod+backspace", onSelect: hideCurrentPage },
-      ...(hiddenPageSet().size > 0
-        ? [{ label: `Unhide All Pages (${hiddenPageSet().size})`, onSelect: unhideAllPages }]
+      { label: "Hide Page", shortcut: "mod+backspace", onSelect: r.hideCurrentPage },
+      ...(r.hiddenPageSet().size > 0
+        ? [{ label: `Unhide All Pages (${r.hiddenPageSet().size})`, onSelect: r.unhideAllPages }]
         : []),
-      { label: "Book Info & Notes…", shortcut: "mod+i", onSelect: () => setNotesOpen(true) },
-      { label: "Show in File Manager", onSelect: revealCurrentBook },
+      { label: "Book Info & Notes…", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
+      { label: "Show in File Manager", onSelect: r.revealCurrentBook },
       { type: "separator" },
-      { label: "Close Book", onSelect: closeBook },
+      { label: "Close Book", onSelect: r.closeBook },
     ];
   };
 
   const pageRange = () => {
-    const info = bookInfo();
-    return info ? `${info.title} — ${currentPage() + 1}/${info.pageCount}` : "";
+    const info = r.bookInfo();
+    return info ? `${info.title} — ${r.currentPage() + 1}/${info.pageCount}` : "";
   };
 
   return (
@@ -267,22 +232,22 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
     >
       <ReaderBackdrop />
 
-      {settings().layout === "continuous" ? (
+      {r.settings().layout === "continuous" ? (
         <ContinuousViewport onInteract={interact} />
       ) : (
         <PagedViewport onInteract={interact} />
       )}
 
-      <If when={!isThumbnailsOpen()}>
-        <ReaderHud onClose={closeBook} onToggleFullScreen={props.onToggleFullScreen} />
+      <If when={!r.isThumbnailsOpen()}>
+        <ReaderHud onClose={r.closeBook} onToggleFullScreen={props.onToggleFullScreen} />
       </If>
 
       {/* Quiet shortcut hint shown only on the first page while HUD is visible. */}
-      <If when={hudVisible() && !isThumbnailsOpen() && currentPage() === 0 && settings().layout !== "continuous"}>
+      <If when={r.hudVisible() && !r.isThumbnailsOpen() && r.currentPage() === 0 && r.settings().layout !== "continuous"}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
           <View class="rounded-full bg-reader-hud/70 px-3 py-1">
             <Text class="text-[11px] text-reader-muted">
-              {settings().direction === "rtl"
+              {r.settings().direction === "rtl"
                 ? "Right-to-left · ← next · Space next · click center for controls"
                 : "Left-to-right · → next · Space next · click center for controls"}
             </Text>
@@ -290,15 +255,15 @@ export function ReaderView(props: { onToggleFullScreen: () => void }) {
         </View>
       </If>
 
-      <If when={notice()}>
+      <If when={r.notice()}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
           <View class="rounded-full border border-reader-hud-border bg-reader-hud/90 px-3.5 py-1.5 shadow-lg">
-            <Text class="text-xs text-reader-foreground">{notice()}</Text>
+            <Text class="text-xs text-reader-foreground">{r.notice()}</Text>
           </View>
         </View>
       </If>
 
-      <If when={isThumbnailsOpen()}>
+      <If when={r.isThumbnailsOpen()}>
         <ThumbnailGrid />
       </If>
 

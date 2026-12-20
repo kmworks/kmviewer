@@ -1,14 +1,7 @@
 import { computed, effect, Scroll, type ScrollRef, signal, untracked, View } from "nsh";
+import { useReader } from "../reader";
 import { rotatedAspect } from "../spread";
 import { PageImage } from "./PageImage";
-import {
-  currentPage,
-  pageSizes,
-  scrollRequest,
-  setPageFromScroll,
-  settings,
-  visiblePages,
-} from "../store";
 
 const DEFAULT_ASPECT = 2 / 3;
 const OVERSCAN_VIEWPORTS = 2.5;
@@ -16,17 +9,18 @@ const OVERSCAN_VIEWPORTS = 2.5;
 /** Vertical continuous (webtoon) reader: native zoomable scroll view with
  * windowed page rendering driven by header-probed aspect ratios. */
 export function ContinuousViewport(props: { onInteract: () => void }) {
+  const r = useReader();
   let scrollRef: ScrollRef | undefined;
   const viewport = signal({ width: 0, height: 0 });
   const scrollY = signal(0);
-  let lastHandledRequest = untracked(scrollRequest);
+  let lastHandledRequest = untracked(r.scrollRequest);
   let programmaticUntil = 0;
 
   const metrics = computed(() => {
-    const pages = visiblePages();
+    const pages = r.visiblePages();
     const width = viewport().width;
-    const sizes = pageSizes();
-    const rotation = settings().rotation;
+    const sizes = r.pageSizes();
+    const rotation = r.settings().rotation;
     const count = pages.length;
     const offsets = new Array<number>(count);
     const heights = new Array<number>(count);
@@ -70,12 +64,12 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
   // Jump to the requested page when the store issues a scroll request (slider,
   // keyboard step, or initial open).
   effect(() => {
-    const req = scrollRequest();
+    const req = r.scrollRequest();
     const m = metrics();
     if (m.count === 0 || m.total <= 0) return;
     if (req === lastHandledRequest && untracked(scrollY) > 0) return;
     lastHandledRequest = req;
-    const page = untracked(currentPage);
+    const page = untracked(r.currentPage);
     const pos = Math.max(0, m.pages.indexOf(page));
     const target = m.offsets[pos] ?? 0;
     programmaticUntil = Date.now() + 150;
@@ -114,7 +108,7 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
           scrollY.set(e.offset.y / Math.max(0.01, e.zoomScale));
           if (Date.now() < programmaticUntil) return;
           const page = pageAtOffset(e.offset.y / Math.max(0.01, e.zoomScale), e.size.height / Math.max(0.01, e.zoomScale));
-          setPageFromScroll(page);
+          r.setPageFromScroll(page);
         }}
       >
         <View style={{ width: viewport().width || "100%", height: visibleRange().topPad }} />
@@ -126,7 +120,7 @@ export function ContinuousViewport(props: { onInteract: () => void }) {
                 height: Math.max(1, metrics().heights[metrics().posOf.get(index()) ?? 0] ?? 1),
               }}
             >
-              <PageImage index={index()} rotation={settings().rotation} fit="contain" fade={false} class="size-full" />
+              <PageImage index={index()} rotation={r.settings().rotation} fit="contain" fade={false} class="size-full" />
             </View>
           )}
         </Each>

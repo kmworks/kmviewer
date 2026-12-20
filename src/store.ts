@@ -1,30 +1,10 @@
-// App store: owns the open book, reader settings, page position, preferences and recents.
+// App-level store: recent books, preferences, new-book defaults, the Settings
+// dialog, and the list of reader windows (each owning its own `ReaderStore`).
 
-import { batch, computed, signal, untracked } from "nsh";
-import { pickSavePath, revealPath } from "nsh/desktop";
-import {
-  Comic,
-  ComicBook,
-  type AppPreferences,
-  type BookInfo,
-  type PageSize,
-  type ReaderSettings,
-  type RecentBook,
-} from "kmviewer-native";
-import { buildSpreads, spreadIndexOf, visiblePageIndices } from "./spread";
-
-export const MIN_ZOOM = 0.25;
-export const MAX_ZOOM = 5;
-
-export const DEFAULT_SETTINGS: ReaderSettings = {
-  direction: "rtl",
-  layout: "single",
-  fit: "page",
-  coverAlone: true,
-  rotation: 0,
-  spreadOffset: false,
-  hiddenPages: [],
-};
+import { batch, signal } from "nsh";
+import { Window } from "nsh/desktop";
+import { Comic, type AppPreferences, type ReaderSettings, type RecentBook } from "kmviewer-native";
+import { createReaderStore, DEFAULT_SETTINGS, type ReaderStore } from "./reader";
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   constrainUpscale: false,
@@ -38,173 +18,194 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   reopenWindows: true,
 };
 
-const bookSignal = signal<ComicBook | null>(null);
-const infoSignal = signal<BookInfo | null>(null);
-const loadingSignal = signal(false);
-const errorSignal = signal<string | null>(null);
-const pageSignal = signal(0);
-const sizesSignal = signal<PageSize[]>([]);
-const pathsSignal = signal<Record<number, string>>({});
-const settingsSignal = signal<ReaderSettings>(DEFAULT_SETTINGS);
-const zoomSignal = signal(1);
-const hudSignal = signal(true);
-const hudPinnedSignal = signal(false);
-const goToOpenSignal = signal(false);
+export interface ReaderWindowSpec {
+  id: string;
+  /** Book to open when the window first appears (`null`: welcome screen). */
+  path: string | null;
+}
+
 const recentSignal = signal<RecentBook[]>([]);
-const dragOverSignal = signal(false);
-const scrollRequestSignal = signal(0);
 const preferencesSignal = signal<AppPreferences>(DEFAULT_PREFERENCES);
 const defaultSettingsSignal = signal<ReaderSettings>(DEFAULT_SETTINGS);
-const settingsOpenSignal = signal(false);
-const thumbnailsOpenSignal = signal(false);
-const loupeActiveSignal = signal(false);
-const notesOpenSignal = signal(false);
-const passwordPromptSignal = signal<{ path: string; name: string; error: string | null } | null>(null);
-const noticeSignal = signal<string | null>(null);
-// Bumped when cached page paths become invalid (filename encoding change).
-const reloadEpochSignal = signal(0);
+const settingsWindowSignal = signal<string | null>(null);
+// Declared synchronously so the first frame owns `<Window id="main">` instead
+// of letting the runtime create an implicit main window.
+const windowsSignal = signal<ReaderWindowSpec[]>([{ id: "main", path: null }]);
+const activeWindowSignal = signal("main");
+const readySignal = signal(false);
 
-let openToken = 0;
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let noticeTimer: ReturnType<typeof setTimeout> | null = null;
-// Passwords live only for this app run, keyed by normalized path.
+const stores = new Map<string, ReaderStore>();
 const sessionPasswords = new Map<string, string>();
+let nextWindowSeq = 1;
+let sessionTimer: ReturnType<typeof setTimeout> | null = null;
 
-export const currentBook = () => bookSignal();
-export const bookInfo = () => infoSignal();
-export const isLoading = () => loadingSignal();
-export const loadError = () => errorSignal();
-export const currentPage = () => pageSignal();
-export const pageSizes = () => sizesSignal();
-export const loadedPaths = () => pathsSignal();
-export const settings = () => settingsSignal();
-export const zoom = () => zoomSignal();
-export const hudVisible = () => hudSignal() || hudPinnedSignal();
-export const isHudPinned = () => hudPinnedSignal();
-export const isGoToOpen = () => goToOpenSignal();
 export const recentBooks = () => recentSignal();
-export const isDragOver = () => dragOverSignal();
-export const scrollRequest = () => scrollRequestSignal();
 export const preferences = () => preferencesSignal();
 export const defaultSettings = () => defaultSettingsSignal();
-export const isSettingsOpen = () => settingsOpenSignal();
-export const isThumbnailsOpen = () => thumbnailsOpenSignal();
-export const isLoupeActive = () => loupeActiveSignal();
-export const isNotesOpen = () => notesOpenSignal();
-export const passwordPrompt = () => passwordPromptSignal();
-export const notice = () => noticeSignal();
-export const reloadEpoch = () => reloadEpochSignal();
+export const readerWindows = () => windowsSignal();
+export const isAppReady = () => readySignal();
+export const activeWindowId = () => activeWindowSignal();
+export const isSettingsOpenFor = (id: string) => settingsWindowSignal() === id;
 
-export const hiddenPageSet = computed(() => new Set(settingsSignal().hiddenPages));
-
-export const visiblePages = computed(() => {
-  const info = infoSignal();
-  if (!info) return [];
-  return visiblePageIndices(info.pageCount, hiddenPageSet());
-});
-
-export const spreads = computed(() => {
-  const info = infoSignal();
-  const s = settingsSignal();
-  if (!info) return [];
-  return buildSpreads(
-    info.pageCount,
-    sizesSignal(),
-    s.layout === "double",
-    s.coverAlone,
-    s.spreadOffset,
-    hiddenPageSet(),
-    s.rotation,
-  );
-});
-
-export const currentSpreadIndex = computed(() => spreadIndexOf(spreads(), pageSignal()));
-export const currentSpread = computed(() => spreads()[currentSpreadIndex()]);
-
-export function setHudVisible(visible: boolean) {
-  hudSignal.set(visible);
-}
-
-export function toggleHud() {
-  hudSignal.update((v) => !v);
-}
-
-export function setHudPinned(pinned: boolean) {
-  hudPinnedSignal.set(pinned);
-}
-
-export function setDragOver(over: boolean) {
-  dragOverSignal.set(over);
-}
-
-export function setGoToOpen(open: boolean) {
-  goToOpenSignal.set(open);
+export function setActiveWindow(id: string) {
+  if (windowsSignal().some((w) => w.id === id)) activeWindowSignal.set(id);
 }
 
 export function setSettingsOpen(open: boolean) {
-  settingsOpenSignal.set(open);
+  settingsWindowSignal.set(open ? activeWindowSignal() : null);
 }
 
-export function setThumbnailsOpen(open: boolean) {
-  thumbnailsOpenSignal.set(open);
+/** The reader session of the focused window (or the first open one). */
+export function activeReader(): ReaderStore {
+  const list = windowsSignal();
+  const active = stores.get(activeWindowSignal());
+  if (active && list.some((w) => w.id === activeWindowSignal())) return active;
+  const first = list[0] ? stores.get(list[0].id) : undefined;
+  if (first) return first;
+  return getReaderStore("main");
 }
 
-export function toggleThumbnails() {
-  thumbnailsOpenSignal.update((v) => !v);
+/** Returns (creating on first use) the reader session for window `id`. */
+export function getReaderStore(id: string): ReaderStore {
+  let store = stores.get(id);
+  if (!store) {
+    store = createReaderStore({
+      onSessionChange: scheduleSessionSave,
+      refreshRecent,
+      sessionPasswords,
+    });
+    stores.set(id, store);
+  }
+  return store;
 }
 
-export function setLoupeActive(active: boolean) {
-  loupeActiveSignal.set(active);
+function newWindowId(): string {
+  let id = `book-${nextWindowSeq++}`;
+  while (stores.has(id) || windowsSignal().some((w) => w.id === id)) {
+    id = `book-${nextWindowSeq++}`;
+  }
+  return id;
 }
 
-export function toggleLoupe() {
-  loupeActiveSignal.update((v) => !v);
+/** Opens a fresh window (welcome screen, or `path` when given) and focuses it. */
+export function openNewWindow(path: string | null = null): string {
+  const id = newWindowId();
+  batch(() => {
+    windowsSignal.set([...windowsSignal(), { id, path }]);
+    activeWindowSignal.set(id);
+  });
+  return id;
 }
 
-export function setNotesOpen(open: boolean) {
-  notesOpenSignal.set(open);
+/** Opens `path` in the window already showing it, else in the focused empty
+ * window, else in a new window. */
+export function openInPreferredWindow(pathOrUri: string) {
+  const path = Comic.pathFromUri(pathOrUri);
+  for (const w of windowsSignal()) {
+    const store = stores.get(w.id);
+    if (store?.bookInfo()?.path === path) {
+      setActiveWindow(w.id);
+      Window.get(w.id)?.focus();
+      return;
+    }
+  }
+  const list = windowsSignal();
+  const current = list.find((w) => w.id === activeWindowSignal()) ?? list[0];
+  if (current) {
+    const store = getReaderStore(current.id);
+    if (!store.currentBook() && !store.isLoading()) {
+      setActiveWindow(current.id);
+      void store.openBook(path);
+      return;
+    }
+  }
+  openNewWindow(path);
 }
 
-export function clearError() {
-  errorSignal.set(null);
+/** Marks a window's starting book as opened so closing the book later does
+ * not re-save it as part of the session. */
+export function clearWindowInitialPath(id: string) {
+  const list = windowsSignal();
+  const idx = list.findIndex((w) => w.id === id);
+  if (idx < 0 || list[idx].path === null) return;
+  const next = list.slice();
+  next[idx] = { ...next[idx], path: null };
+  windowsSignal.set(next);
 }
 
-/** Shows a brief status message over the reader. */
-export function showNotice(message: string) {
-  noticeSignal.set(message);
-  if (noticeTimer) clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => {
-    noticeTimer = null;
-    noticeSignal.set(null);
-  }, 2400);
+/** Closes window `id`, saving its progress and updating the saved session. */
+export function closeReaderWindow(id: string) {
+  const store = stores.get(id);
+  store?.flushProgressSave();
+  stores.delete(id);
+  const next = windowsSignal().filter((w) => w.id !== id);
+  batch(() => {
+    windowsSignal.set(next);
+    if (activeWindowSignal() === id && next[0]) activeWindowSignal.set(next[0].id);
+  });
+  scheduleSessionSave();
 }
 
-export function cancelPassword() {
-  passwordPromptSignal.set(null);
+/** Handles a Dock reopen / second launch with no files: show a window. */
+export function reopenMainWindow() {
+  const list = windowsSignal();
+  if (list.length === 0) {
+    batch(() => {
+      windowsSignal.set([{ id: "main", path: null }]);
+      activeWindowSignal.set("main");
+    });
+    return;
+  }
+  const target = list.find((w) => w.id === activeWindowSignal()) ?? list[0];
+  Window.get(target.id)?.focus();
 }
 
-export async function submitPassword(password: string) {
-  const prompt = passwordPromptSignal();
-  if (!prompt) return;
-  sessionPasswords.set(prompt.path, password);
-  passwordPromptSignal.set(null);
-  await openBook(prompt.path);
+function sessionPaths(): string[] {
+  const out: string[] = [];
+  for (const w of windowsSignal()) {
+    const path = stores.get(w.id)?.bookInfo()?.path ?? w.path;
+    if (path && !out.includes(path)) out.push(path);
+  }
+  return out;
 }
 
-export function setZoom(next: number) {
-  zoomSignal.set(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)));
+function scheduleSessionSave() {
+  if (!readySignal()) return;
+  if (sessionTimer) clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => {
+    sessionTimer = null;
+    void Comic.saveOpenBooks(sessionPaths()).catch(() => {});
+  }, 250);
 }
 
-export function zoomIn() {
-  setZoom(zoomSignal() * 1.25);
+/** Saves every window's reading progress and the open-book list (on quit). */
+export function flushAllSessions() {
+  if (sessionTimer) {
+    clearTimeout(sessionTimer);
+    sessionTimer = null;
+  }
+  for (const store of stores.values()) store.flushProgressSave();
+  if (readySignal()) void Comic.saveOpenBooks(sessionPaths()).catch(() => {});
 }
 
-export function zoomOut() {
-  setZoom(zoomSignal() / 1.25);
-}
-
-export function resetZoom() {
-  zoomSignal.set(1);
+/** Loads preferences and restores the previous session's windows (or opens the
+ * main welcome window). Resolves once the initial windows are declared. */
+export async function bootstrapApp() {
+  await Promise.all([refreshRecent(), loadPreferences()]);
+  let restored: string[] = [];
+  if (preferencesSignal().reopenWindows) {
+    restored = await Comic.openBooks().catch(() => []);
+  }
+  batch(() => {
+    if (restored.length > 0) {
+      windowsSignal.set([
+        { id: "main", path: restored[0] },
+        ...restored.slice(1).map((path) => ({ id: newWindowId(), path })),
+      ]);
+    }
+    activeWindowSignal.set("main");
+    readySignal.set(true);
+  });
 }
 
 export async function refreshRecent() {
@@ -256,375 +257,17 @@ export function resetAllSettings() {
 export async function pickAndOpenFile() {
   try {
     const path = await Comic.pickFile();
-    if (path) await openBook(path);
+    if (path) openInPreferredWindow(path);
   } catch (e) {
-    errorSignal.set(errorMessage(e));
+    activeReader().showNotice(e instanceof Error ? e.message : String(e));
   }
 }
 
 export async function pickAndOpenFolder() {
   try {
     const path = await Comic.pickFolder();
-    if (path) await openBook(path);
+    if (path) openInPreferredWindow(path);
   } catch (e) {
-    errorSignal.set(errorMessage(e));
+    activeReader().showNotice(e instanceof Error ? e.message : String(e));
   }
-}
-
-/** Nearest visible page to `index`, preferring the `direction` side (`1`
- * forward, `-1` backward) on ties. */
-function nearestVisiblePage(index: number, visible: readonly number[], direction: 1 | -1): number {
-  if (visible.length === 0) return index;
-  if (visible.includes(index)) return index;
-  const after = visible.find((p) => p > index);
-  const before = [...visible].reverse().find((p) => p < index);
-  if (after === undefined) return before ?? visible[0];
-  if (before === undefined) return after;
-  return direction > 0 ? after : before;
-}
-
-export async function openBook(pathOrUri: string) {
-  const token = ++openToken;
-  const normalized = Comic.pathFromUri(pathOrUri);
-  flushProgressSave();
-  batch(() => {
-    loadingSignal.set(true);
-    errorSignal.set(null);
-    passwordPromptSignal.set(null);
-  });
-  try {
-    const next = await Comic.openBook(normalized, sessionPasswords.get(normalized) ?? null);
-    if (token !== openToken) {
-      next.dispose();
-      return;
-    }
-    const info = next.info;
-    const hidden = new Set(info.settings.hiddenPages);
-    const initial = nearestVisiblePage(
-      Math.min(info.initialPage, Math.max(0, info.pageCount - 1)),
-      visiblePageIndices(info.pageCount, hidden),
-      1,
-    );
-    // In-flight async calls hold the previous instance alive until they finish;
-    // QuickJS's collector frees it afterwards.
-    batch(() => {
-      bookSignal.set(next);
-      infoSignal.set(info);
-      pageSignal.set(initial);
-      sizesSignal.set(info.sizes.length === info.pageCount ? info.sizes : emptySizes(info.pageCount));
-      pathsSignal.set(info.coverPath ? { 0: info.coverPath } : {});
-      settingsSignal.set(info.settings);
-      zoomSignal.set(1);
-      hudSignal.set(true);
-      thumbnailsOpenSignal.set(false);
-      loupeActiveSignal.set(false);
-      loadingSignal.set(false);
-    });
-    next.prefetch(initial);
-    void refreshRecent();
-  } catch (e) {
-    if (token !== openToken) return;
-    const raw = errorMessage(e);
-    loadingSignal.set(false);
-    if (raw.includes("ERR_PASSWORD_REQUIRED") || raw.includes("ERR_INVALID_PASSWORD")) {
-      if (raw.includes("ERR_INVALID_PASSWORD")) sessionPasswords.delete(normalized);
-      passwordPromptSignal.set({
-        path: normalized,
-        name: fileNameOf(normalized),
-        error: raw.includes("ERR_INVALID_PASSWORD") ? "Incorrect password. Try again." : null,
-      });
-      return;
-    }
-    errorSignal.set(raw);
-  }
-}
-
-export function closeBook() {
-  openToken++;
-  flushProgressSave();
-  batch(() => {
-    bookSignal.set(null);
-    infoSignal.set(null);
-    pageSignal.set(0);
-    sizesSignal.set([]);
-    pathsSignal.set({});
-    zoomSignal.set(1);
-    hudSignal.set(true);
-    goToOpenSignal.set(false);
-    thumbnailsOpenSignal.set(false);
-    loupeActiveSignal.set(false);
-    notesOpenSignal.set(false);
-    loadingSignal.set(false);
-  });
-  void refreshRecent();
-}
-
-function fileNameOf(path: string): string {
-  const parts = path.split(/[\\/]/);
-  return parts[parts.length - 1] || path;
-}
-
-function directoryOf(path: string): string {
-  const idx = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return idx > 0 ? path.slice(0, idx) : "";
-}
-
-/** Saves one page's original image file where the user chooses. */
-export async function exportPage(index: number) {
-  const book = bookSignal();
-  const info = infoSignal();
-  if (!book || !info) return;
-  const suggested = book.pageFileName(index) ?? `page-${index + 1}.png`;
-  const ext = suggested.includes(".") ? suggested.slice(suggested.lastIndexOf(".") + 1) : "png";
-  try {
-    const dest = await pickSavePath({
-      title: "Export Page",
-      buttonLabel: "Export",
-      fileName: suggested,
-      directory: directoryOf(info.path) || null,
-      filters: [{ name: "Image", extensions: [ext] }],
-    });
-    if (!dest) return;
-    await book.exportPage(index, dest);
-    showNotice(`Exported page ${index + 1}`);
-  } catch (e) {
-    errorSignal.set(errorMessage(e));
-  }
-}
-
-/** Puts one page's image on the system clipboard. */
-export async function copyPageImage(index: number) {
-  const book = bookSignal();
-  if (!book) return;
-  try {
-    await book.copyPage(index);
-    showNotice(`Copied page ${index + 1} to clipboard`);
-  } catch (e) {
-    errorSignal.set(errorMessage(e));
-  }
-}
-
-/** Reveals the open book's file or folder in the system file manager. */
-export function revealCurrentBook() {
-  const info = infoSignal();
-  if (!info) return;
-  void revealPath(info.path).catch(() => {});
-}
-
-/** Re-reads archive entry names with another filename encoding. */
-export async function setEncoding(encoding: string) {
-  const book = bookSignal();
-  if (!book) return;
-  try {
-    const info = await book.setEncoding(encoding);
-    batch(() => {
-      infoSignal.set(info);
-      sizesSignal.set(info.sizes.length === info.pageCount ? info.sizes : emptySizes(info.pageCount));
-      pathsSignal.set({});
-      pageSignal.set(nearestVisiblePage(pageSignal(), visiblePageIndices(info.pageCount, hiddenPageSet()), 1));
-      reloadEpochSignal.update((n) => n + 1);
-    });
-    book.prefetch(pageSignal());
-    showNotice(encoding === "auto" ? "Filename encoding: Automatic" : `Filename encoding: ${encoding}`);
-  } catch (e) {
-    errorSignal.set(errorMessage(e));
-  }
-}
-
-export function goToPage(index: number, options?: { keepZoom?: boolean; direction?: 1 | -1 }) {
-  const info = infoSignal();
-  const book = bookSignal();
-  if (!info || !book) return;
-  const clamped = Math.max(0, Math.min(info.pageCount - 1, Math.round(index)));
-  const target = nearestVisiblePage(clamped, visiblePages(), options?.direction ?? 1);
-  batch(() => {
-    pageSignal.set(target);
-    scrollRequestSignal.update((n) => n + 1);
-    if (!options?.keepZoom) zoomSignal.set(1);
-  });
-  book.prefetch(target);
-  scheduleProgressSave();
-}
-
-/** Records the page now visible while the user scrolls continuously, without
- * issuing a programmatic scroll back. */
-export function setPageFromScroll(index: number) {
-  const info = infoSignal();
-  if (!info) return;
-  const clamped = Math.max(0, Math.min(info.pageCount - 1, index));
-  if (untracked(() => pageSignal()) === clamped) return;
-  pageSignal.set(clamped);
-  scheduleProgressSave();
-}
-
-/** Moves forward (`1`) or backward (`-1`) in reading order: by spread in
- * paged modes, by page in continuous mode. */
-export function stepReading(delta: 1 | -1) {
-  const info = infoSignal();
-  if (!info) return;
-  const visible = visiblePages();
-  if (visible.length === 0) return;
-  if (settingsSignal().layout === "continuous") {
-    const pos = Math.max(0, visible.indexOf(pageSignal()));
-    const next = visible[pos + delta];
-    if (next !== undefined) goToPage(next, { direction: delta });
-    return;
-  }
-  const list = spreads();
-  const next = currentSpreadIndex() + delta;
-  if (next < 0 || next >= list.length) return;
-  goToPage(list[next].pages[0], { direction: delta });
-}
-
-/** Moves a single page in reading order in double-page mode, flipping the
- * spread pairing so misaligned spreads line up. */
-export function shiftSpread(delta: 1 | -1) {
-  const s = settingsSignal();
-  if (s.layout !== "double") return;
-  const visible = visiblePages();
-  if (visible.length === 0) return;
-  const anchor = currentSpread()?.pages[0] ?? pageSignal();
-  const pos = Math.max(0, visible.indexOf(anchor));
-  const target = visible[Math.max(0, Math.min(visible.length - 1, pos + delta))];
-  settingsSignal.set({ ...s, spreadOffset: !s.spreadOffset });
-  goToPage(target, { keepZoom: true, direction: delta });
-}
-
-/** Moves one page left or right on screen, following the reading direction. */
-export function shiftVisual(side: "left" | "right") {
-  const rtl = settingsSignal().direction === "rtl";
-  const forward = rtl ? side === "left" : side === "right";
-  shiftSpread(forward ? 1 : -1);
-}
-
-export function firstPage() {
-  const visible = visiblePages();
-  if (visible.length > 0) goToPage(visible[0], { direction: -1 });
-}
-
-export function lastPage() {
-  const visible = visiblePages();
-  if (visible.length > 0) goToPage(visible[visible.length - 1], { direction: 1 });
-}
-
-export function updateSettings(patch: Partial<ReaderSettings>) {
-  const next = { ...settingsSignal(), ...patch };
-  settingsSignal.set(next);
-  if (patch.layout === "continuous") zoomSignal.set(1);
-  scheduleProgressSave();
-}
-
-export function toggleDirection() {
-  updateSettings({ direction: settingsSignal().direction === "rtl" ? "ltr" : "rtl" });
-}
-
-export function rotateBy(degrees: number) {
-  const current = settingsSignal().rotation;
-  updateSettings({ rotation: (((current + degrees) % 360) + 360) % 360 });
-}
-
-export function rotateLeft() {
-  rotateBy(-90);
-}
-
-export function rotateRight() {
-  rotateBy(90);
-}
-
-export function resetRotation() {
-  if (settingsSignal().rotation !== 0) updateSettings({ rotation: 0 });
-}
-
-/** Hides pages from reading order; at least one page always stays visible. */
-export function hidePages(indices: readonly number[]) {
-  const info = infoSignal();
-  if (!info) return;
-  const next = new Set(settingsSignal().hiddenPages);
-  for (const i of indices) {
-    if (i >= 0 && i < info.pageCount) next.add(i);
-  }
-  if (next.size >= info.pageCount) return;
-  const visible = visiblePageIndices(info.pageCount, next);
-  const anchor = currentSpread()?.pages[0] ?? pageSignal();
-  batch(() => {
-    settingsSignal.set({ ...settingsSignal(), hiddenPages: [...next].sort((a, b) => a - b) });
-    if (next.has(pageSignal()) || next.has(anchor)) {
-      pageSignal.set(nearestVisiblePage(anchor, visible, 1));
-      scrollRequestSignal.update((n) => n + 1);
-    }
-  });
-  scheduleProgressSave();
-}
-
-/** Hides the current page (first page of the current spread in double mode). */
-export function hideCurrentPage() {
-  const anchor = currentSpread()?.pages[0] ?? pageSignal();
-  const before = visiblePages().length;
-  hidePages([anchor]);
-  if (visiblePages().length < before) showNotice(`Hid page ${anchor + 1} · undo in Thumbnail Overview`);
-  else showNotice("Cannot hide the last visible page");
-}
-
-export function unhidePage(index: number) {
-  updateSettings({ hiddenPages: settingsSignal().hiddenPages.filter((p) => p !== index) });
-}
-
-export function unhideAllPages() {
-  if (settingsSignal().hiddenPages.length > 0) updateSettings({ hiddenPages: [] });
-}
-
-export function recordPageLoaded(index: number, path: string, width: number, height: number) {
-  const currentPaths = pathsSignal();
-  if (currentPaths[index] !== path) {
-    pathsSignal.set({ ...currentPaths, [index]: path });
-  }
-  if (width > 0 && height > 0) {
-    const list = sizesSignal();
-    const existing = list[index];
-    if (!existing || existing.width !== width || existing.height !== height) {
-      const next = list.slice();
-      next[index] = { width, height };
-      sizesSignal.set(next);
-    }
-  }
-}
-
-export function knownPagePath(index: number): string | undefined {
-  return pathsSignal()[index];
-}
-
-function scheduleProgressSave() {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    persistProgressNow();
-  }, 300);
-}
-
-export function flushProgressSave() {
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
-  persistProgressNow();
-}
-
-function persistProgressNow() {
-  const book = untracked(() => bookSignal());
-  if (!book) return;
-  const page = untracked(() => pageSignal());
-  const current = untracked(() => settingsSignal());
-  void book.saveProgress(page, current).then(
-    () => void refreshRecent(),
-    () => {},
-  );
-}
-
-function emptySizes(count: number): PageSize[] {
-  return Array.from({ length: count }, () => ({ width: 0, height: 0 }));
-}
-
-function errorMessage(e: unknown): string {
-  if (e instanceof Error) return e.message;
-  return String(e);
 }

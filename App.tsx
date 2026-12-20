@@ -1,52 +1,27 @@
-import { effect, mount, platform, signal, Text, View } from "nsh";
+import { effect, mount, platform, Text, View } from "nsh";
 import { Application, currentWindow, isAvailable, Menu, type MenuItem, Window } from "nsh/desktop";
 import { promptForUpdate } from "nsh/updater";
 import { Comic } from "kmviewer-native";
+import { ReaderContext, useReader } from "./src/reader";
 import {
-  bookInfo,
-  closeBook,
-  copyPageImage,
-  currentBook,
-  currentPage,
-  currentSpread,
-  exportPage,
-  firstPage,
-  flushProgressSave,
-  hiddenPageSet,
-  hideCurrentPage,
-  isDragOver,
-  isLoading,
-  isLoupeActive,
-  isSettingsOpen,
-  lastPage,
-  loadError,
-  loadPreferences,
-  openBook,
+  activeReader,
+  activeWindowId,
+  bootstrapApp,
+  clearWindowInitialPath,
+  closeReaderWindow,
+  flushAllSessions,
+  getReaderStore,
+  isAppReady,
+  isSettingsOpenFor,
+  openInPreferredWindow,
+  openNewWindow,
   pickAndOpenFile,
   pickAndOpenFolder,
+  readerWindows,
   recentBooks,
-  refreshRecent,
-  resetRotation,
-  resetZoom,
-  revealCurrentBook,
-  rotateLeft,
-  rotateRight,
-  setDragOver,
-  setEncoding,
-  setGoToOpen,
-  setNotesOpen,
+  reopenMainWindow,
+  setActiveWindow,
   setSettingsOpen,
-  settings,
-  shiftVisual,
-  stepReading,
-  toggleDirection,
-  toggleHud,
-  toggleLoupe,
-  toggleThumbnails,
-  unhideAllPages,
-  updateSettings,
-  zoomIn,
-  zoomOut,
 } from "./src/store";
 import { NotesDialog } from "./src/components/NotesDialog";
 import { PasswordDialog } from "./src/components/PasswordDialog";
@@ -62,40 +37,42 @@ function resolveLaunchPath(arg: string, cwd: string): string {
   return `${cwd.replace(/[\\/]$/, "")}/${arg}`;
 }
 
-/** App-lifetime owner of the main window: keeps listening for Dock reopens,
- * Open With and second launches while no window is open (macOS keeps the app
- * running in the Dock after its last window closes). */
+/** App-lifetime owner of every reader window: restores the last session,
+ * routes Dock reopens, Open With and second launches, and keeps the
+ * application menu pointed at the focused window. */
 function Root() {
-  const mainOpen = signal(true);
-
-  const showMainWindow = () => {
-    if (mainOpen()) {
-      Window.get("main")?.focus();
-    } else {
-      mainOpen.set(true);
-    }
-  };
-
   effect(() => {
-    void refreshRecent();
-    void loadPreferences();
     if (isAvailable) void promptForUpdate({ quiet: true });
+
+    // Files opened before the saved session finishes loading are queued so
+    // session restore does not discard them.
+    const pending: string[] = [];
+    const openPath = (path: string) => {
+      if (isAppReady()) openInPreferredWindow(path);
+      else pending.push(path);
+    };
 
     const launch = Application.launch();
     const firstArg = launch.args.find((a) => !a.startsWith("-"));
-    if (firstArg) void openBook(resolveLaunchPath(firstArg, launch.cwd));
+    if (firstArg) openPath(resolveLaunchPath(firstArg, launch.cwd));
 
-    const stopReopen = Application.on("reopen", showMainWindow);
+    const stopReopen = Application.on("reopen", () => {
+      if (isAppReady()) reopenMainWindow();
+    });
     const stopOpen = Application.on("openFiles", ({ paths }) => {
-      showMainWindow();
-      if (paths[0]) void openBook(paths[0]);
+      for (const p of paths) openPath(p);
     });
     const stopSecond = Application.on("secondInstance", ({ args, cwd }) => {
-      showMainWindow();
       const arg = args.find((a) => !a.startsWith("-"));
-      if (arg) void openBook(resolveLaunchPath(arg, cwd));
+      if (arg) openPath(resolveLaunchPath(arg, cwd));
+      else if (isAppReady()) reopenMainWindow();
     });
-    const stopQuit = Application.on("quit", () => flushProgressSave());
+    const stopQuit = Application.on("quit", () => flushAllSessions());
+
+    void bootstrapApp().then(() => {
+      for (const p of pending.splice(0)) openInPreferredWindow(p);
+    });
+
     return () => {
       stopReopen();
       stopOpen();
@@ -104,54 +81,37 @@ function Root() {
     };
   });
 
-  return (
-    <Window
-      id="main"
-      open={mainOpen()}
-      onOpenChange={({ open }) => {
-        if (!open) flushProgressSave();
-        mainOpen.set(open);
-      }}
-      title="KMViewer"
-      defaultSize={{ width: 1120, height: 840 }}
-      minSize={{ width: 560, height: 420 }}
-      restoreBounds={true}
-      titleBar={{ style: "hidden", height: 40 }}
-    >
-      <App />
-    </Window>
-  );
-}
-
-function App() {
-  const win = currentWindow();
-
-  const toggleFullScreen = () => {
-    win.setMode(win.state()?.mode === "fullScreen" ? "normal" : "fullScreen");
-  };
-
-  // Window title follows the open book.
+  // Native application menu (macOS menu bar; shortcuts everywhere). Items act
+  // on the focused window's reader session.
   effect(() => {
-    const info = bookInfo();
-    win.set({ title: info ? `${info.title} — KMViewer` : "KMViewer" });
-  });
-
-  // Native application menu (macOS menu bar; shortcuts everywhere).
-  effect(() => {
-    const open = currentBook() !== null;
-    const s = settings();
+    const r = activeReader();
+    const open = r.currentBook() !== null;
+    const s = r.settings();
     const recents = recentBooks();
-    const page = currentPage();
-    const info = bookInfo();
-    const total = info?.pageCount ?? 0;
-    const canReencode = open && info !== null && info.format !== "folder" && info.format !== "pdf";
+    const page = r.currentPage();
+    const total = r.bookInfo()?.pageCount ?? 0;
+    const list = readerWindows();
+    const focused = activeWindowId();
 
     const recentItems: MenuItem[] =
       recents.length > 0
-        ? recents.map((b) => ({ label: b.title, onSelect: () => void openBook(b.path) }))
+        ? recents.map((b) => ({ label: b.title, onSelect: () => openInPreferredWindow(b.path) }))
         : [{ label: "No Recent Books", disabled: true }];
-    const spreadPages = currentSpread()?.pages ?? (open ? [page] : []);
-    const hiddenCount = hiddenPageSet().size;
+    const spreadPages = r.currentSpread()?.pages ?? (open ? [page] : []);
+    const hiddenCount = r.hiddenPageSet().size;
+    const info = r.bookInfo();
+    const canReencode = open && info !== null && info.format !== "folder" && info.format !== "pdf";
+    const windowItems: MenuItem[] = list.map((w) => {
+      const title = getReaderStore(w.id).bookInfo()?.title ?? "KMViewer";
+      return {
+        label: title,
+        checked: w.id === focused,
+        onSelect: () => {
+          setActiveWindow(w.id);
+          Window.get(w.id)?.focus();
+        },
+      };
+    });
 
     const items: (MenuItem | false)[] = [
       mac && {
@@ -172,6 +132,8 @@ function App() {
       {
         label: "File",
         submenu: [
+          { label: "New Window", shortcut: "mod+n", onSelect: () => openNewWindow() },
+          { type: "separator" },
           { label: "Open File…", shortcut: "mod+o", onSelect: () => void pickAndOpenFile() },
           { label: "Open Folder…", shortcut: "mod+shift+o", onSelect: () => void pickAndOpenFolder() },
           { label: "Open Recent", submenu: recentItems },
@@ -179,33 +141,33 @@ function App() {
           ...(spreadPages.length > 1
             ? spreadPages.map((p) => ({
                 label: `Export Page ${p + 1}…`,
-                onSelect: () => void exportPage(p),
+                onSelect: () => void r.exportPage(p),
               }))
             : [
                 {
                   label: "Export Page…",
                   shortcut: "mod+s",
                   disabled: !open,
-                  onSelect: () => void exportPage(spreadPages[0] ?? page),
+                  onSelect: () => void r.exportPage(spreadPages[0] ?? page),
                 },
               ]),
           {
             label: "Copy Page Image",
             shortcut: "mod+shift+c",
             disabled: !open,
-            onSelect: () => void copyPageImage(spreadPages[0] ?? page),
+            onSelect: () => void r.copyPageImage(spreadPages[0] ?? page),
           },
           { type: "separator" },
-          { label: "Hide Page", shortcut: "mod+backspace", disabled: !open, onSelect: hideCurrentPage },
+          { label: "Hide Page", shortcut: "mod+backspace", disabled: !open, onSelect: r.hideCurrentPage },
           {
             label: hiddenCount > 0 ? `Unhide All Pages (${hiddenCount})` : "Unhide All Pages",
             disabled: !open || hiddenCount === 0,
-            onSelect: unhideAllPages,
+            onSelect: r.unhideAllPages,
           },
           { type: "separator" },
-          { label: "Book Info & Notes…", shortcut: "mod+i", disabled: !open, onSelect: () => setNotesOpen(true) },
-          { label: "Show in File Manager", disabled: !open, onSelect: revealCurrentBook },
-          { label: "Close Book", shortcut: "mod+w", disabled: !open, onSelect: closeBook },
+          { label: "Book Info & Notes…", shortcut: "mod+i", disabled: !open, onSelect: () => r.setNotesOpen(true) },
+          { label: "Show in File Manager", disabled: !open, onSelect: r.revealCurrentBook },
+          { label: "Close Book", shortcut: "mod+w", disabled: !open, onSelect: r.closeBook },
           ...(mac
             ? []
             : [
@@ -220,44 +182,44 @@ function App() {
       {
         label: "View",
         submenu: [
-          { label: "Single Page", shortcut: "1", checked: open && s.layout === "single", disabled: !open, onSelect: () => updateSettings({ layout: "single" }) },
-          { label: "Double Page", shortcut: "2", checked: open && s.layout === "double", disabled: !open, onSelect: () => updateSettings({ layout: "double" }) },
-          { label: "Continuous Scroll", shortcut: "3", checked: open && s.layout === "continuous", disabled: !open, onSelect: () => updateSettings({ layout: "continuous" }) },
+          { label: "Single Page", shortcut: "1", checked: open && s.layout === "single", disabled: !open, onSelect: () => r.updateSettings({ layout: "single" }) },
+          { label: "Double Page", shortcut: "2", checked: open && s.layout === "double", disabled: !open, onSelect: () => r.updateSettings({ layout: "double" }) },
+          { label: "Continuous Scroll", shortcut: "3", checked: open && s.layout === "continuous", disabled: !open, onSelect: () => r.updateSettings({ layout: "continuous" }) },
           { type: "separator" },
-          { label: "Right to Left (Manga)", checked: s.direction === "rtl", disabled: !open, onSelect: () => updateSettings({ direction: "rtl" }) },
-          { label: "Left to Right", checked: s.direction === "ltr", disabled: !open, onSelect: () => updateSettings({ direction: "ltr" }) },
-          { label: "Cover Stands Alone", checked: s.coverAlone, disabled: !open || s.layout !== "double", onSelect: () => updateSettings({ coverAlone: !settings().coverAlone }) },
+          { label: "Right to Left (Manga)", checked: s.direction === "rtl", disabled: !open, onSelect: () => r.updateSettings({ direction: "rtl" }) },
+          { label: "Left to Right", checked: s.direction === "ltr", disabled: !open, onSelect: () => r.updateSettings({ direction: "ltr" }) },
+          { label: "Cover Stands Alone", checked: s.coverAlone, disabled: !open || s.layout !== "double", onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }) },
           {
             label: "Filename Encoding",
             disabled: !canReencode,
             submenu: Comic.supportedEncodings().map((enc) => ({
               label: enc.label,
               checked: (info?.encoding ?? "auto") === enc.id,
-              onSelect: () => void setEncoding(enc.id),
+              onSelect: () => void r.setEncoding(enc.id),
             })),
           },
           { type: "separator" },
           {
             label: "Fit",
             submenu: [
-              { label: "Fit Page", checked: s.fit === "page", onSelect: () => updateSettings({ fit: "page" }) },
-              { label: "Fit Width", checked: s.fit === "width", onSelect: () => updateSettings({ fit: "width" }) },
-              { label: "Fit Height", checked: s.fit === "height", onSelect: () => updateSettings({ fit: "height" }) },
-              { label: "Original Size", checked: s.fit === "original", onSelect: () => updateSettings({ fit: "original" }) },
+              { label: "Fit Page", checked: s.fit === "page", onSelect: () => r.updateSettings({ fit: "page" }) },
+              { label: "Fit Width", checked: s.fit === "width", onSelect: () => r.updateSettings({ fit: "width" }) },
+              { label: "Fit Height", checked: s.fit === "height", onSelect: () => r.updateSettings({ fit: "height" }) },
+              { label: "Original Size", checked: s.fit === "original", onSelect: () => r.updateSettings({ fit: "original" }) },
             ],
           },
           { type: "separator" },
-          { label: "Zoom In", shortcut: "mod+plus", disabled: !open, onSelect: zoomIn },
-          { label: "Zoom Out", shortcut: "mod+minus", disabled: !open, onSelect: zoomOut },
-          { label: "Actual Fit", shortcut: "mod+0", disabled: !open, onSelect: resetZoom },
+          { label: "Zoom In", shortcut: "mod+plus", disabled: !open, onSelect: r.zoomIn },
+          { label: "Zoom Out", shortcut: "mod+minus", disabled: !open, onSelect: r.zoomOut },
+          { label: "Actual Fit", shortcut: "mod+0", disabled: !open, onSelect: r.resetZoom },
           { type: "separator" },
-          { label: "Rotate Left", shortcut: "mod+l", disabled: !open, onSelect: rotateLeft },
-          { label: "Rotate Right", shortcut: "mod+r", disabled: !open, onSelect: rotateRight },
-          { label: "No Rotation", shortcut: "\\", disabled: !open || s.rotation === 0, onSelect: resetRotation },
+          { label: "Rotate Left", shortcut: "mod+l", disabled: !open, onSelect: r.rotateLeft },
+          { label: "Rotate Right", shortcut: "mod+r", disabled: !open, onSelect: r.rotateRight },
+          { label: "No Rotation", shortcut: "\\", disabled: !open || s.rotation === 0, onSelect: r.resetRotation },
           { type: "separator" },
-          { label: "Thumbnail Overview", shortcut: "mod+t", disabled: !open, onSelect: toggleThumbnails },
-          { label: "Image Loupe", shortcut: "mod+u", checked: open && isLoupeActive(), disabled: !open, onSelect: toggleLoupe },
-          { label: "Toggle Controls", shortcut: "h", disabled: !open, onSelect: toggleHud },
+          { label: "Thumbnail Overview", shortcut: "mod+t", disabled: !open, onSelect: r.toggleThumbnails },
+          { label: "Image Loupe", shortcut: "mod+u", checked: open && r.isLoupeActive(), disabled: !open, onSelect: r.toggleLoupe },
+          { label: "Toggle Controls", shortcut: "h", disabled: !open, onSelect: r.toggleHud },
           { type: "separator" },
           { role: "toggleFullScreen" },
         ],
@@ -265,64 +227,135 @@ function App() {
       {
         label: "Go",
         submenu: [
-          { label: "Previous Page", shortcut: "pageup", disabled: !open || page <= 0, onSelect: () => stepReading(-1) },
-          { label: "Next Page", shortcut: "pagedown", disabled: !open || page >= total - 1, onSelect: () => stepReading(1) },
-          { label: "Toggle Reading Direction", shortcut: "r", disabled: !open, onSelect: toggleDirection },
+          { label: "Previous Page", shortcut: "pageup", disabled: !open || page <= 0, onSelect: () => r.stepReading(-1) },
+          { label: "Next Page", shortcut: "pagedown", disabled: !open || page >= total - 1, onSelect: () => r.stepReading(1) },
+          { label: "Toggle Reading Direction", shortcut: "r", disabled: !open, onSelect: r.toggleDirection },
           {
             label: "Shift One Page Left",
             shortcut: "mod+left",
             disabled: !open || s.layout !== "double",
-            onSelect: () => shiftVisual("left"),
+            onSelect: () => r.shiftVisual("left"),
           },
           {
             label: "Shift One Page Right",
             shortcut: "mod+right",
             disabled: !open || s.layout !== "double",
-            onSelect: () => shiftVisual("right"),
+            onSelect: () => r.shiftVisual("right"),
           },
           { type: "separator" },
-          { label: "First Page", shortcut: "home", disabled: !open || page <= 0, onSelect: firstPage },
-          { label: "Last Page", shortcut: "end", disabled: !open || page >= total - 1, onSelect: lastPage },
-          { label: "Go to Page…", shortcut: "mod+g", disabled: !open, onSelect: () => setGoToOpen(true) },
+          { label: "First Page", shortcut: "home", disabled: !open || page <= 0, onSelect: r.firstPage },
+          { label: "Last Page", shortcut: "end", disabled: !open || page >= total - 1, onSelect: r.lastPage },
+          { label: "Go to Page…", shortcut: "mod+g", disabled: !open, onSelect: () => r.setGoToOpen(true) },
         ],
       },
       {
         label: "Window",
-        submenu: [{ role: "minimize" }, { role: "zoom" }, ...(mac ? [{ type: "separator" } as const, { role: "close" } as const] : [])],
+        submenu: [
+          { role: "minimize" },
+          { role: "zoom" },
+          { type: "separator" },
+          ...(windowItems.length > 1 ? [...windowItems, { type: "separator" } as const] : []),
+          { role: "close", label: "Close Window", shortcut: "mod+shift+w" },
+        ],
       },
     ];
     Menu.setApplicationMenu(items);
   });
 
+  effect(() => {
+    if (!mac) return;
+    Menu.setDockMenu([{ label: "New Window", onSelect: () => openNewWindow() }]);
+  });
+
   return (
+    <Each of={readerWindows()} key={(w) => w.id}>
+      {(w) => <ReaderWindow id={w().id} initialPath={w().path} />}
+    </Each>
+  );
+}
+
+function ReaderWindow(props: { id: string; initialPath: string | null }) {
+  const store = getReaderStore(props.id);
+  const isMain = props.id === "main";
+  let openedPath: string | null = null;
+
+  // Opens the window's starting book once it is known (immediately for new
+  // windows, after session restore for `main`). Deferred out of the effect run.
+  effect(() => {
+    const path = props.initialPath;
+    if (!path || openedPath === path) return;
+    openedPath = path;
+    const id = setTimeout(() => {
+      clearWindowInitialPath(props.id);
+      void store.openBook(path);
+    }, 0);
+    return () => clearTimeout(id);
+  });
+
+  return (
+    <Window
+      id={props.id}
+      open={true}
+      onOpenChange={({ open }) => {
+        if (!open) closeReaderWindow(props.id);
+      }}
+      onFocusChange={({ focused }) => {
+        if (focused) setActiveWindow(props.id);
+      }}
+      title="KMViewer"
+      defaultSize={{ width: 1120, height: 840 }}
+      minSize={{ width: 560, height: 420 }}
+      restoreBounds={isMain}
+      defaultPosition={isMain ? undefined : "center"}
+      titleBar={{ style: "hidden", height: 40 }}
+    >
+      <ReaderContext.Provider value={store}>
+        <App windowId={props.id} />
+      </ReaderContext.Provider>
+    </Window>
+  );
+}
+
+function App(props: { windowId: string }) {
+  const r = useReader();
+  const win = currentWindow();
+
+  const toggleFullScreen = () => {
+    win.setMode(win.state()?.mode === "fullScreen" ? "normal" : "fullScreen");
+  };
+
+  // Window title follows the open book.
+  effect(() => {
+    const info = r.bookInfo();
+    win.set({ title: info ? `${info.title} — KMViewer` : "KMViewer" });
+  });
+
+  return (
+    <View testID={`window-${props.windowId}`} class="flex-1 bg-reader-canvas">
     <View
       testID="app-root"
       class="flex-1 bg-reader-canvas"
       onFileDragEnter={(e) => {
-        if (e.uris.length > 0) setDragOver(true);
+        if (e.uris.length > 0) r.setDragOver(true);
       }}
-      onFileDragLeave={() => setDragOver(false)}
+      onFileDragLeave={() => r.setDragOver(false)}
       onFileDrop={(e) => {
-        setDragOver(false);
+        r.setDragOver(false);
         const uri = e.uris[0];
-        if (uri) void openBook(Comic.pathFromUri(uri));
+        if (uri) void r.openBook(Comic.pathFromUri(uri));
       }}
     >
-      {currentBook() ? <ReaderView onToggleFullScreen={toggleFullScreen} /> : <WelcomeView />}
+      {r.currentBook() ? <ReaderView onToggleFullScreen={toggleFullScreen} /> : <WelcomeView />}
 
-      <SettingsDialog open={isSettingsOpen()} onOpenChange={setSettingsOpen} />
-      <PasswordDialog />
-      <NotesDialog />
-
-      <If when={currentBook() !== null && loadError()}>
+      <If when={r.currentBook() !== null && r.loadError()}>
         <View style={{ position: "absolute", top: 64, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
           <View class="rounded-(--radius) border border-destructive bg-popover px-4 py-2 shadow-lg">
-            <Text class="text-xs text-destructive">{loadError()}</Text>
+            <Text class="text-xs text-destructive">{r.loadError()}</Text>
           </View>
         </View>
       </If>
 
-      <If when={isDragOver() && currentBook() !== null}>
+      <If when={r.isDragOver() && r.currentBook() !== null}>
         <View
           style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
           class="items-center justify-center border-4 border-dashed border-primary bg-reader-canvas/70"
@@ -333,13 +366,18 @@ function App() {
         </View>
       </If>
 
-      <If when={isLoading() && currentBook() !== null}>
+      <If when={r.isLoading() && r.currentBook() !== null}>
         <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }} class="items-center justify-center bg-reader-canvas/50">
           <View class="rounded-(--radius) bg-popover px-4 py-2 shadow-lg">
             <Text class="text-xs text-popover-foreground">Opening…</Text>
           </View>
         </View>
       </If>
+
+      <SettingsDialog open={isSettingsOpenFor(props.windowId)} onOpenChange={setSettingsOpen} />
+      <PasswordDialog />
+      <NotesDialog />
+    </View>
     </View>
   );
 }
