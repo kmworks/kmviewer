@@ -19,3 +19,20 @@ tar = "0.4"
 unrar = "0.5"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 zip = { version = "9", default-features = false, features = ["deflate", "bzip2", "lzma", "xz", "deflate64", "aes-crypto"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = { version = "0.3", features = ["CGGeometry", "CGImage"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSDictionary", "NSGeometry", "NSString", "NSURL"] }
+objc2-image-io = { version = "0.3", features = ["CGImageSource"] }
+objc2-avf-audio = { version = "0.3", features = ["AVSpeechSynthesis"] }
+objc2-vision = { version = "0.3", features = [
+    "VNObservation",
+    "VNRecognizeTextRequest",
+    "VNRequest",
+    "VNRequestHandler",
+    "VNTypes",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+] }

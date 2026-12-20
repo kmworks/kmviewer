@@ -4,7 +4,10 @@
 
 mod archive;
 mod natural;
+mod ocr;
 mod store;
+
+pub use ocr::{PageText, TextBlock, TextSearchBatch, TextSearchHit};
 
 use archive::{ComicArchive, ERR_INVALID_PASSWORD, ERR_PASSWORD_REQUIRED, prune_cache};
 use nsh_core::access::file_url_path;
@@ -534,6 +537,21 @@ impl Comic {
             .map_err(|e| format!("Failed to save open books: {e}"))
     }
 
+    /// Whether on-device text recognition (Live Text and Find) is available
+    /// on this platform (macOS only for now).
+    pub fn ocr_available() -> bool {
+        ocr::available()
+    }
+
+    /// Speaks `text` aloud, stopping any speech in progress.
+    pub fn speak(text: String) {
+        ocr::speak(&text);
+    }
+
+    /// Stops any speech in progress.
+    pub fn stop_speaking() {
+        ocr::stop_speaking();
+    }
 }
 
 /// An open comic book: extracts pages into a local cache with background
@@ -660,6 +678,91 @@ impl ComicBook {
         })
         .await
         .map_err(|e| format!("Failed to export page: {e}"))?
+    }
+
+    /// Recognizes text on page `index` (cached on disk per page).
+    pub async fn recognize_page_text(this: Instance<Self>, index: u32) -> Result<PageText, String> {
+        if this.is_disposed() {
+            return Err("Book is closed".to_owned());
+        }
+        let (archive, book_cache) = this.with(|book| (book.current_archive(), book.book_cache.clone()));
+        let page = extract_on_worker(archive, index).await?;
+        let blocks = blocking(move || {
+            let cache_file = book_cache.join("ocr").join(format!("page-{index:05}.json"));
+            ocr::recognize_page(index, &page.path, &cache_file)
+        })
+        .await
+        .map_err(|e| format!("Text recognition failed: {e}"))??;
+        Ok(PageText { index, blocks })
+    }
+
+    /// Scans up to `limit` pages starting at `start` for lines containing
+    /// `query` (case-insensitive), recognizing pages on demand. Call again
+    /// with `next_index` until `done` to search the whole book in batches.
+    pub async fn search_text(
+        this: Instance<Self>,
+        query: String,
+        start: u32,
+        limit: u32,
+    ) -> Result<TextSearchBatch, String> {
+        if this.is_disposed() {
+            return Err("Book is closed".to_owned());
+        }
+        let (archive, book_cache, count) =
+            this.with(|book| (book.current_archive(), book.book_cache.clone(), book.info.page_count));
+        blocking(move || {
+            let needle = query.trim().to_lowercase();
+            let end = start.saturating_add(limit.max(1)).min(count);
+            let mut hits = Vec::new();
+            let mut first_error: Option<String> = None;
+            let mut recognized_any = false;
+            if !needle.is_empty() {
+                for index in start..end {
+                    let page = match archive.extract_page(index as usize) {
+                        Ok(page) => page,
+                        Err(e) => {
+                            first_error.get_or_insert(e);
+                            continue;
+                        }
+                    };
+                    let cache_file = book_cache.join("ocr").join(format!("page-{index:05}.json"));
+                    let blocks = match ocr::recognize_page(index, &page.path, &cache_file) {
+                        Ok(blocks) => {
+                            recognized_any = true;
+                            blocks
+                        }
+                        Err(e) => {
+                            first_error.get_or_insert(e);
+                            continue;
+                        }
+                    };
+                    let matched: Vec<TextBlock> = blocks
+                        .into_iter()
+                        .filter(|b| b.text.to_lowercase().contains(&needle))
+                        .collect();
+                    if let Some(first) = matched.first() {
+                        hits.push(TextSearchHit {
+                            page: index,
+                            excerpt: first.text.clone(),
+                            blocks: matched,
+                        });
+                    }
+                }
+            }
+            if !recognized_any
+                && start < end
+                && let Some(err) = first_error
+            {
+                return Err(err);
+            }
+            Ok(TextSearchBatch {
+                hits,
+                next_index: end,
+                done: end >= count,
+            })
+        })
+        .await
+        .map_err(|e| format!("Search failed: {e}"))?
     }
 
     /// Reads `ComicInfo.xml` metadata and bundled text notes (translation or
