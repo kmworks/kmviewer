@@ -76,12 +76,12 @@ Open a book directly from the command line:
 nsh run --target macos -- /path/to/comic.cbz
 ```
 
-## Related projects
+## Built with
 
-- [KMReader](https://github.com/kmworks/kmreader) — native SwiftUI Komga client for iOS, macOS, and tvOS
-- [kmrs](https://github.com/kmworks/kmrs) — drop-in Komga-compatible server in Rust
-- [Komga](https://github.com/gotson/komga) — media server for comics and manga
-- [Native Shell (NSH)](https://github.com/longbridge/nsh) — the cross-platform native UI framework powering kmviewer
+- [Native Shell (NSH)](https://github.com/longbridge/nsh) — cross-platform native UI framework in Rust and TSX
+- [Lucide](https://lucide.dev) — icons
+
+For reading on iPhone, iPad, and Apple TV, see [KMReader](https://github.com/kmworks/kmreader).
 
 ## License
 
