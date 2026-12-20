@@ -16,6 +16,9 @@ const DEFAULT_SETTINGS: ReaderSettings = {
   layout: "single",
   fit: "page",
   coverAlone: true,
+  rotation: 0,
+  spreadOffset: false,
+  hiddenPages: [],
 };
 
 const bookSignal = signal<ComicBook | null>(null);

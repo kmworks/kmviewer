@@ -17,7 +17,9 @@
         "cbz",
         "cbr",
         "cb7",
-        "cbt"
+        "cbt",
+        "lha",
+        "lzh"
       ],
       "role": "viewer"
     },
@@ -28,6 +30,13 @@
         "rar",
         "7z",
         "tar"
+      ],
+      "role": "viewer"
+    },
+    {
+      "name": "PDF Document",
+      "extensions": [
+        "pdf"
       ],
       "role": "viewer"
     }

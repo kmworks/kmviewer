@@ -17,6 +17,12 @@ pub struct StoredSettings {
     pub layout: String,
     pub fit: String,
     pub cover_alone: bool,
+    #[serde(default)]
+    pub rotation: u32,
+    #[serde(default)]
+    pub spread_offset: bool,
+    #[serde(default)]
+    pub hidden_pages: Vec<u32>,
 }
 
 impl Default for StoredSettings {
@@ -26,6 +32,40 @@ impl Default for StoredSettings {
             layout: "single".to_owned(),
             fit: "page".to_owned(),
             cover_alone: true,
+            rotation: 0,
+            spread_offset: false,
+            hidden_pages: Vec::new(),
+        }
+    }
+}
+
+/// App-wide preferences edited in the Settings window.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StoredPreferences {
+    pub constrain_upscale: bool,
+    pub swipe_paging: bool,
+    pub hide_cursor_fullscreen: bool,
+    pub always_show_hud_fullscreen: bool,
+    pub loupe_diameter: u32,
+    pub loupe_zoom: f64,
+    pub background_style: String,
+    pub live_text: bool,
+    pub reopen_windows: bool,
+}
+
+impl Default for StoredPreferences {
+    fn default() -> Self {
+        Self {
+            constrain_upscale: false,
+            swipe_paging: true,
+            hide_cursor_fullscreen: true,
+            always_show_hud_fullscreen: false,
+            loupe_diameter: 200,
+            loupe_zoom: 2.0,
+            background_style: "dark".to_owned(),
+            live_text: true,
+            reopen_windows: true,
         }
     }
 }
@@ -38,6 +78,14 @@ pub struct StoredProgress {
     pub layout: String,
     pub fit: String,
     pub cover_alone: bool,
+    #[serde(default)]
+    pub rotation: u32,
+    #[serde(default)]
+    pub spread_offset: bool,
+    #[serde(default)]
+    pub hidden_pages: Vec<u32>,
+    #[serde(default)]
+    pub encoding: Option<String>,
     pub updated_at: f64,
 }
 
@@ -60,9 +108,14 @@ struct StoreFile {
     #[serde(default)]
     defaults: StoredSettings,
     #[serde(default)]
+    preferences: StoredPreferences,
+    #[serde(default)]
     progress: BTreeMap<String, StoredProgress>,
     #[serde(default)]
     recent: Vec<StoredRecent>,
+    /// Book paths open when the app last quit, restored on next launch.
+    #[serde(default)]
+    open_books: Vec<String>,
 }
 
 static STORE: OnceLock<Mutex<StoreFile>> = OnceLock::new();
@@ -131,8 +184,39 @@ pub fn save_defaults(settings: StoredSettings) {
     });
 }
 
+pub fn preferences() -> StoredPreferences {
+    with_store(|s| s.preferences.clone())
+}
+
+pub fn save_preferences(preferences: StoredPreferences) {
+    with_store(|s| {
+        s.preferences = preferences;
+        persist(s);
+    });
+}
+
+pub fn open_books() -> Vec<String> {
+    with_store(|s| s.open_books.clone())
+}
+
+pub fn save_open_books(paths: Vec<String>) {
+    with_store(|s| {
+        s.open_books = paths;
+        persist(s);
+    });
+}
+
 pub fn progress_for(key: &str) -> Option<StoredProgress> {
     with_store(|s| s.progress.get(key).cloned())
+}
+
+pub fn set_encoding(key: &str, encoding: Option<String>) {
+    with_store(|s| {
+        if let Some(p) = s.progress.get_mut(key) {
+            p.encoding = encoding;
+            persist(s);
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
