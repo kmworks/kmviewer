@@ -1,0 +1,220 @@
+import { effect, mount, platform, Text, View } from "nsh";
+import { Application, currentWindow, Menu, type MenuItem, Window } from "nsh/desktop";
+import { Comic } from "kmviewer-native";
+import {
+  bookInfo,
+  closeBook,
+  currentBook,
+  currentPage,
+  firstPage,
+  flushProgressSave,
+  isDragOver,
+  isLoading,
+  lastPage,
+  loadError,
+  openBook,
+  pickAndOpenFile,
+  pickAndOpenFolder,
+  recentBooks,
+  refreshRecent,
+  resetZoom,
+  setDragOver,
+  setGoToOpen,
+  settings,
+  stepReading,
+  toggleDirection,
+  toggleHud,
+  updateSettings,
+  zoomIn,
+  zoomOut,
+} from "./src/store";
+import { ReaderView } from "./src/components/ReaderView";
+import { WelcomeView } from "./src/components/WelcomeView";
+
+const mac = platform.os === "macos";
+
+function resolveLaunchPath(arg: string, cwd: string): string {
+  if (arg.startsWith("/") || arg.startsWith("file:") || /^[a-zA-Z]:[\\/]/.test(arg)) return arg;
+  if (!cwd) return arg;
+  return `${cwd.replace(/[\\/]$/, "")}/${arg}`;
+}
+
+function App() {
+  const win = currentWindow();
+
+  const toggleFullScreen = () => {
+    win.setMode(win.state()?.mode === "fullScreen" ? "normal" : "fullScreen");
+  };
+
+  // Window title follows the open book.
+  effect(() => {
+    const info = bookInfo();
+    win.set({ title: info ? `${info.title} — kmviewer` : "kmviewer" });
+  });
+
+  // Launch arguments, Finder / Explorer "Open With", second-instance launches.
+  effect(() => {
+    void refreshRecent();
+    const launch = Application.launch();
+    const firstArg = launch.args.find((a) => !a.startsWith("-"));
+    if (firstArg) void openBook(resolveLaunchPath(firstArg, launch.cwd));
+
+    const stopOpen = Application.on("openFiles", ({ paths }) => {
+      if (paths[0]) void openBook(paths[0]);
+    });
+    const stopSecond = Application.on("secondInstance", ({ args, cwd }) => {
+      const arg = args.find((a) => !a.startsWith("-"));
+      if (arg) void openBook(resolveLaunchPath(arg, cwd));
+    });
+    const stopQuit = Application.on("quit", () => flushProgressSave());
+    return () => {
+      stopOpen();
+      stopSecond();
+      stopQuit();
+    };
+  });
+
+  // Native application menu (macOS menu bar; shortcuts everywhere).
+  effect(() => {
+    const open = currentBook() !== null;
+    const s = settings();
+    const recents = recentBooks();
+    const page = currentPage();
+    const total = bookInfo()?.pageCount ?? 0;
+
+    const recentItems: MenuItem[] =
+      recents.length > 0
+        ? recents.map((r) => ({ label: r.title, onSelect: () => void openBook(r.path) }))
+        : [{ label: "No Recent Books", disabled: true }];
+
+    const items: (MenuItem | false)[] = [
+      mac && {
+        label: "kmviewer",
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "showAll" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      {
+        label: "File",
+        submenu: [
+          { label: "Open File…", shortcut: "mod+o", onSelect: () => void pickAndOpenFile() },
+          { label: "Open Folder…", shortcut: "mod+shift+o", onSelect: () => void pickAndOpenFolder() },
+          { label: "Open Recent", submenu: recentItems },
+          { type: "separator" },
+          { label: "Close Book", shortcut: "mod+w", disabled: !open, onSelect: closeBook },
+          ...(mac ? [] : [{ type: "separator" } as const, { role: "quit", label: "Exit" } as const]),
+        ],
+      },
+      {
+        label: "View",
+        submenu: [
+          { label: "Single Page", shortcut: "1", checked: open && s.layout === "single", disabled: !open, onSelect: () => updateSettings({ layout: "single" }) },
+          { label: "Double Page", shortcut: "2", checked: open && s.layout === "double", disabled: !open, onSelect: () => updateSettings({ layout: "double" }) },
+          { label: "Continuous Scroll", shortcut: "3", checked: open && s.layout === "continuous", disabled: !open, onSelect: () => updateSettings({ layout: "continuous" }) },
+          { type: "separator" },
+          { label: "Right to Left (Manga)", checked: s.direction === "rtl", disabled: !open, onSelect: () => updateSettings({ direction: "rtl" }) },
+          { label: "Left to Right", checked: s.direction === "ltr", disabled: !open, onSelect: () => updateSettings({ direction: "ltr" }) },
+          { label: "Cover Stands Alone", checked: s.coverAlone, disabled: !open || s.layout !== "double", onSelect: () => updateSettings({ coverAlone: !settings().coverAlone }) },
+          { type: "separator" },
+          {
+            label: "Fit",
+            submenu: [
+              { label: "Fit Page", checked: s.fit === "page", onSelect: () => updateSettings({ fit: "page" }) },
+              { label: "Fit Width", checked: s.fit === "width", onSelect: () => updateSettings({ fit: "width" }) },
+              { label: "Fit Height", checked: s.fit === "height", onSelect: () => updateSettings({ fit: "height" }) },
+              { label: "Original Size", checked: s.fit === "original", onSelect: () => updateSettings({ fit: "original" }) },
+            ],
+          },
+          { type: "separator" },
+          { label: "Zoom In", shortcut: "mod+plus", disabled: !open, onSelect: zoomIn },
+          { label: "Zoom Out", shortcut: "mod+minus", disabled: !open, onSelect: zoomOut },
+          { label: "Actual Fit", shortcut: "mod+0", disabled: !open, onSelect: resetZoom },
+          { label: "Toggle Controls", shortcut: "h", disabled: !open, onSelect: toggleHud },
+          { type: "separator" },
+          { role: "toggleFullScreen" },
+        ],
+      },
+      {
+        label: "Go",
+        submenu: [
+          { label: "Previous Page", shortcut: "pageup", disabled: !open || page <= 0, onSelect: () => stepReading(-1) },
+          { label: "Next Page", shortcut: "pagedown", disabled: !open || page >= total - 1, onSelect: () => stepReading(1) },
+          { label: "Toggle Reading Direction", shortcut: "r", disabled: !open, onSelect: toggleDirection },
+          { type: "separator" },
+          { label: "First Page", shortcut: "home", disabled: !open || page <= 0, onSelect: firstPage },
+          { label: "Last Page", shortcut: "end", disabled: !open || page >= total - 1, onSelect: lastPage },
+          { label: "Go to Page…", shortcut: "mod+g", disabled: !open, onSelect: () => setGoToOpen(true) },
+        ],
+      },
+      {
+        label: "Window",
+        submenu: [{ role: "minimize" }, { role: "zoom" }, ...(mac ? [{ type: "separator" } as const, { role: "close" } as const] : [])],
+      },
+    ];
+    Menu.setApplicationMenu(items);
+  });
+
+  return (
+    <View
+      testID="app-root"
+      class="flex-1 bg-reader-canvas"
+      onFileDragEnter={(e) => {
+        if (e.uris.length > 0) setDragOver(true);
+      }}
+      onFileDragLeave={() => setDragOver(false)}
+      onFileDrop={(e) => {
+        setDragOver(false);
+        const uri = e.uris[0];
+        if (uri) void openBook(Comic.pathFromUri(uri));
+      }}
+    >
+      {currentBook() ? <ReaderView onToggleFullScreen={toggleFullScreen} /> : <WelcomeView />}
+
+      <If when={currentBook() !== null && loadError()}>
+        <View style={{ position: "absolute", top: 64, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
+          <View class="rounded-(--radius) border border-destructive bg-popover px-4 py-2 shadow-lg">
+            <Text class="text-xs text-destructive">{loadError()}</Text>
+          </View>
+        </View>
+      </If>
+
+      <If when={isDragOver() && currentBook() !== null}>
+        <View
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
+          class="items-center justify-center border-4 border-dashed border-primary bg-reader-canvas/70"
+        >
+          <View class="rounded-(--radius) bg-popover px-5 py-3 shadow-lg">
+            <Text class="text-sm font-medium text-popover-foreground">Drop to open comic</Text>
+          </View>
+        </View>
+      </If>
+
+      <If when={isLoading() && currentBook() !== null}>
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }} class="items-center justify-center bg-reader-canvas/50">
+          <View class="rounded-(--radius) bg-popover px-4 py-2 shadow-lg">
+            <Text class="text-xs text-popover-foreground">Opening…</Text>
+          </View>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+mount(() => (
+  <Window
+    id="main"
+    title="kmviewer"
+    defaultSize={{ width: 1120, height: 840 }}
+    minSize={{ width: 560, height: 420 }}
+    restoreBounds={true}
+    titleBar={{ style: "hidden", height: 40 }}
+  >
+    <App />
+  </Window>
+));

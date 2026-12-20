@@ -1,0 +1,131 @@
+import { computed, effect, Scroll, type ScrollRef, signal, untracked, View } from "nsh";
+import {
+  bookInfo,
+  currentPage,
+  pageSizes,
+  scrollRequest,
+  setPageFromScroll,
+} from "../store";
+import { PageImage } from "./PageImage";
+
+const DEFAULT_ASPECT = 2 / 3;
+const OVERSCAN_VIEWPORTS = 2.5;
+
+/** Vertical continuous (webtoon) reader: native zoomable scroll view with
+ * windowed page rendering driven by header-probed aspect ratios. */
+export function ContinuousViewport(props: { onInteract: () => void }) {
+  let scrollRef: ScrollRef | undefined;
+  const viewport = signal({ width: 0, height: 0 });
+  const scrollY = signal(0);
+  let lastHandledRequest = untracked(scrollRequest);
+  let programmaticUntil = 0;
+
+  const metrics = computed(() => {
+    const info = bookInfo();
+    const width = viewport().width;
+    const sizes = pageSizes();
+    const count = info?.pageCount ?? 0;
+    const offsets = new Array<number>(count);
+    const heights = new Array<number>(count);
+    let y = 0;
+    for (let i = 0; i < count; i++) {
+      const s = sizes[i];
+      const aspect = s && s.width > 0 && s.height > 0 ? s.width / s.height : DEFAULT_ASPECT;
+      const h = width > 0 ? width / aspect : 0;
+      offsets[i] = y;
+      heights[i] = h;
+      y += h;
+    }
+    return { count, offsets, heights, total: y };
+  });
+
+  const visibleRange = computed(() => {
+    const m = metrics();
+    const vh = viewport().height;
+    const y = scrollY();
+    if (m.count === 0 || vh <= 0) return { first: 0, last: -1, topPad: 0, bottomPad: 0 };
+    const lo = y - vh * OVERSCAN_VIEWPORTS;
+    const hi = y + vh * (1 + OVERSCAN_VIEWPORTS);
+    let first = 0;
+    while (first < m.count - 1 && m.offsets[first] + m.heights[first] < lo) first++;
+    let last = first;
+    while (last < m.count - 1 && m.offsets[last] <= hi) last++;
+    const topPad = m.offsets[first];
+    const bottomPad = Math.max(0, m.total - (m.offsets[last] + m.heights[last]));
+    return { first, last, topPad, bottomPad };
+  });
+
+  const visibleIndices = computed(() => {
+    const { first, last } = visibleRange();
+    const out: number[] = [];
+    for (let i = first; i <= last; i++) out.push(i);
+    return out;
+  });
+
+  // Jump to the requested page when the store issues a scroll request (slider,
+  // keyboard step, or initial open).
+  effect(() => {
+    const req = scrollRequest();
+    const m = metrics();
+    if (m.count === 0 || m.total <= 0) return;
+    if (req === lastHandledRequest && untracked(scrollY) > 0) return;
+    lastHandledRequest = req;
+    const page = untracked(currentPage);
+    const target = m.offsets[Math.min(page, m.count - 1)] ?? 0;
+    programmaticUntil = Date.now() + 150;
+    scrollRef?.scrollTo({ y: target, animated: false });
+  });
+
+  const pageAtOffset = (y: number, vh: number): number => {
+    const m = untracked(metrics);
+    if (m.count === 0) return 0;
+    const probe = Math.max(0, y + vh * 0.25);
+    let lo = 0;
+    let hi = m.count - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (m.offsets[mid] <= probe) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+
+  return (
+    <View
+      class="flex-1 bg-reader-canvas"
+      onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+      onMouseMove={() => props.onInteract()}
+      onPress={() => props.onInteract()}
+    >
+      <Scroll
+        ref={(r) => (scrollRef = r)}
+        class="flex-1"
+        minimumZoomScale={1}
+        maximumZoomScale={4}
+        centerContent={true}
+        scrollEventThrottle={32}
+        onScroll={(e) => {
+          scrollY.set(e.offset.y / Math.max(0.01, e.zoomScale));
+          if (Date.now() < programmaticUntil) return;
+          const page = pageAtOffset(e.offset.y / Math.max(0.01, e.zoomScale), e.size.height / Math.max(0.01, e.zoomScale));
+          setPageFromScroll(page);
+        }}
+      >
+        <View style={{ width: viewport().width || "100%", height: visibleRange().topPad }} />
+        <Each of={visibleIndices()} key={(i) => i}>
+          {(index) => (
+            <View
+              style={{
+                width: viewport().width || "100%",
+                height: Math.max(1, metrics().heights[index()] ?? 1),
+              }}
+            >
+              <PageImage index={index()} fit="contain" fade={false} class="size-full" />
+            </View>
+          )}
+        </Each>
+        <View style={{ width: viewport().width || "100%", height: visibleRange().bottomPad }} />
+      </Scroll>
+    </View>
+  );
+}

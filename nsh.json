@@ -1,0 +1,25 @@
+{
+  "name": "kmviewer",
+  "id": "date.kmworks.kmviewer",
+  "version": "0.1.0",
+  "build": 1,
+  "singleInstance": true,
+  "theme": "theme.json",
+  "fileTypes": [
+    {
+      "name": "Comic Archive",
+      "extensions": ["cbz", "cbr", "cb7", "cbt"],
+      "role": "viewer"
+    },
+    {
+      "name": "Compressed Archive",
+      "extensions": ["zip", "rar", "7z", "tar"],
+      "role": "viewer"
+    }
+  ],
+  "dependencies": {
+    "kmviewer-native": {
+      "path": "ext/kmviewer-native"
+    }
+  }
+}
