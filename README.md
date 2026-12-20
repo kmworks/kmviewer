@@ -17,7 +17,7 @@
 Built with [Native Shell (NSH)](https://nsh.dev) and Rust, kmviewer opens local comic archives and image folders directly — no server, no library import, no waiting. It renders with each platform's own native views and image decoders, and updates itself in place.
 
 > [!NOTE]
-> **Early preview:** kmviewer is under active development. Expect rough edges, occasional bugs, and changes to behavior and saved settings between releases. PDF and EPUB are not supported yet. Bug reports and feedback are welcome in [Issues](https://github.com/kmworks/kmviewer/issues).
+> **Early preview:** kmviewer is under active development. Expect rough edges, occasional bugs, and changes to behavior and saved settings between releases. EPUB is not supported yet. Bug reports and feedback are welcome in [Issues](https://github.com/kmworks/kmviewer/issues).
 
 ## Download
 
@@ -31,30 +31,48 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 
 ## Features
 
-- **Open anything local**: CBZ / ZIP, CBR / RAR, CB7 / 7Z, CBT / TAR, and folders of images. Open via file dialog, drag-and-drop, command line, or **Open With** in Finder / File Explorer.
-- **Reading modes**: single page, double-page spreads (cover stands alone, wide landscape pages span automatically), and vertical continuous scroll for webtoons.
-- **Manga and Western directions**: right-to-left and left-to-right, applied consistently across spreads, arrow keys, swipe gestures, and click zones.
-- **Fit and zoom**: fit page, width, height, or original size; pinch or `Ctrl`/`⌘` + scroll to zoom around the pointer, drag to pan, double-click to zoom in, and scroll past the edge in Fit Width to turn the page.
-- **Quiet chrome**: auto-hiding floating controls (Liquid Glass on macOS), page scrubber, Go to Page, full screen, native menus, and a right-click menu.
-- **Pick up where you left off**: per-book page and reader settings are remembered locally, with cover thumbnails and progress on the welcome screen.
+- **Open anything local**: CBZ / ZIP, CBR / RAR (including multi-part), CB7 / 7Z, CBT / TAR, LHA / LZH, PDF (rendered in pure Rust), and folders of images — including password-protected archives and PDFs. Open via file dialog, drag-and-drop, command line, or **Open With** in Finder / File Explorer.
+- **Reading modes**: single page, double-page spreads (cover stands alone, wide landscape pages span automatically, shift by one page to fix misaligned spreads), and vertical continuous scroll for webtoons.
+- **Manga and Western directions**: right-to-left and left-to-right, applied consistently across spreads, arrow keys, swipe gestures, and click zones; books with `ComicInfo.xml` pick their declared direction on first open.
+- **Fit, zoom and rotate**: fit page, width, height, or original size (optionally never enlarging past the image's resolution); pinch or `Ctrl`/`⌘` + scroll to zoom around the pointer (0.25×–5×), drag to pan, double-click to zoom, scroll past the edge in Fit Width to turn the page, and rotate in 90° steps.
+- **Find pages fast**: full-window thumbnail overview (`T`), scrubber hover/drag thumbnail previews, Go to Page, and page rotation-aware layout.
+- **Image loupe**: a circular magnifier that follows the pointer (`U`), with adjustable size and magnification.
+- **Page tools**: export any page to an image file (`⌘S`), copy a page image (`⇧⌘C`), hide pages you don't want to see (`⌘⌫`), read `ComicInfo.xml` metadata and bundled translation/release notes (`⌘I`), and re-read archives with a different filename encoding (Shift JIS, GBK, Big5, EUC-KR, …).
+- **Live Text on macOS**: select text right on the page (click or drag) to copy or have it read aloud, and search the whole book with Find in Book (`⌘F`), powered by Apple's on-device Vision OCR.
+- **Quick Look on macOS**: bundled Finder thumbnail and spacebar preview extensions for CBZ and CBT archives (installed with `KMViewer.app`).
+- **Multiple windows**: read several books side by side (`⌘N`), and reopen the books from your last session on launch.
+- **Quiet chrome**: auto-hiding floating controls (Liquid Glass on macOS), full screen with optional pointer hiding, configurable reader backdrop (dark, black, gray or blurred page edges), native menus, and a right-click menu.
+- **Settings (`⌘,`)**: defaults for newly opened books plus reading, loupe, text recognition and window preferences.
+- **Pick up where you left off**: per-book page, reader settings, rotation, spread alignment, hidden pages and filename encoding are remembered locally, with cover thumbnails and progress on the welcome screen.
 - **Fast by design**: opening only indexes entry names; pages extract on demand into a bounded disk cache with background prefetching, while images decode natively (ImageIO, WIC, glycin).
-- **Planned**: PDF and EPUB support.
+- **Planned**: EPUB support.
 
 ## Keyboard shortcuts
 
 | Action | Shortcut |
 | --- | --- |
+| New window | `⌘N` (`Ctrl+N` on Windows/Linux) |
 | Open file / folder | `⌘O` / `⇧⌘O` (`Ctrl` on Windows/Linux) |
+| Settings | `⌘,` (`Ctrl+,`) |
 | Next / previous page | `Space` / `Shift+Space`, `↓` / `↑`, `J` / `K`, `Page Down` / `Page Up` |
 | Turn page (follows reading direction) | `←` / `→` or `A` / `D` |
+| Shift one page in double-page mode | `⇧←` / `⇧→` or `⌘←` / `⌘→` |
 | First / last page | `Home` / `End` |
 | Go to page | `⌘G` (`Ctrl+G`) |
+| Thumbnail overview | `T` or `⌘T` |
+| Image loupe | `U` or `⌘U` |
 | Single / double / continuous | `1` / `2` / `3` |
 | Toggle reading direction | `R` |
+| Rotate left / right / reset | `⌘L` / `⌘R` / `\` (also `[` / `]`) |
 | Zoom in / out / reset | `⌘+` / `⌘-` / `⌘0` (`Ctrl` on Windows/Linux) |
+| Export page / copy page image | `⌘S` / `⇧⌘C` |
+| Hide page | `⌘⌫` (`Ctrl+Backspace`) |
+| Book info & notes | `⌘I` (`Ctrl+I`) |
+| Find in book (macOS) | `⌘F` |
+| Copy selected text (macOS) | `⌘C` |
 | Show / hide controls | `H` or `Tab` |
 | Full screen | `F` (or `⌃⌘F` / `F11`) |
-| Close book | `Esc` or `⌘W` (`Ctrl+W`) |
+| Close book / close window | `Esc` or `⌘W` / `⇧⌘W` |
 
 ## Build from source
 
