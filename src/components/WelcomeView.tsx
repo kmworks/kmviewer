@@ -32,7 +32,7 @@ export function WelcomeView() {
         }}
         class="flex-row items-center border-b border-border"
       >
-        <Text class="text-xs font-semibold text-muted-foreground">kmviewer</Text>
+        <Text class="text-xs font-semibold text-muted-foreground">KMViewer</Text>
       </View>
 
       <Scroll

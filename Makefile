@@ -20,7 +20,7 @@ run:
 
 package-macos:
 	nsh package --target macos --sign - -o dist
-	bash packaging/macos/make_dmg.sh dist/kmviewer.app dist/kmviewer_arm64.dmg
+	bash packaging/macos/make_dmg.sh dist/KMViewer.app dist/kmviewer_arm64.dmg
 
 fixtures:
 	python3 scripts/make_fixtures.py /tmp/kmviewer-demo.cbz

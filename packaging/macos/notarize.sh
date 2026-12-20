@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Notarizes and staples kmviewer.app with App Store Connect API key credentials.
+# Notarizes and staples KMViewer.app with App Store Connect API key credentials.
 #
-# Usage: notarize.sh <path/to/kmviewer.app>
+# Usage: notarize.sh <path/to/KMViewer.app>
 # Required env: APPLE_API_KEY (PEM contents), APPLE_API_KEY_ID, APPLE_API_ISSUER
 set -euo pipefail
 

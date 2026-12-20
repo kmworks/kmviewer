@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Creates a compressed DMG containing kmviewer.app and an /Applications symlink.
+# Creates a compressed DMG containing KMViewer.app and an /Applications symlink.
 #
-# Usage: make_dmg.sh <path/to/kmviewer.app> <output.dmg>
+# Usage: make_dmg.sh <path/to/KMViewer.app> <output.dmg>
 # Optional env:
 #   SIGNING_IDENTITY   Developer ID Application identity hash/name to sign the DMG
 #   SIGNING_KEYCHAIN   Keychain holding SIGNING_IDENTITY
@@ -23,7 +23,7 @@ trap cleanup EXIT
 
 rm -f "$DMG"
 mkdir -p "$MOUNT"
-hdiutil create -volname kmviewer -srcfolder "$APP" -format UDRW "$WORK/kmviewer-rw.dmg" -quiet
+hdiutil create -volname KMViewer -srcfolder "$APP" -format UDRW "$WORK/kmviewer-rw.dmg" -quiet
 hdiutil attach "$WORK/kmviewer-rw.dmg" -nobrowse -mountpoint "$MOUNT" -quiet
 ln -s /Applications "$MOUNT/Applications"
 hdiutil detach "$MOUNT" -quiet

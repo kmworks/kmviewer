@@ -28,6 +28,7 @@ jobs:
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       version: ${{ steps.v.outputs.version }}
+      app_name: ${{ steps.v.outputs.app_name }}
       skip: ${{ steps.v.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +37,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
+          app_name=$(python3 -c 'import json; print(json.load(open("nsh.json"))["name"])')
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "app_name=$app_name" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           if gh release view "v$version" > /dev/null 2>&1; then
             echo "::notice::release v$version already exists, skipping"
@@ -134,6 +137,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           SIGNING_KEYCHAIN: kmviewer-signing.keychain
           SIGNING_IDENTITIES: ${{ steps.codesign.outputs.identities }}
+          APP_NAME: ${{ needs.version.outputs.app_name }}
           VERSION: ${{ needs.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
           UPDATER_PLATFORM: ${{ matrix.updater_platform }}
@@ -141,47 +145,54 @@ jobs:
           IDENTITY="$(jq -er 'first(.[] | select(.name | startswith("Developer ID Application:")) | .hash)' <<<"$SIGNING_IDENTITIES")"
           mkdir -p dist
           nsh package --target macos --arch "$ARCH" --sign "$IDENTITY" -o dist
-          codesign --verify --deep --strict --verbose=2 dist/kmviewer.app
-          bash packaging/macos/notarize.sh dist/kmviewer.app
+          codesign --verify --deep --strict --verbose=2 "dist/${APP_NAME}.app"
+          bash packaging/macos/notarize.sh "dist/${APP_NAME}.app"
           # Re-create the update archive from the notarized + stapled bundle so
           # auto-updates install the exact stapled app.
-          rm -f "dist/kmviewer-${VERSION}-${UPDATER_PLATFORM}.tar.gz"
-          COPYFILE_DISABLE=1 tar -czf "dist/kmviewer-${VERSION}-${UPDATER_PLATFORM}.tar.gz" -C dist kmviewer.app
-          SIGNING_IDENTITY="$IDENTITY" bash packaging/macos/make_dmg.sh dist/kmviewer.app "dist/kmviewer_${ARCH}.dmg"
-          rm -rf dist/kmviewer.app dist/*.entitlements
+          rm -f "dist/${APP_NAME}-${VERSION}-${UPDATER_PLATFORM}.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "dist/${APP_NAME}-${VERSION}-${UPDATER_PLATFORM}.tar.gz" -C dist "${APP_NAME}.app"
+          SIGNING_IDENTITY="$IDENTITY" bash packaging/macos/make_dmg.sh "dist/${APP_NAME}.app" "dist/kmviewer_${ARCH}.dmg"
+          rm -rf "dist/${APP_NAME}.app" dist/*.entitlements
 
       - name: Package macOS (ad-hoc fallback)
         if: matrix.kind == 'macos' && steps.mac-sign.outputs.enabled != 'true'
         env:
+          APP_NAME: ${{ needs.version.outputs.app_name }}
           ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p dist
           nsh package --target macos --arch "$ARCH" --sign - -o dist
-          bash packaging/macos/make_dmg.sh dist/kmviewer.app "dist/kmviewer_${ARCH}.dmg"
-          rm -rf dist/kmviewer.app dist/*.entitlements
+          bash packaging/macos/make_dmg.sh "dist/${APP_NAME}.app" "dist/kmviewer_${ARCH}.dmg"
+          rm -rf "dist/${APP_NAME}.app" dist/*.entitlements
 
       # --- Windows ---
       - name: Package Windows
         if: matrix.kind == 'windows'
+        env:
+          APP_NAME: ${{ needs.version.outputs.app_name }}
         run: |
           mkdir -p dist
           nsh package --target windows -o dist
           # Version-less names keep /releases/latest/download/ links stable.
-          mv dist/kmviewer.zip dist/kmviewer_windows_x64.zip
-          rm -rf dist/kmviewer dist/kmviewer.iss
+          mv "dist/${APP_NAME}.zip" dist/kmviewer_windows_x64.zip
+          if [ -f "dist/${APP_NAME}-setup.exe" ]; then
+            mv "dist/${APP_NAME}-setup.exe" dist/kmviewer-setup.exe
+          fi
+          rm -rf "dist/${APP_NAME}" "dist/${APP_NAME}.iss"
 
       # --- Linux ---
       - name: Package Linux (tar.gz, deb, rpm + update archive)
         if: matrix.kind == 'linux'
         env:
+          APP_NAME: ${{ needs.version.outputs.app_name }}
           ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p dist
           nsh package --target linux --format deb -o dist
           nsh package --target linux --format rpm -o dist
           # Version-less name keeps /releases/latest/download/ links stable.
-          mv dist/kmviewer.tar.gz "dist/kmviewer_linux_${ARCH}.tar.gz"
-          rm -rf dist/kmviewer
+          mv "dist/${APP_NAME}.tar.gz" "dist/kmviewer_linux_${ARCH}.tar.gz"
+          rm -rf "dist/${APP_NAME}"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -223,6 +234,7 @@ jobs:
       - name: Sign update manifest (latest.json)
         env:
           NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
+          APP_NAME: ${{ needs.version.outputs.app_name }}
           VERSION: ${{ needs.version.outputs.version }}
           TAG: ${{ needs.version.outputs.tag }}
           REPO: ${{ github.repository }}
@@ -234,7 +246,7 @@ jobs:
           printf '%s' "$NSH_UPDATE_KEY" > "$RUNNER_TEMP/update.secret"
           chmod 600 "$RUNNER_TEMP/update.secret"
           shopt -s nullglob
-          archives=(dist/kmviewer-"${VERSION}"-*.tar.gz dist/kmviewer-"${VERSION}"-*.zip)
+          archives=(dist/"${APP_NAME}-${VERSION}"-*.tar.gz dist/"${APP_NAME}-${VERSION}"-*.zip)
           if [ ${#archives[@]} -eq 0 ]; then
             echo "::error::No update archives found for ${VERSION}"
             exit 1
