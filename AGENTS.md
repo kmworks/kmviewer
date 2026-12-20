@@ -51,6 +51,7 @@ After code changes run `make check`, `make build` and `make test`. For UI change
 - **HUD visibility**: only `src/hud.ts` decides whether reader controls show. Edge hover, center click, `H`/`Tab` and the menu change it; page turns, panning, zooming and keyboard navigation must not; hovering controls, scrubbing or an open HUD menu must hold it visible.
 - **Escape & keyboard**: Escape unwinds one layer at a time (dialog → overlay → text selection → exit full screen → close book in windowed mode); closing a book exits full screen. Every screen, including Welcome, must be keyboard-operable with a visible selection.
 - **Async images**: never mount `<Image>` into a zero or 1×1 box before layout; show visible loading and error (with retry) states instead of a blank canvas.
+- **Dock menu (macOS)**: built by `src/dockMenu.ts` and kept reactive to `recentBooks()`; keep quick-open actions (`Open File…`, `Open Folder…`, `New Window`) and the recent-books section working even when no window is open.
 
 ## Coding Conventions
 

@@ -53,5 +53,6 @@
 - **Live Text (macOS)**: pointer turns into an I-beam over recognized text; click selects one line, drag draws a `primary/20` marquee with `primary` border and selects every intersecting line (`primary/35`). A floating action pill (Copy / Speak / Clear) appears above the scrubber.
 - **Find in Book (`⌘F`, macOS)**: centered floating glass pill (`440pt`) with an uncontrolled search field, scan progress / `n of total` counter, previous / next chevrons and close. Matching lines highlight in `reader-highlight/45`.
 - **Windows**: one `ReaderStore` per `<Window>` (provided via `ReaderContext`); `⌘N` opens a new window, the Window menu lists open books, and open books are restored on launch when enabled.
+- **Dock menu (macOS)**: `Open File…`, `Open Folder…`, `New Window`, then a `Recent` section with the 10 most recent books (`No Recent Books` when empty), kept in sync with `recentBooks()` via `src/dockMenu.ts`.
 
 Reduced motion: disable translate/scale transitions and keep instant state swaps.

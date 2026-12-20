@@ -23,6 +23,7 @@ import {
   setActiveWindow,
   setSettingsOpen,
 } from "./src/store";
+import { dockMenuItems } from "./src/dockMenu";
 import { NotesDialog } from "./src/components/NotesDialog";
 import { PasswordDialog } from "./src/components/PasswordDialog";
 import { ReaderView } from "./src/components/ReaderView";
@@ -293,9 +294,10 @@ function Root() {
     Menu.setApplicationMenu(items);
   });
 
+  // Dock menu follows the recent-books list so newly opened books show up.
   effect(() => {
     if (!mac) return;
-    Menu.setDockMenu([{ label: "New Window", onSelect: () => openNewWindow() }]);
+    Menu.setDockMenu(dockMenuItems(recentBooks()));
   });
 
   return (
