@@ -10,6 +10,7 @@ import {
   type BookInfo,
   type EpubBookmark,
   type EpubLink,
+  type EpubTocItem,
   type PageSize,
   type ReaderSettings,
   type TextBlock,
@@ -121,6 +122,7 @@ export function createReaderStore(host: ReaderHost) {
   const epubFootnoteSignal = signal<string | null>(null);
   const epubChapterSignal = signal("");
   const epubBookmarksSignal = signal<EpubBookmark[]>([]);
+  const epubTocSignal = signal<EpubTocItem[]>([]);
   const passwordPromptSignal = signal<{ path: string; name: string; error: string | null } | null>(null);
   const noticeSignal = signal<string | null>(null);
   // Bumped when cached page paths become invalid (e.g. filename encoding change).
@@ -288,6 +290,17 @@ export function createReaderStore(host: ReaderHost) {
       .catch(() => {});
   }
 
+  function refreshEpubToc() {
+    const book = untracked(() => bookSignal());
+    if (!book || untracked(() => infoSignal()?.epub == null)) return;
+    void book
+      .epubToc()
+      .then((toc) => {
+        if (bookSignal() === book) epubTocSignal.set(toc);
+      })
+      .catch(() => {});
+  }
+
   function refreshEpubBookmarks() {
     const book = untracked(() => bookSignal());
     if (!book || untracked(() => infoSignal()?.epub == null)) return;
@@ -343,6 +356,7 @@ export function createReaderStore(host: ReaderHost) {
             pathsSignal.set({});
             reloadEpochSignal.update((n) => n + 1);
           });
+          refreshEpubToc();
           trackEpubPage(layout.page);
         })
         .catch((e) => showNotice(errorMessage(e)));
@@ -399,7 +413,9 @@ export function createReaderStore(host: ReaderHost) {
       appliedRenderScale = 2;
       hud.reset();
       next.prefetch(initial);
+      epubTocSignal.set(info.epub?.toc ?? []);
       if (info.epub) {
+        refreshEpubToc();
         trackEpubPage(initial);
         refreshEpubBookmarks();
       }
@@ -729,6 +745,8 @@ export function createReaderStore(host: ReaderHost) {
     setEpubFootnote: (text: string | null) => epubFootnoteSignal.set(text),
     epubChapterTitle: () => epubChapterSignal(),
     epubBookmarks: () => epubBookmarksSignal(),
+    /** EPUB table of contents with page indices for the current layout. */
+    epubToc: () => epubTocSignal(),
     refreshEpubBookmarks,
     addEpubBookmark: () => {
       const book = bookSignal();

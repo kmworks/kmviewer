@@ -1105,6 +1105,18 @@ impl ComicBook {
             .map_err(|e| format!("Failed to read EPUB anchor: {e}"))
     }
 
+    /// Table of contents with page indices resolved against the current layout
+    /// (re-typesetting changes page numbers).
+    pub async fn epub_toc(this: Instance<Self>) -> Result<Vec<EpubTocItem>, String> {
+        let epub = this.with(|book| book.epub.clone());
+        let Some(epub) = epub else {
+            return Ok(Vec::new());
+        };
+        blocking(move || epub.toc())
+            .await
+            .map_err(|e| format!("Failed to read EPUB contents: {e}"))
+    }
+
     /// Chapter title shown in the HUD for rendered EPUB page `page`.
     pub async fn epub_chapter_title(this: Instance<Self>, page: u32) -> Result<String, String> {
         let epub = this.with(|book| book.epub.clone());

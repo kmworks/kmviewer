@@ -15,7 +15,7 @@ export function EpubContentsSheet() {
   const r = useReader();
   const tab = signal<Tab>("contents");
   const selected = signal(0);
-  const toc = () => r.bookInfo()?.epub?.toc ?? [];
+  const toc = () => r.epubToc();
   const bookmarks = () => r.epubBookmarks();
 
   const jump = (page: number) => {
@@ -74,6 +74,15 @@ export function EpubContentsSheet() {
     tab.set(t);
   };
   const currentPage = () => r.currentPage();
+  // Index of the TOC entry containing the current page (last entry at or before it).
+  const activeIndex = () => {
+    const page = currentPage();
+    let best = -1;
+    toc().forEach((item, i) => {
+      if (item.chapter >= 0 && item.chapter <= page) best = i;
+    });
+    return best;
+  };
 
   return (
     <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "box-none" }}>
@@ -107,7 +116,7 @@ export function EpubContentsSheet() {
             </If>
             <Each of={toc()} key={(item) => `${item.chapter}:${item.depth}:${item.label}`}>
               {(item, i) => {
-                const active = () => item().chapter === currentPage();
+                const active = () => activeIndex() === i();
                 const focused = () => selected() === i();
                 return (
                   <View

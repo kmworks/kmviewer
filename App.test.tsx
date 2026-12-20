@@ -373,7 +373,22 @@ test("reads a text EPUB natively with contents, find, bookmarks and themes", asy
   await app.waitFor("Chapter Two");
   await app.press("Chapter Two");
   await app.waitUntil(() => !app.shows("id:epub-contents"));
-  await app.waitFor("Chapter Two · 3 / 4 · 67%");
+  // Wait for any pending re-typeset, then verify we landed in Chapter Two
+  // (the middle chapter): stepping to the next chapter reaches the last one,
+  // where "Next chapter" is disabled. Page counts vary with font metrics.
+  await app.wait(400);
+  await showHud(app);
+  await app.hover("Page");
+  await app.press("Next chapter");
+  await app.wait(200);
+  let nextDisabled = false;
+  try {
+    await app.press("Next chapter");
+  } catch (e) {
+    nextDisabled = (e as { code?: string }).code === "ERR_NSH_TEST_DISABLED";
+  }
+  expect(nextDisabled).toBe(true);
+  await app.hover("id:app-root");
 
   // Full-text search runs over the book's blocks without OCR.
   await app.keyboard.press("mod+f");

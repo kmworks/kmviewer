@@ -153,7 +153,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
   });
 
   const chapterPages = () => {
-    const toc = r.bookInfo()?.epub?.toc ?? [];
+    const toc = r.epubToc();
     const pages = toc.filter((t) => t.depth === 0 && t.chapter >= 0).map((t) => t.chapter);
     return [...new Set(pages)].sort((a, b) => a - b);
   };
