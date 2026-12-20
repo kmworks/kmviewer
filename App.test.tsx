@@ -249,6 +249,49 @@ test("multiple windows keep independent reading sessions", async () => {
   }
 });
 
+test("RTL mirrors scrubber paging buttons", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+  await app.waitFor("id:reader-hud-tools");
+  await app.press("Single page (1)");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 6");
+  if (app.shows("LTR")) await app.press("LTR");
+
+  // In RTL, Next sits left of the scrubber and advances in reading order.
+  await showHud(app);
+  await app.press("Next page");
+  await app.waitFor("2 / 6");
+  await app.press("Previous page");
+  await app.waitFor("1 / 6");
+  await app.press("Last page (End)");
+  await app.waitFor("6 / 6");
+  await app.press("First page (Home)");
+  await app.waitFor("1 / 6");
+  await app.press("Close book");
+  await app.waitFor("Recent");
+});
+
+test("searches a text PDF through its embedded text layer", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [fixtureUri("text.pdf")]);
+  await app.waitFor("id:reader-hud-tools");
+  await app.keyboard.press("home");
+  await app.waitFor("1 / 2");
+
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-bar");
+  await app.type("Find in book", "second");
+  await app.waitFor("1 of 1");
+  await app.keyboard.press("enter");
+  await app.waitFor("2 / 2");
+
+  await app.keyboard.press("escape");
+  await showHud(app);
+  await app.press("Close book");
+  await app.waitFor("Recent");
+});
+
 test("opens an LHA archive in natural page order", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("sample.lzh")]);
@@ -301,6 +344,7 @@ test("center click toggles controls cleanly; Escape closes and Welcome keyboard 
   await app.waitFor("portrait");
   // Start from a deterministic state regardless of progress saved by earlier tests.
   await app.press("Single page (1)");
+  if (app.shows("RTL")) await app.press("RTL");
   await app.keyboard.press("\\");
   await app.keyboard.press("home");
   await app.waitFor("1 / 6");

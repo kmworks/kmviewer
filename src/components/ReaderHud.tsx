@@ -77,6 +77,10 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
     onMouseLeave: () => r.hud.hold(key, false),
   });
 
+  // Maps a page fraction (0 = first page) to a physical track position from
+  // the left; in RTL the first page sits at the right end of the scrubber.
+  const along = (fraction: number) => (rtl() ? 1 - fraction : fraction);
+
   // Scrubber preview follows the drag value first, then the hovered track position.
   const preview = () => {
     const total = count();
@@ -86,12 +90,10 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
     const inset = 7;
     const usable = Math.max(1, width - inset * 2);
     const drag = scrub();
-    const fraction =
-      drag !== null
-        ? drag / (total - 1)
-        : Math.min(1, Math.max(0, (h.pageX - h.trackLeft - inset) / usable));
+    const pointer = Math.min(1, Math.max(0, (h.pageX - h.trackLeft - inset) / usable));
+    const fraction = drag !== null ? drag / (total - 1) : along(pointer);
     const page = drag !== null ? drag : Math.round(fraction * (total - 1));
-    const centerX = h.trackLeft + inset + fraction * usable;
+    const centerX = h.trackLeft + inset + along(fraction) * usable;
     return { page, centerX };
   };
 
@@ -208,15 +210,30 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           {...pillHold("scrubber")}
           class="w-[560px] max-w-full p-1.5"
         >
-          <IconButton icon="chevronsLeft" label="First page (Home)" disabled={atStart()} onPress={r.firstPage} />
-          <IconButton
-            icon="chevronLeft"
-            label="Previous page"
-            disabled={atStart()}
-            onPress={() => r.stepReading(-1)}
-          />
+          {rtl() ? (
+            <>
+              <IconButton icon="chevronsLeft" label="Last page (End)" disabled={atEnd()} onPress={r.lastPage} />
+              <IconButton
+                icon="chevronLeft"
+                label="Next page"
+                disabled={atEnd()}
+                onPress={() => r.stepReading(1)}
+              />
+            </>
+          ) : (
+            <>
+              <IconButton icon="chevronsLeft" label="First page (Home)" disabled={atStart()} onPress={r.firstPage} />
+              <IconButton
+                icon="chevronLeft"
+                label="Previous page"
+                disabled={atStart()}
+                onPress={() => r.stepReading(-1)}
+              />
+            </>
+          )}
           <View
             class="flex-1 mx-1"
+            style={{ direction: rtl() ? "rtl" : "ltr" }}
             onLayout={(e) => trackWidth.set(e.bounds.size.width)}
             onMouseMove={(e) =>
               hover.set({
@@ -243,8 +260,22 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               }}
             />
           </View>
-          <IconButton icon="chevronRight" label="Next page" disabled={atEnd()} onPress={() => r.stepReading(1)} />
-          <IconButton icon="chevronsRight" label="Last page (End)" disabled={atEnd()} onPress={r.lastPage} />
+          {rtl() ? (
+            <>
+              <IconButton
+                icon="chevronRight"
+                label="Previous page"
+                disabled={atStart()}
+                onPress={() => r.stepReading(-1)}
+              />
+              <IconButton icon="chevronsRight" label="First page (Home)" disabled={atStart()} onPress={r.firstPage} />
+            </>
+          ) : (
+            <>
+              <IconButton icon="chevronRight" label="Next page" disabled={atEnd()} onPress={() => r.stepReading(1)} />
+              <IconButton icon="chevronsRight" label="Last page (End)" disabled={atEnd()} onPress={r.lastPage} />
+            </>
+          )}
           <Button
             label={pageText()}
             variant="hud"
