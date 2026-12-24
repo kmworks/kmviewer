@@ -57,6 +57,76 @@ const setLayout = (app: Awaited<ReturnType<typeof open>>, mode: "Single" | "Doub
 const setDirection = (app: Awaited<ReturnType<typeof open>>, dir: "ltr" | "rtl") =>
   chooseDisplay(app, dir === "rtl" ? "Right to Left" : "Left to Right");
 
+test("page transitions, quiet indicators and desktop zoom controls", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    // Start from default preferences and no open book regardless of earlier runs.
+    await app.waitFor("id:app-root");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Reset to Defaults");
+    await app.press("Done");
+    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
+
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
+    await setLayout(app, "Single");
+    await setDirection(app, "ltr");
+    await app.keyboard.press("\\");
+    await app.keyboard.press("home");
+    await app.waitFor("1 / 6");
+
+    // Each transition style turns adjacent pages cleanly and keeps neighbors mounted.
+    for (const label of ["Cover transition", "Scroll transition", "Refresh transition", "Fade transition", "No transition"]) {
+      await chooseDisplay(app, label);
+      await app.keyboard.press("space");
+      await app.waitFor("2 / 6");
+      await app.keyboard.press("shift+space");
+      await app.waitFor("1 / 6");
+    }
+    await chooseDisplay(app, "Cover transition");
+
+    // Dragging horizontally at 1× pulls the next page in and commits the turn.
+    await app.drag("id:reader-viewport", { x: -280, y: 0 });
+    await app.waitFor("2 / 6");
+    await app.keyboard.press("home");
+    await app.waitFor("1 / 6");
+
+    // Quiet page counter appears when controls hide; zoom indicator resets zoom.
+    await showHud(app);
+    await app.hover("id:app-root");
+    await app.keyboard.press("h");
+    await app.waitUntil(() => app.viewStyle("id:reader-hud-tools")?.opacity === 0);
+    await app.waitFor("id:reader-page-indicator");
+    expect(app.shows("id:reader-progress-bar")).toBe(false);
+
+    await app.keyboard.press("mod+plus");
+    await app.waitFor("id:reader-zoom-indicator");
+    await app.press("Reset zoom");
+    await app.waitUntil(() => !app.shows("id:reader-zoom-indicator"));
+
+    // Enable progress bar in Settings and verify it shows while controls are hidden.
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Comics & PDF");
+    await app.press("Show progress bar while reading");
+    await app.press("Done");
+    if (app.viewStyle("id:reader-hud-tools")?.opacity !== 0) {
+      await app.keyboard.press("h");
+    }
+    await app.waitUntil(() => app.viewStyle("id:reader-hud-tools")?.opacity === 0);
+    await app.waitFor("id:reader-progress-bar");
+  } finally {
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Reset to Defaults");
+    await app.press("Done");
+    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
+    await app.wait(400);
+  }
+});
+
 test("welcome screen shows open actions", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.waitFor("Open a comic to start reading");
@@ -410,10 +480,16 @@ test("reads a text EPUB natively with contents, find, bookmarks and themes", asy
   await app.wait(300);
 
   // Bookmarks are saved per book and listed in the Contents sheet.
+  const bookmarkCount = () => {
+    const label = app.texts().find((t) => /^Bookmarks(?: \(\d+\))?$/.test(t)) ?? "Bookmarks";
+    const match = label.match(/\((\d+)\)/);
+    return match ? Number(match[1]) : 0;
+  };
   await app.keyboard.press("t");
   await app.waitFor("id:epub-contents");
+  const beforeBookmarks = bookmarkCount();
   await app.press("Add Bookmark");
-  await app.waitFor("Bookmarks (1)");
+  await app.waitUntil(() => bookmarkCount() === beforeBookmarks + 1);
   await app.press("Done");
 
   await showHud(app);

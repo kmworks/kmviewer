@@ -1,10 +1,29 @@
 import { Image, View } from "nsh";
+import type { BackgroundStyle } from "kmviewer-native";
 import { epubThemeView } from "../epub";
 import { useReader } from "../reader";
 import { preferences } from "../store";
 
-/** Backdrop behind the reader viewport: solid theme token, pure black, gray,
- * a blurred, dimmed fill of the current page, or the EPUB reading theme paper. */
+/** Semantic canvas background class for a comic backdrop style. */
+export function readerCanvasClass(style: BackgroundStyle): string {
+  switch (style) {
+    case "black":
+      return "bg-reader-canvas-black";
+    case "gray":
+      return "bg-reader-canvas-gray";
+    case "white":
+      return "bg-reader-canvas-white";
+    case "sepia":
+      return "bg-reader-canvas-sepia";
+    case "blurred":
+      return "bg-transparent";
+    default:
+      return "bg-reader-canvas";
+  }
+}
+
+/** Backdrop behind the reader viewport: solid theme token (dark, black, gray,
+ * white, sepia), a blurred dimmed fill of the current page, or EPUB paper. */
 export function ReaderBackdrop() {
   const r = useReader();
   const style = () => preferences().backgroundStyle;
@@ -14,19 +33,10 @@ export function ReaderBackdrop() {
     const index = spread?.pages[0] ?? 0;
     return r.knownPagePath(index) ?? "";
   };
-  const canvasClass = () => {
-    switch (style()) {
-      case "black":
-        return "bg-reader-canvas-black";
-      case "gray":
-        return "bg-reader-canvas-gray";
-      default:
-        return "bg-reader-canvas";
-    }
-  };
 
   return (
     <View
+      testID="reader-backdrop"
       style={{
         position: "absolute",
         top: 0,
@@ -36,7 +46,7 @@ export function ReaderBackdrop() {
         pointerEvents: "none",
         backgroundColor: r.isEpub() ? epubThemeView(preferences().epubTheme).backdrop : undefined,
       }}
-      class={`overflow-hidden ${r.isEpub() ? "" : canvasClass()}`}
+      class={`overflow-hidden ${r.isEpub() ? "" : readerCanvasClass(style())}`}
     >
       <If when={fillPath()}>
         {(src) => (

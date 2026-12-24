@@ -1,25 +1,59 @@
-import { batch, computed, pixelRatio, signal, untracked, View } from "nsh";
-import type { MouseEvent, PinchEvent, PressEvent, WheelEvent } from "nsh";
-import { MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
+import { batch, cleanup, computed, createAnimatedValue, effect, pixelRatio, signal, untracked, View } from "nsh";
+import type { MouseEvent, PanEvent, PinchEvent, PressEvent, WheelEvent } from "nsh";
+import type { PageTransitionStyle, ReadingDirection } from "kmviewer-native";
+import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
 import { preferences } from "../store";
-import { rotatedAspect, rotatedSize, visualOrder } from "../spread";
+import { rotatedAspect, rotatedSize, type Spread, visualOrder } from "../spread";
 import { normalizeRect } from "../text";
+import { fullDragRatio, panSlotSpecs, transitionFrame } from "../transition";
 import { motion } from "../ui/tokens";
 import { PageImage } from "./PageImage";
 import { PageTextLayer } from "./PageTextLayer";
+import { readerCanvasClass } from "./ReaderBackdrop";
 
 const DEFAULT_ASPECT = 2 / 3;
 const DRAG_SLOP = 5;
 const SWIPE_THRESHOLD = 60;
 const EDGE_TURN_THRESHOLD = 90;
+const COMMIT_DISTANCE_RATIO = 0.18;
+const COMMIT_VELOCITY = 500;
+
+interface ActiveTransition {
+  from: number;
+  to: number;
+  delta: 1 | -1;
+  progress: number;
+  animated: boolean;
+  duration: number;
+  style: PageTransitionStyle;
+  direction: ReadingDirection;
+  epoch: number;
+}
+
+interface DragSession {
+  x0: number;
+  y0: number;
+  panX: number;
+  panY: number;
+  moved: boolean;
+}
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
 
-/** Single and double page viewport with fit modes, pinch/wheel zoom around the
- * pointer, drag panning, double-click zoom and direction-aware click zones.
- * Only a center click toggles the HUD; turning, panning and zooming leave it be. */
+function isBlend(style: PageTransitionStyle): boolean {
+  return style === "fade" || style === "refresh";
+}
+
+function tapDuration(style: PageTransitionStyle): number {
+  return isBlend(style) ? motion.pageBlend : motion.pageTurn;
+}
+
+/** Single, Auto and Double page viewport with a 3-slot pre-mounted page deck
+ * (Cover / Scroll / Refresh / Fade / None transitions), interactive drag turns,
+ * desktop-standard pinch / modifier-wheel / double-click zoom around the
+ * pointer, grab-to-pan when zoomed, and direction-aware edge click paging. */
 export function PagedViewport(props: { onToggleHud: () => void }) {
   const r = useReader();
   const viewport = signal({ width: 0, height: 0 });
@@ -27,27 +61,50 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   const panOwner = signal("");
   const animate = signal(false);
   const pointer = signal<{ x: number; y: number } | null>(null);
-  const dragging = signal(false);
+  const dragging = signal<"pan" | "turn" | null>(null);
   const overText = signal(false);
+  const transition = signal<ActiveTransition | null>(null);
+  const panning = signal(false);
+  // Driven on the UI thread by NSH's horizontal pan gesture (`pan={{ x }}`).
+  const turnDragX = createAnimatedValue(0);
 
-  let drag: { x: number; y: number; panX: number; panY: number; moved: boolean } | null = null;
+  let drag: DragSession | null = null;
   let textDrag: { page: number; nx: number; ny: number; moved: boolean } | null = null;
   let suppressClick = false;
   let linkActivated = false;
-
-  const reportEpubSheet = (width: number, height: number) => {
-    if (!r.isEpub() || width <= 0 || height <= 0) return;
-    const double = untracked(r.settings).layout === "double";
-    r.scheduleEpubRetypeset({ width: double ? width / 2 : width, height });
-  };
+  let gestureCommitting = false;
+  let transitionTimer: ReturnType<typeof setTimeout> | null = null;
+  let frameTimer: ReturnType<typeof setTimeout> | null = null;
   let wheelAccum = 0;
   let edgeAccum = 0;
   let lastWheelAt = 0;
   let lastTurnAt = 0;
 
-  const geometry = () => {
+  const clearTimers = () => {
+    if (transitionTimer) clearTimeout(transitionTimer);
+    if (frameTimer) clearTimeout(frameTimer);
+    transitionTimer = null;
+    frameTimer = null;
+  };
+
+  const reportEpubSheet = (width: number, height: number) => {
+    if (!r.isEpub() || width <= 0 || height <= 0) return;
+    const layout = untracked(r.settings).layout;
+    const dual = layout === "double" || layout === "auto";
+    r.scheduleEpubRetypeset({ width: dual ? width / 2 : width, height });
+  };
+
+  const liveTransition = () => {
+    const t = transition();
+    return t && t.epoch === r.reloadEpoch() ? t : null;
+  };
+  const frontIndex = () => liveTransition()?.from ?? r.currentSpreadIndex();
+  const spreads = () => r.spreads();
+  const spreadAt = (i: number): Spread | undefined => spreads()[i];
+
+  const geometryFor = (spreadIdx: number) => {
     const { width: vw, height: vh } = viewport();
-    const spread = r.currentSpread();
+    const spread = spreadAt(spreadIdx);
     const s = r.settings();
     const sizes = r.pageSizes();
     const order = spread ? visualOrder(spread, s.direction) : [];
@@ -77,10 +134,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       }
       // Keep small pages at or below their pixel resolution when asked.
       if (s.fit !== "original" && preferences().constrainUpscale) {
-        const naturalH = Math.max(
-          ...order.map((i) => rotatedSize(sizes[i], s.rotation).height),
-          0,
-        );
+        const naturalH = Math.max(...order.map((i) => rotatedSize(sizes[i], s.rotation).height), 0);
         if (naturalH > 0) {
           const maxH = naturalH / Math.max(1, pixelRatio());
           if (baseH > maxH) {
@@ -98,12 +152,14 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     return { vw, vh, order, aspects, baseW, baseH, z, maxX, maxY };
   };
 
+  const geometry = () => geometryFor(frontIndex());
+
   const clampPan = (x: number, y: number, g = untracked(geometry)) => ({
     x: clamp(x, -g.maxX, g.maxX),
     y: clamp(y, -g.maxY, g.maxY),
   });
 
-  const ownerKey = () => `${r.currentSpreadIndex()}:${r.settings().fit}:${r.settings().rotation}`;
+  const ownerKey = () => `${frontIndex()}:${r.settings().fit}:${r.settings().rotation}`;
 
   // Pan belongs to the current spread + fit mode; changing either resets it,
   // and resizing or zooming clamps it without an effect writing state.
@@ -120,7 +176,69 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     });
   };
 
-  const zoomAround = (nextZoom: number, px: number, py: number, animated: boolean) => {
+  const finishTransition = () => {
+    clearTimers();
+    batch(() => {
+      transition.set(null);
+      panning.set(false);
+    });
+    turnDragX.set(0);
+  };
+
+  const runTransitionTo = (targetProgress: 0 | 1, duration: number, onDone: () => void) => {
+    clearTimers();
+    if (duration <= 0) {
+      const cur = untracked(transition);
+      if (cur) transition.set({ ...cur, progress: targetProgress, animated: false, duration: 0 });
+      onDone();
+      return;
+    }
+    frameTimer = setTimeout(() => {
+      frameTimer = null;
+      const cur = untracked(transition);
+      if (!cur) return;
+      transition.set({ ...cur, progress: targetProgress, animated: true, duration });
+      transitionTimer = setTimeout(() => {
+        transitionTimer = null;
+        onDone();
+      }, duration + 24);
+    }, 16);
+  };
+
+  const startProgrammaticTurn = (from: number, to: number) => {
+    if (gestureCommitting) return;
+    clearTimers();
+    const prefs = untracked(preferences);
+    const style = prefs.pageTransition;
+    const list = untracked(spreads);
+    if (!prefs.animatePageTurns || style === "none" || Math.abs(to - from) !== 1 || !list[from] || !list[to]) {
+      finishTransition();
+      return;
+    }
+    const delta: 1 | -1 = to > from ? 1 : -1;
+    transition.set({
+      from,
+      to,
+      delta,
+      progress: 0,
+      animated: false,
+      duration: 0,
+      style,
+      direction: untracked(r.settings).direction,
+      epoch: untracked(r.reloadEpoch),
+    });
+    runTransitionTo(1, tapDuration(style), finishTransition);
+  };
+
+  effect(() => {
+    const stop = r.onNavigate(({ from, to }) => startProgrammaticTurn(from, to));
+    cleanup(() => {
+      stop();
+      clearTimers();
+    });
+  });
+
+  const zoomAround = (nextZoom: number, px: number, py: number, animatedZoom: boolean) => {
     const g = untracked(geometry);
     const z1 = g.z;
     const z2 = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
@@ -134,13 +252,9 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     const nextPan =
       nextMaxX <= 0.5 && nextMaxY <= 0.5
         ? { x: 0, y: 0 }
-        : clampPan(cx - (cx - p.x) * ratio, cy - (cy - p.y) * ratio, {
-            ...g,
-            maxX: nextMaxX,
-            maxY: nextMaxY,
-          });
+        : clampPan(cx - (cx - p.x) * ratio, cy - (cy - p.y) * ratio, { ...g, maxX: nextMaxX, maxY: nextMaxY });
     batch(() => {
-      animate.set(animated);
+      animate.set(animatedZoom);
       r.setZoom(z2);
       setPan(nextPan);
     });
@@ -156,6 +270,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   const onWheel = (e: WheelEvent) => {
     const g = untracked(geometry);
     if (g.vw <= 0) return;
+    // Desktop convention: Ctrl (or ⌘) + wheel / trackpad scroll zooms at pointer.
     if (e.modifiers.control || e.modifiers.platform) {
       const speed = e.deltaMode === "lines" ? 0.15 : 0.008;
       zoomAround(g.z * Math.exp(-e.delta.y * speed), e.position.x, e.position.y, false);
@@ -178,8 +293,8 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
         animate.set(false);
         setPan({ x: nx, y: ny });
       });
-      // At the bottom/top edge of a vertically overflowing page (e.g. Fit
-      // Width), scrolling further turns the page.
+      // At the bottom/top edge of a vertically overflowing page (Fit Width or
+      // zoomed), scrolling further turns the page.
       if (g.maxY > 0.5 && Math.abs(dy) > Math.abs(dx)) {
         const atBottom = ny <= -g.maxY + 0.5 && dy > 0;
         const atTop = ny >= g.maxY - 0.5 && dy < 0;
@@ -196,7 +311,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       return;
     }
 
-    // At 1× Fit Page: horizontal trackpad swipe or vertical wheel notch turns pages.
+    // At 1× Fit Page: horizontal two-finger swipe or vertical wheel turns pages.
     if (Math.abs(dx) > Math.abs(dy) * 1.2) {
       if (!untracked(preferences).swipePaging) return;
       wheelAccum += dx;
@@ -228,11 +343,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
 
   /** Maps a viewport point to normalized coordinates of `target` page (or the
    * page under the point when `target` is omitted). */
-  const pagePointAt = (
-    px: number,
-    py: number,
-    target?: number,
-  ): { page: number; nx: number; ny: number } | null => {
+  const pagePointAt = (px: number, py: number, target?: number): { page: number; nx: number; ny: number } | null => {
     const g = untracked(geometry);
     if (g.vw <= 0 || g.vh <= 0 || g.baseW <= 0 || g.baseH <= 0) return null;
     const p = untracked(pan);
@@ -247,6 +358,82 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       x += w;
     }
     return null;
+  };
+
+  const canPanTurn = () => {
+    const g = geometry();
+    return (
+      g.vw > 0 &&
+      !liveTransition() &&
+      g.z <= 1.01 &&
+      g.maxX <= 0.5 &&
+      g.maxY <= 0.5 &&
+      !r.isTextDragging() &&
+      spreads().length > 1
+    );
+  };
+
+  const onPanStart = () => {
+    if (!untracked(canPanTurn)) return;
+    clearTimers();
+    turnDragX.set(0);
+    panning.set(true);
+  };
+
+  const onPanEnd = (e: PanEvent) => {
+    if (!untracked(panning)) return;
+    const dx = e.translation.x;
+    const vx = e.velocity.x;
+    const idx = untracked(frontIndex);
+    const list = untracked(spreads);
+    const rtl = untracked(r.settings).direction === "rtl";
+    const prefs = untracked(preferences);
+    const style = prefs.pageTransition === "none" ? "cover" : prefs.pageTransition;
+    const delta: 1 | -1 = (dx < 0) !== rtl ? 1 : -1;
+    const target = idx + delta;
+    const hasTarget = Math.abs(dx) > 4 && list[target] !== undefined;
+    const g = untracked(geometry);
+    const sameDir = Math.sign(vx) === Math.sign(dx);
+    const commit =
+      !e.cancelled &&
+      hasTarget &&
+      (Math.abs(dx) > g.vw * COMMIT_DISTANCE_RATIO || (sameDir && Math.abs(vx) > COMMIT_VELOCITY && Math.abs(dx) > 12));
+
+    if (!hasTarget) {
+      finishTransition();
+      return;
+    }
+    const progress = clamp(Math.abs(dx) / Math.max(0.2, g.vw * fullDragRatio(style)), 0, 1);
+    const remaining = commit ? 1 - progress : progress;
+    const duration = clamp(Math.round(motion.pageGesture * (0.4 + remaining * 0.6)), 90, motion.pageGesture);
+    // Hand off from the UI-thread drag value to the CSS settle transition in
+    // one commit so there is no frame jump at release.
+    batch(() => {
+      transition.set({
+        from: idx,
+        to: target,
+        delta,
+        progress,
+        animated: false,
+        duration: 0,
+        style,
+        direction: untracked(r.settings).direction,
+        epoch: untracked(r.reloadEpoch),
+      });
+      panning.set(false);
+    });
+    turnDragX.set(0);
+    if (commit) {
+      gestureCommitting = true;
+      try {
+        r.goToSpread(target, delta);
+      } finally {
+        gestureCommitting = false;
+      }
+      runTransitionTo(1, duration, finishTransition);
+    } else {
+      runTransitionTo(0, duration, finishTransition);
+    }
   };
 
   const onPressDown = (e: PressEvent) => {
@@ -272,7 +459,13 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       }
     }
     const p = untracked(pan);
-    drag = { x: e.pagePosition.x, y: e.pagePosition.y, panX: p.x, panY: p.y, moved: false };
+    drag = {
+      x0: e.pagePosition.x,
+      y0: e.pagePosition.y,
+      panX: p.x,
+      panY: p.y,
+      moved: false,
+    };
   };
 
   const onMouseMove = (e: MouseEvent) => {
@@ -296,20 +489,21 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       if (next !== untracked(overText)) overText.set(next);
     }
     if (!drag || e.pressedButton !== "left") return;
-    const dx = e.pagePosition.x - drag.x;
-    const dy = e.pagePosition.y - drag.y;
-    if (!drag.moved && Math.hypot(dx, dy) > DRAG_SLOP) {
-      drag.moved = true;
-      dragging.set(true);
-    }
+    const dx = e.pagePosition.x - drag.x0;
+    const dy = e.pagePosition.y - drag.y0;
     const g = untracked(geometry);
-    if (drag.moved && (g.maxX > 0.5 || g.maxY > 0.5)) {
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) <= DRAG_SLOP) return;
+      drag.moved = true;
+      if (g.maxX > 0.5 || g.maxY > 0.5) dragging.set("pan");
+    }
+    if (g.maxX > 0.5 || g.maxY > 0.5) {
       animate.set(false);
       setPan(clampPan(drag.panX + dx, drag.panY + dy, g));
     }
   };
 
-  const onPressUp = (e: PressEvent) => {
+  const onPressUp = () => {
     if (textDrag) {
       textDrag = null;
       r.setTextMarquee(null);
@@ -321,22 +515,14 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       return;
     }
     if (!drag) return;
-    const dx = e.pagePosition.x - drag.x;
-    const dy = e.pagePosition.y - drag.y;
     const moved = drag.moved;
     drag = null;
-    dragging.set(false);
+    dragging.set(null);
     if (!moved) return;
     suppressClick = true;
     setTimeout(() => {
       suppressClick = false;
     }, 50);
-    const g = untracked(geometry);
-    if (g.maxX <= 0.5 && g.maxY <= 0.5 && Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      const rtl = untracked(r.settings).direction === "rtl";
-      const forward = rtl ? dx > 0 : dx < 0;
-      r.stepReading(forward ? 1 : -1);
-    }
   };
 
   const onPress = (e: PressEvent) => {
@@ -350,7 +536,10 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       return;
     }
     const g = untracked(geometry);
+    const prefs = untracked(preferences);
+    // Desktop double-click toggles between Fit and 2× zoom centered on the pointer.
     if (e.clickCount >= 2) {
+      if (!prefs.doubleClickZoom) return;
       if (Math.abs(g.z - 1) > 0.05) {
         batch(() => {
           animate.set(true);
@@ -363,11 +552,16 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
         });
         setPan(reset);
       } else {
-        zoomAround(2.5, e.position.x, e.position.y, true);
+        zoomAround(DOUBLE_CLICK_ZOOM, e.position.x, e.position.y, true);
       }
       return;
     }
     if (g.vw <= 0) return;
+    // While zoomed in, a click should not unexpectedly flip pages; center toggles HUD.
+    if (!prefs.edgeClickPaging || g.z > 1.05) {
+      props.onToggleHud();
+      return;
+    }
     const ratio = e.position.x / g.vw;
     const rtl = untracked(r.settings).direction === "rtl";
     if (ratio < 0.25) {
@@ -379,32 +573,216 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     }
   };
 
-  const rowSize = () => {
-    const g = geometry();
-    return { width: Math.max(1, g.baseW), height: Math.max(1, g.baseH) };
-  };
+  const rowSize = (g: ReturnType<typeof geometry>) => ({
+    width: Math.max(1, g.baseW),
+    height: Math.max(1, g.baseH),
+  });
 
-  const spreadPages = (withText: boolean) => (
-    <Each of={geometry().order} key={(index) => `${r.currentSpreadIndex()}:${index}`}>
-      {(index, i) => (
+  const multiply = () => !r.isEpub() && preferences().backgroundStyle === "sepia";
+  const showShadow = () => preferences().showPageShadow && !r.isEpub();
+
+  const renderSpreadRow = (spreadIdx: number, opts: { zoomed: boolean; elevated: boolean; withText: boolean }) => (
+    <View
+      class="flex-row items-stretch justify-center"
+      testID={opts.zoomed ? "reader-spread" : undefined}
+      style={{
+        width: rowSize(geometryFor(spreadIdx)).width,
+        height: rowSize(geometryFor(spreadIdx)).height,
+        transform: [
+          { translateX: opts.zoomed ? pan().x : 0 },
+          { translateY: opts.zoomed ? pan().y : 0 },
+          { scale: opts.zoomed ? r.zoom() : 1 },
+        ],
+        transitionProperty: opts.zoomed && animate() ? "transform" : "none",
+        transitionDuration: motion.zoom,
+        transitionTimingFunction: "ease-out",
+      }}
+    >
+      <Each of={geometryFor(spreadIdx).order} key={(index) => `${spreadIdx}:${index}`}>
+        {(index, i) => (
+          <View
+            style={{
+              width: Math.max(
+                1,
+                rowSize(geometryFor(spreadIdx)).height * (geometryFor(spreadIdx).aspects[i()] ?? DEFAULT_ASPECT),
+              ),
+              height: "100%",
+            }}
+            class={opts.elevated && showShadow() ? "shadow-2xl" : showShadow() ? "shadow-md" : ""}
+          >
+            <PageImage
+              index={index()}
+              rotation={r.settings().rotation}
+              fade={false}
+              interactive={opts.zoomed}
+              multiply={multiply()}
+              class="size-full"
+            />
+            {opts.withText ? <PageTextLayer index={index()} rotation={r.settings().rotation} /> : null}
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+
+  const slotView = (role: "prev" | "front" | "next") => {
+    const t = liveTransition();
+    const isPanning = panning();
+    const idx = frontIndex();
+    const list = spreads();
+    const spreadIdx = role === "front" ? idx : role === "prev" ? idx - 1 : idx + 1;
+    const exists = list[spreadIdx] !== undefined;
+    const { width: vw, height: vh } = viewport();
+    const extent = Math.max(1, vw);
+    const band = Math.max(extent * 0.16, 48);
+    const bandPercent = clamp((band / extent) * 100, 4, 40);
+    const prefs = preferences();
+    const panStyle: PageTransitionStyle = prefs.pageTransition === "none" ? "cover" : prefs.pageTransition;
+
+    if (isPanning && !t) {
+      const spec = panSlotSpecs(panStyle, r.settings().direction, extent, band, idx > 0, idx < list.length - 1)[role];
+      const dragX = turnDragX.interpolate({
+        inputRange: [-spec.range, 0, spec.range],
+        outputRange: spec.x,
+        extrapolate: "clamp",
+      });
+      const dragOpacity = turnDragX.interpolate({
+        inputRange: [-spec.range, 0, spec.range],
+        outputRange: spec.opacity,
+        extrapolate: "clamp",
+      });
+      const opaque = (spec.elevated || panStyle === "scroll" || panStyle === "cover") && role === "front" && !r.isEpub();
+      const slotBg = opaque ? readerCanvasClass(prefs.backgroundStyle) : "bg-transparent";
+      return (
         <View
+          testID={`deck-slot-${role}`}
+          accessibilityElementsHidden={role !== "front"}
+          class={`items-center justify-center overflow-hidden ${slotBg}`}
           style={{
-            width: Math.max(1, rowSize().height * (geometry().aspects[i()] ?? DEFAULT_ASPECT)),
-            height: "100%",
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: spec.zIndex,
+            opacity: exists ? dragOpacity : 0,
+            pointerEvents: "none",
+            transform: [{ translateX: dragX }],
+            transitionProperty: "none",
           }}
         >
-          <PageImage index={index()} rotation={r.settings().rotation} fade={false} interactive={true} class="size-full" />
-          {withText ? <PageTextLayer index={index()} rotation={r.settings().rotation} /> : null}
+          <If when={exists && vh > 0}>
+            {spec.refresh ? (
+              <View
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  bottom: 0,
+                  ...(spec.refresh.anchor === "right" ? { right: 0 } : { left: 0 }),
+                  width: spec.refresh.width,
+                  maskImage: spec.refresh.mask,
+                }}
+                class="overflow-hidden"
+              >
+                <View
+                  class="items-center justify-center"
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    bottom: 0,
+                    ...(spec.refresh.anchor === "right" ? { right: 0 } : { left: 0 }),
+                    width: extent,
+                  }}
+                >
+                  {renderSpreadRow(spreadIdx, { zoomed: false, elevated: false, withText: false })}
+                </View>
+              </View>
+            ) : (
+              renderSpreadRow(spreadIdx, { zoomed: false, elevated: spec.elevated, withText: role === "front" })
+            )}
+          </If>
         </View>
-      )}
-    </Each>
-  );
+      );
+    }
+
+    const isIncoming = t !== null && ((t.delta === 1 && role === "next") || (t.delta === -1 && role === "prev"));
+    const isOutgoing = t !== null && role === "front";
+    const frame = t ? transitionFrame(t.style, t.delta, t.direction, t.progress, extent, bandPercent) : null;
+
+    let x = 0;
+    let opacity = 0;
+    let zIndex = 0;
+    let elevated = false;
+    let mask: string | undefined;
+    let active = false;
+    if (frame && isOutgoing) {
+      x = frame.fromX;
+      opacity = frame.fromOpacity;
+      zIndex = frame.fromZ;
+      elevated = frame.fromElevated;
+      active = true;
+    } else if (frame && isIncoming) {
+      x = frame.toX;
+      opacity = frame.toOpacity;
+      zIndex = frame.toZ;
+      elevated = frame.toElevated;
+      mask = frame.toMask;
+    } else if (role === "front" && !t) {
+      opacity = 1;
+      zIndex = 1;
+      active = true;
+    }
+
+    const animating = t !== null && t.animated && (isIncoming || isOutgoing);
+    const transitionProp = animating
+      ? t.style === "refresh"
+        ? "mask-image"
+        : t.style === "fade"
+          ? "opacity"
+          : "transform"
+      : "none";
+    const duration = animating ? t.duration : 0;
+    const curve = animating && isBlend(t.style) ? "ease-in-out" : "ease-out";
+    const opaqueCover = elevated && t?.style === "cover" && !r.isEpub();
+    const slotBg = opaqueCover ? readerCanvasClass(prefs.backgroundStyle) : "bg-transparent";
+
+    return (
+      <View
+        testID={`deck-slot-${role}`}
+        accessibilityElementsHidden={!active}
+        class={`items-center justify-center overflow-hidden ${slotBg}`}
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex,
+          opacity: exists ? opacity : 0,
+          pointerEvents: active ? "auto" : "none",
+          transform: [{ translateX: x }],
+          maskImage: mask,
+          transitionProperty: transitionProp,
+          transitionDuration: duration,
+          transitionTimingFunction: curve,
+        }}
+      >
+        <If when={exists && vh > 0}>
+          {renderSpreadRow(spreadIdx, {
+            zoomed: role === "front" && !t,
+            elevated,
+            withText: role === "front",
+          })}
+        </If>
+      </View>
+    );
+  };
 
   // Circular magnifier centered on the pointer: renders the same spread row
   // scaled by `loupeZoom` around the page point under the cursor.
   const loupe = () => {
     const pt = pointer();
-    if (!r.isLoupeActive() || !pt || dragging()) return null;
+    if (!r.isLoupeActive() || !pt || dragging() || panning() || liveTransition()) return null;
     const g = geometry();
     if (g.vw <= 0 || g.vh <= 0) return null;
     const d = preferences().loupeDiameter;
@@ -415,13 +793,24 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     const scale = g.z * m;
     const left = clamp(pt.x - d / 2, 4, Math.max(4, g.vw - d - 4));
     const top = clamp(pt.y - d / 2, 4, Math.max(4, g.vh - d - 4));
-    return { d, scale, lx, ly, left, top, w: rowSize().width, h: rowSize().height };
+    const size = rowSize(g);
+    return { d, scale, lx, ly, left, top, w: size.width, h: size.height, idx: frontIndex() };
+  };
+
+  const cursor = () => {
+    const d = dragging();
+    if (d === "pan") return "grabbing" as const;
+    if (overText() && !d) return "text" as const;
+    const g = geometry();
+    if (!d && (g.maxX > 0.5 || g.maxY > 0.5)) return "grab" as const;
+    return undefined;
   };
 
   return (
     <View
+      testID="reader-viewport"
       class="flex-1 items-center justify-center overflow-hidden bg-transparent"
-      style={{ cursor: overText() && !dragging() ? "text" : undefined }}
+      style={{ cursor: cursor() }}
       onLayout={(e) => {
         const { width, height } = e.bounds.size;
         viewport.set({ width, height });
@@ -429,6 +818,10 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       }}
       onWheel={onWheel}
       onPinch={onPinch}
+      pan={canPanTurn() ? { x: turnDragX } : undefined}
+      panActivation={{ activeOffsetX: 8, failOffsetY: 16 }}
+      onPanStart={onPanStart}
+      onPanEnd={onPanEnd}
       onPressDown={onPressDown}
       onMouseMove={onMouseMove}
       onMouseLeave={() => pointer.set(null)}
@@ -438,18 +831,10 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     >
       {/* Wait for layout so images never decode into a 1×1 placeholder box. */}
       <If when={viewport().width > 0 && viewport().height > 0}>
-        <View
-          class="flex-row items-stretch justify-center"
-          style={{
-            width: rowSize().width,
-            height: rowSize().height,
-            transform: [{ translateX: pan().x }, { translateY: pan().y }, { scale: r.zoom() }],
-            transitionProperty: animate() ? "transform" : "none",
-            transitionDuration: motion.zoom,
-            transitionTimingFunction: "ease-out",
-          }}
-        >
-          {spreadPages(true)}
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
+          {slotView("prev")}
+          {slotView("next")}
+          {slotView("front")}
         </View>
       </If>
 
@@ -476,14 +861,10 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
                 top: l().d / 2 - l().h / 2,
                 width: l().w,
                 height: l().h,
-                transform: [
-                  { translateX: -l().lx * l().scale },
-                  { translateY: -l().ly * l().scale },
-                  { scale: l().scale },
-                ],
+                transform: [{ translateX: -l().lx * l().scale }, { translateY: -l().ly * l().scale }, { scale: l().scale }],
               }}
             >
-              {spreadPages(false)}
+              {renderSpreadRow(l().idx, { zoomed: false, elevated: false, withText: false })}
             </View>
           </View>
         )}

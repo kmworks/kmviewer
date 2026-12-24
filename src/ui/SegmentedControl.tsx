@@ -5,6 +5,8 @@ import { motion } from "./tokens";
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
+  /** Accessible name when `label` alone is ambiguous in context (defaults to `label`). */
+  accessibilityLabel?: string;
 }
 
 /** Single-choice segmented control built on `nsh/base`'s `ToggleGroup`. */
@@ -14,13 +16,21 @@ export function SegmentedControl<T extends string>(props: {
   onChange: (value: T) => void;
   accessibilityLabel: string;
   disabled?: boolean;
+  /** Stretch to the container width with equal-width segments. */
+  fullWidth?: boolean;
+  /** Allow segments to wrap onto multiple rows (for 4+ options in narrow panels). */
+  wrap?: boolean;
 }) {
+  const full = () => props.fullWidth === true;
+  const wrap = () => props.wrap === true;
   return (
     <ToggleGroup
       axis="horizontal"
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
-      class="flex-row items-center gap-0.5 self-start rounded-(--radius) border border-border bg-secondary p-0.5"
+      class={`${wrap() ? "flex-row flex-wrap" : "flex-row"} items-center gap-0.5 ${
+        full() ? "self-stretch" : "self-start"
+      } rounded-(--radius) border border-border bg-secondary p-0.5`}
     >
       <Each of={props.options} key={(o) => o.value}>
         {(option) => {
@@ -28,11 +38,11 @@ export function SegmentedControl<T extends string>(props: {
           return (
             <Toggle
               pressed={active()}
-              accessibilityLabel={option().label}
+              accessibilityLabel={option().accessibilityLabel ?? option().label}
               onChange={({ pressed }) => {
                 if (pressed) props.onChange(option().value);
               }}
-              class={`h-6 items-center justify-center rounded-[6px] px-2.5 ${
+              class={`h-6 items-center justify-center rounded-[6px] px-2 ${full() ? "flex-1" : ""} ${
                 active() ? "bg-background shadow-sm" : "hover:bg-accent/60"
               } disabled:opacity-40`}
               style={{

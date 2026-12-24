@@ -1,5 +1,7 @@
 import { computed, effect, Scroll, type ScrollRef, signal, untracked, View } from "nsh";
-import { useReader } from "../reader";
+import type { PressEvent } from "nsh";
+import { DOUBLE_CLICK_ZOOM, useReader } from "../reader";
+import { preferences } from "../store";
 import { rotatedAspect } from "../spread";
 import { PageImage } from "./PageImage";
 import { PageTextLayer } from "./PageTextLayer";
@@ -7,19 +9,31 @@ import { PageTextLayer } from "./PageTextLayer";
 const DEFAULT_ASPECT = 2 / 3;
 const OVERSCAN_VIEWPORTS = 2.5;
 
-/** Vertical continuous (webtoon) reader: native zoomable scroll view with
- * windowed page rendering driven by header-probed aspect ratios. */
+/** Vertical continuous scroll reader: native zoomable scroll view with
+ * windowed page rendering, configurable column width and page gap for wide
+ * desktop windows. */
 export function ContinuousViewport(props: { onToggleHud: () => void }) {
   const r = useReader();
   let scrollRef: ScrollRef | undefined;
   const viewport = signal({ width: 0, height: 0 });
   const scrollY = signal(0);
+  const zoomScale = signal(1);
   let lastHandledRequest = untracked(r.scrollRequest);
   let programmaticUntil = 0;
 
+  const columnWidth = () => {
+    const vw = viewport().width;
+    if (vw <= 0) return 0;
+    const pct = Math.min(100, Math.max(50, preferences().webtoonPageWidth));
+    return Math.round(vw * (pct / 100));
+  };
+
+  const pageGap = () => Math.max(0, preferences().webtoonPageGap);
+
   const metrics = computed(() => {
     const pages = r.visiblePages();
-    const width = viewport().width;
+    const width = columnWidth();
+    const gap = pageGap();
     const sizes = r.pageSizes();
     const rotation = r.settings().rotation;
     const count = pages.length;
@@ -31,7 +45,7 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
       const h = width > 0 ? width / aspect : 0;
       offsets[i] = y;
       heights[i] = h;
-      y += h;
+      y += h + (i + 1 < count ? gap : 0);
     }
     const posOf = new Map<number, number>();
     pages.forEach((p, i) => posOf.set(p, i));
@@ -91,45 +105,81 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
     return m.pages[lo];
   };
 
+  const onPress = (e: PressEvent) => {
+    if (e.clickCount >= 2) {
+      if (!untracked(preferences).doubleClickZoom) return;
+      const next = untracked(zoomScale) > 1.05 ? 1 : DOUBLE_CLICK_ZOOM;
+      scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: true });
+      return;
+    }
+    props.onToggleHud();
+  };
+
+  const multiply = () => !r.isEpub() && preferences().backgroundStyle === "sepia";
+  const showShadow = () => preferences().showPageShadow && !r.isEpub() && columnWidth() < viewport().width;
+
   return (
     <View
+      testID="reader-continuous"
       class="flex-1 bg-transparent"
       onLayout={(e) => {
         const { width, height } = e.bounds.size;
         viewport.set({ width, height });
-        if (r.isEpub() && width > 0 && height > 0) r.scheduleEpubRetypeset({ width, height });
+        if (r.isEpub() && width > 0 && height > 0) {
+          const pct = Math.min(100, Math.max(50, preferences().webtoonPageWidth));
+          r.scheduleEpubRetypeset({ width: Math.round(width * (pct / 100)), height });
+        }
       }}
-      onPress={() => props.onToggleHud()}
+      onPress={onPress}
     >
       <Scroll
-        ref={(r) => (scrollRef = r)}
+        ref={(ref) => (scrollRef = ref)}
         class="flex-1"
         minimumZoomScale={1}
         maximumZoomScale={4}
         centerContent={true}
         scrollEventThrottle={32}
+        contentStyle={{ alignItems: "center" }}
         onScroll={(e) => {
+          zoomScale.set(e.zoomScale);
           scrollY.set(e.offset.y / Math.max(0.01, e.zoomScale));
           if (Date.now() < programmaticUntil) return;
-          const page = pageAtOffset(e.offset.y / Math.max(0.01, e.zoomScale), e.size.height / Math.max(0.01, e.zoomScale));
+          const page = pageAtOffset(
+            e.offset.y / Math.max(0.01, e.zoomScale),
+            e.size.height / Math.max(0.01, e.zoomScale),
+          );
           r.setPageFromScroll(page);
         }}
       >
-        <View style={{ width: viewport().width || "100%", height: visibleRange().topPad }} />
+        <View style={{ width: columnWidth() || "100%", height: visibleRange().topPad }} />
         <Each of={visibleIndices()} key={(i) => i}>
-          {(index) => (
-            <View
-              style={{
-                width: viewport().width || "100%",
-                height: Math.max(1, metrics().heights[metrics().posOf.get(index()) ?? 0] ?? 1),
-              }}
-            >
-              <PageImage index={index()} rotation={r.settings().rotation} fit="contain" fade={false} interactive={true} class="size-full" />
-              <PageTextLayer index={index()} rotation={r.settings().rotation} />
-            </View>
-          )}
+          {(index) => {
+            const pos = () => metrics().posOf.get(index()) ?? 0;
+            const isLast = () => pos() >= metrics().count - 1;
+            return (
+              <View
+                style={{
+                  width: columnWidth() || "100%",
+                  height: Math.max(1, metrics().heights[pos()] ?? 1),
+                  marginBottom: isLast() ? 0 : pageGap(),
+                }}
+                class={showShadow() ? "shadow-md" : ""}
+              >
+                <PageImage
+                  index={index()}
+                  rotation={r.settings().rotation}
+                  fit="contain"
+                  fade={false}
+                  interactive={true}
+                  multiply={multiply()}
+                  class="size-full"
+                />
+                <PageTextLayer index={index()} rotation={r.settings().rotation} />
+              </View>
+            );
+          }}
         </Each>
-        <View style={{ width: viewport().width || "100%", height: visibleRange().bottomPad }} />
+        <View style={{ width: columnWidth() || "100%", height: visibleRange().bottomPad }} />
       </Scroll>
     </View>
   );

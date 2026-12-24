@@ -1,5 +1,14 @@
 import { type JSX, signal, Text, View } from "nsh";
-import type { AppPreferences, BackgroundStyle, FitMode, LayoutMode, ReadingDirection } from "kmviewer-native";
+import type {
+  AppPreferences,
+  BackgroundStyle,
+  FitMode,
+  LayoutMode,
+  PageTransitionStyle,
+  PreloadProfile,
+  ReadingDirection,
+  SpaceKeyAction,
+} from "kmviewer-native";
 import { EPUB_THEMES, epubFontLabel, epubThemeView } from "../epub";
 import { useReader } from "../reader";
 import { defaultSettings, preferences, updateDefaultSettings, updatePreferences } from "../store";
@@ -16,6 +25,7 @@ const DIRECTIONS: readonly SegmentOption<ReadingDirection>[] = [
 
 const LAYOUTS: readonly SegmentOption<LayoutMode>[] = [
   { value: "single", label: "Single" },
+  { value: "auto", label: "Auto" },
   { value: "double", label: "Double" },
   { value: "continuous", label: "Scroll" },
 ];
@@ -27,11 +37,32 @@ const FITS: readonly SegmentOption<FitMode>[] = [
   { value: "original", label: "Original" },
 ];
 
-const BACKGROUNDS: readonly SegmentOption<BackgroundStyle>[] = [
-  { value: "dark", label: "Dark" },
-  { value: "black", label: "Black" },
-  { value: "gray", label: "Gray" },
-  { value: "blurred", label: "Blurred" },
+const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
+  { value: "cover", label: "Cover", accessibilityLabel: "Cover transition" },
+  { value: "scroll", label: "Scroll", accessibilityLabel: "Scroll transition" },
+  { value: "refresh", label: "Refresh", accessibilityLabel: "Refresh transition" },
+  { value: "fade", label: "Fade", accessibilityLabel: "Fade transition" },
+  { value: "none", label: "None", accessibilityLabel: "No transition" },
+];
+
+const BACKGROUNDS: readonly { value: BackgroundStyle; label: string; swatch: string }[] = [
+  { value: "dark", label: "Dark", swatch: "bg-reader-canvas" },
+  { value: "black", label: "Black", swatch: "bg-reader-canvas-black" },
+  { value: "gray", label: "Gray", swatch: "bg-reader-canvas-gray" },
+  { value: "white", label: "White", swatch: "bg-reader-canvas-white" },
+  { value: "sepia", label: "Sepia", swatch: "bg-reader-canvas-sepia" },
+  { value: "blurred", label: "Blurred", swatch: "bg-reader-canvas-gray" },
+];
+
+const PRELOAD_PROFILES: readonly SegmentOption<PreloadProfile>[] = [
+  { value: "lowMemory", label: "Low Memory" },
+  { value: "balanced", label: "Balanced" },
+  { value: "fastTurns", label: "Fast Turns" },
+];
+
+const SPACE_ACTIONS: readonly SegmentOption<SpaceKeyAction>[] = [
+  { value: "nextPage", label: "Next Page" },
+  { value: "toggleControls", label: "Toggle Controls" },
 ];
 
 const FLOWS: readonly SegmentOption<"paged" | "scroll">[] = [
@@ -71,67 +102,137 @@ export function SettingSection(props: { title: string; children: JSX.Element }) 
   );
 }
 
-/** Layout, direction, fit and backdrop controls for comics and PDFs. */
-export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
-  const r = useReader();
-  const isBook = () => props.scope === "book";
-  const current = () => (isBook() ? r.settings() : defaultSettings());
-  const update = (patch: Parameters<typeof updateDefaultSettings>[0]) =>
-    isBook() ? r.updateSettings(patch) : updateDefaultSettings(patch);
-  const prefs = () => preferences();
-  const rotation = () => ((r.settings().rotation % 360) + 360) % 360;
-
+/** Six reader backdrop swatches backed by theme tokens. */
+export function BackgroundPicker() {
+  const current = () => preferences().backgroundStyle;
   return (
-    <View class="gap-3.5">
-      <SettingRow label="Layout">
+    <View class="flex-row flex-wrap gap-1.5">
+      <Each of={BACKGROUNDS} key={(b) => b.value}>
+        {(b) => {
+          const active = () => current() === b().value;
+          return (
+            <View
+              role="button"
+              accessibilityLabel={b().label}
+              accessibilityState={{ selected: active() }}
+              onPress={() => updatePreferences({ backgroundStyle: b().value })}
+              style={{ borderCurve: "continuous", width: "31.5%" }}
+              class={`items-center gap-1 rounded-(--radius) border-2 p-1 ${
+                active() ? "border-primary" : "border-border"
+              }`}
+            >
+              <View class={`h-5 w-full rounded-[4px] border border-border/60 ${b().swatch} items-center justify-center overflow-hidden`}>
+                <If when={b().value === "blurred"}>
+                  <View class="size-3 rounded-full bg-primary/60" style={{ filter: "blur(3px)" }} />
+                </If>
+              </View>
+              <Text class="text-[10px] text-foreground">{b().label}</Text>
+            </View>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
+/** Page transition picker (Cover / Scroll / Refresh / Fade / None) + optional toggle. */
+export function PageTransitionControls(props: { showToggle?: boolean }) {
+  const prefs = () => preferences();
+  return (
+    <View class="gap-2.5">
+      <SettingRow label="Page transition">
         <SegmentedControl
-          accessibilityLabel="Layout"
-          value={current().layout}
-          options={LAYOUTS}
-          onChange={(layout) => update({ layout })}
+          accessibilityLabel="Page transition"
+          value={prefs().pageTransition}
+          options={TRANSITIONS}
+          wrap={true}
+          fullWidth={true}
+          onChange={(pageTransition) => updatePreferences({ pageTransition })}
         />
       </SettingRow>
-      <SettingRow label="Direction">
-        <SegmentedControl
-          accessibilityLabel="Reading direction"
-          value={current().direction}
-          options={DIRECTIONS}
-          onChange={(direction) => update({ direction })}
+      <If when={props.showToggle}>
+        <SwitchRow
+          label="Animate page turns"
+          description="Animate click and keyboard turns. Dragging the page always follows the pointer."
+          checked={prefs().animatePageTurns}
+          onChange={(animatePageTurns) => updatePreferences({ animatePageTurns })}
         />
-      </SettingRow>
-      <SettingRow label="Fit">
-        <SegmentedControl
-          accessibilityLabel="Fit mode"
-          value={current().fit}
-          options={FITS}
-          onChange={(fit) => update({ fit })}
-        />
-      </SettingRow>
-      <SwitchRow
-        label="Cover stands alone"
-        description={isBook() ? undefined : "Show the first page by itself in Double Page mode."}
-        checked={current().coverAlone}
-        disabled={current().layout !== "double"}
-        onChange={(coverAlone) => update({ coverAlone })}
-      />
-      <If when={isBook()}>
-        <SettingRow label={`Rotation${rotation() ? ` · ${rotation()}°` : ""}`}>
-          <View class="flex-row items-center gap-1.5">
-            <Button label="Left" icon="rotateCcw" variant="secondary" size="sm" onPress={r.rotateLeft} />
-            <Button label="Reset" variant="ghost" size="sm" disabled={rotation() === 0} onPress={r.resetRotation} />
-            <Button label="Right" icon="rotateCw" variant="secondary" size="sm" onPress={r.rotateRight} />
-          </View>
-        </SettingRow>
       </If>
-      <SettingRow label="Background">
-        <SegmentedControl
-          accessibilityLabel="Reader background"
-          value={prefs().backgroundStyle}
-          options={BACKGROUNDS}
-          onChange={(backgroundStyle) => updatePreferences({ backgroundStyle })}
+    </View>
+  );
+}
+
+/** Continuous-scroll column width and page gap for wide desktop windows. */
+export function ContinuousScrollControls() {
+  const prefs = () => preferences();
+  return (
+    <View class="gap-3">
+      <SettingRow label={`Page width · ${Math.round(prefs().webtoonPageWidth)}%`}>
+        <Slider
+          tone="surface"
+          min={50}
+          max={100}
+          step={5}
+          value={prefs().webtoonPageWidth}
+          accessibilityLabel="Scroll page width"
+          onChange={(webtoonPageWidth) => updatePreferences({ webtoonPageWidth })}
+        />
+      </SettingRow>
+      <SettingRow label={`Gap between pages · ${Math.round(prefs().webtoonPageGap)} pt`}>
+        <Slider
+          tone="surface"
+          min={0}
+          max={32}
+          step={2}
+          value={prefs().webtoonPageGap}
+          accessibilityLabel="Gap between pages"
+          onChange={(webtoonPageGap) => updatePreferences({ webtoonPageGap })}
         />
       </SettingRow>
     </View>
+  );
+}
+
+/** Preloading window profile: how many nearby pages are extracted & decoded ahead. */
+export function PreloadControls() {
+  const prefs = () => preferences();
+  const hint = () => {
+    switch (prefs().preloadProfile) {
+      case "lowMemory":
+        return "Warms 1 page back and 3 ahead to use less memory.";
+      case "fastTurns":
+        return "Keeps 5 pages back and 7 ahead extracted and decoded for instant turns.";
+      default:
+        return "Warms 3 pages back and 5 ahead for smooth turns and balanced memory.";
+    }
+  };
+  return (
+    <View class="gap-2">
+      <SettingRow label="Image preloading">
+        <SegmentedControl
+          accessibilityLabel="Image preloading"
+          value={prefs().preloadProfile}
+          options={PRELOAD_PROFILES}
+          fullWidth={true}
+          onChange={(preloadProfile) => updatePreferences({ preloadProfile })}
+        />
+      </SettingRow>
+      <Text class="text-[11px] text-muted-foreground">{hint()}</Text>
+    </View>
+  );
+}
+
+export function SpaceKeyControl() {
+  return (
+    <SettingRow label="Space bar">
+      <SegmentedControl
+        accessibilityLabel="Space bar action"
+        value={preferences().spaceKeyAction}
+        options={SPACE_ACTIONS}
+        fullWidth={true}
+        onChange={(spaceKeyAction) => updatePreferences({ spaceKeyAction })}
+      />
+    </SettingRow>
   );
 }
 
@@ -161,6 +262,100 @@ function Stepper(props: {
         </View>
         <IconButton icon="plus" label={`Increase ${props.label.toLowerCase()}`} variant="ghost" disabled={props.increaseDisabled} onPress={props.onIncrease} class="size-6" />
       </View>
+    </View>
+  );
+}
+
+/** Desktop zoom stepper for the open book (`⌘−` / `⌘+` / `⌘0`). */
+export function ZoomControl() {
+  const r = useReader();
+  const pct = () => Math.round(r.zoom() * 100);
+  return (
+    <Stepper
+      label="Zoom"
+      value={`${pct()}%`}
+      decreaseDisabled={pct() <= 25}
+      increaseDisabled={pct() >= 500}
+      onDecrease={r.zoomOut}
+      onIncrease={r.zoomIn}
+      onReset={pct() !== 100 ? r.resetZoom : undefined}
+    />
+  );
+}
+
+/** Layout, direction, transition, fit and backdrop controls for comics and PDFs. */
+export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
+  const r = useReader();
+  const isBook = () => props.scope === "book";
+  const current = () => (isBook() ? r.settings() : defaultSettings());
+  const update = (patch: Parameters<typeof updateDefaultSettings>[0]) =>
+    isBook() ? r.updateSettings(patch) : updateDefaultSettings(patch);
+  const rotation = () => ((r.settings().rotation % 360) + 360) % 360;
+  const isDual = () => current().layout === "double" || current().layout === "auto";
+
+  return (
+    <View class="gap-3.5">
+      <SettingRow label="Layout">
+        <SegmentedControl
+          accessibilityLabel="Layout"
+          value={current().layout}
+          options={LAYOUTS}
+          fullWidth={true}
+          onChange={(layout) => update({ layout })}
+        />
+      </SettingRow>
+      <SettingRow label="Direction">
+        <SegmentedControl
+          accessibilityLabel="Reading direction"
+          value={current().direction}
+          options={DIRECTIONS}
+          fullWidth={true}
+          onChange={(direction) => update({ direction })}
+        />
+      </SettingRow>
+      <If when={current().layout !== "continuous"}>
+        <SettingRow label="Page transition">
+          <SegmentedControl
+            accessibilityLabel="Page transition"
+            value={preferences().pageTransition}
+            options={TRANSITIONS}
+            wrap={true}
+            fullWidth={true}
+            onChange={(pageTransition) => updatePreferences({ pageTransition })}
+          />
+        </SettingRow>
+      </If>
+      <SettingRow label="Fit">
+        <SegmentedControl
+          accessibilityLabel="Fit mode"
+          value={current().fit}
+          options={FITS}
+          fullWidth={true}
+          onChange={(fit) => update({ fit })}
+        />
+      </SettingRow>
+      <If when={isBook()}>
+        <ZoomControl />
+      </If>
+      <SwitchRow
+        label="Cover stands alone"
+        description={isBook() ? undefined : "Show the first page by itself in Auto and Double Page modes."}
+        checked={current().coverAlone}
+        disabled={!isDual()}
+        onChange={(coverAlone) => update({ coverAlone })}
+      />
+      <If when={isBook()}>
+        <SettingRow label={`Rotation${rotation() ? ` · ${rotation()}°` : ""}`}>
+          <View class="flex-row items-center gap-1.5">
+            <Button label="Left" icon="rotateCcw" variant="secondary" size="sm" onPress={r.rotateLeft} />
+            <Button label="Reset" variant="ghost" size="sm" disabled={rotation() === 0} onPress={r.resetRotation} />
+            <Button label="Right" icon="rotateCw" variant="secondary" size="sm" onPress={r.rotateRight} />
+          </View>
+        </SettingRow>
+      </If>
+      <SettingRow label="Background">
+        <BackgroundPicker />
+      </SettingRow>
     </View>
   );
 }
@@ -232,6 +427,9 @@ export function EpubDisplayControls() {
           onChange={(mode) => setLayout(mode)}
         />
       </SettingRow>
+      <If when={layout() !== "continuous"}>
+        <PageTransitionControls />
+      </If>
       <Stepper
         label="Font size"
         value={`${size()}%`}

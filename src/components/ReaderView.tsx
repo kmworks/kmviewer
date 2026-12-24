@@ -2,8 +2,10 @@ import { cleanup, effect, keymap, signal, Text, token, View } from "nsh";
 import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
+import { spreadLabel } from "../spread";
 import { isSettingsOpenFor, preferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
+import { motion } from "../ui/tokens";
 import { ContinuousViewport } from "./ContinuousViewport";
 import { EpubContentsSheet } from "./EpubContentsSheet";
 import { FindBar } from "./FindBar";
@@ -39,10 +41,12 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     void p.epubLineHeight;
     void p.epubPageMargins;
     void p.epubTextAlign;
-    const double = r.settings().layout === "double";
+    const layout = r.settings().layout;
+    const double = layout === "double" || layout === "auto";
+    const scrollPct = layout === "continuous" ? Math.min(100, Math.max(50, p.webtoonPageWidth)) / 100 : 1;
     const { width, height } = size();
     if (width > 0 && height > 0) {
-      r.scheduleEpubRetypeset({ width: double ? width / 2 : width, height });
+      r.scheduleEpubRetypeset({ width: Math.round((double ? width / 2 : width) * scrollPct), height });
     }
   });
 
@@ -92,13 +96,17 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         j: forwardKey,
         pageup: backwardKey,
         pagedown: forwardKey,
-        space: forwardKey,
+        space: idle(() => {
+          if (preferences().spaceKeyAction === "toggleControls") r.hud.toggle();
+          else r.stepReading(1);
+        }),
         "shift+space": backwardKey,
         home: idle(r.firstPage),
         end: idle(r.lastPage),
         "1": idle(() => r.updateSettings({ layout: "single" })),
         "2": idle(() => r.updateSettings({ layout: "double" })),
         "3": idle(() => r.updateSettings({ layout: "continuous" })),
+        "4": idle(() => r.updateSettings({ layout: "auto" })),
         r: idle(r.toggleDirection),
         t: r.toggleThumbnails,
         "mod+t": r.toggleThumbnails,
@@ -325,6 +333,9 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         <ReaderHud onClose={r.closeBook} onToggleFullScreen={props.onToggleFullScreen} epub={r.isEpub() ? epubHud : undefined} />
       </If>
 
+      {/* Quiet reading indicators shown only while controls are hidden. */}
+      <ReadingIndicators />
+
       {/* Quiet shortcut hint shown only on the first page while HUD is visible. */}
       <If when={r.hud.visible() && !r.isThumbnailsOpen() && r.currentPage() === 0 && r.settings().layout !== "continuous"}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
@@ -394,5 +405,90 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
 
       <GoToPageDialog />
     </View>
+  );
+}
+
+/** Quiet page counter, zoom reset pill and bottom progress bar shown while the
+ * floating HUD is hidden (controlled by Appearance preferences). */
+function ReadingIndicators() {
+  const r = useReader();
+  const quiet = () => !r.hud.visible() && !r.isThumbnailsOpen() && !r.isFindOpen();
+  const rtl = () => r.settings().direction === "rtl";
+  const total = () => r.bookInfo()?.pageCount ?? 0;
+  const pageText = () => {
+    const count = total();
+    if (count <= 0) return "";
+    if (r.settings().layout === "continuous") return `${r.currentPage() + 1} / ${count}`;
+    return `${spreadLabel(r.currentSpread())} / ${count}`;
+  };
+  const progress = () => {
+    const count = total();
+    if (count <= 1) return 1;
+    const list = r.spreads();
+    if (r.settings().layout !== "continuous" && list.length > 1) {
+      return r.currentSpreadIndex() / (list.length - 1);
+    }
+    return Math.min(1, Math.max(0, r.currentPage() / (count - 1)));
+  };
+  const zoomed = () => Math.abs(r.zoom() - 1) > 0.02;
+
+  return (
+    <>
+      <If when={quiet() && preferences().showPageNumber && total() > 0}>
+        <View
+          testID="reader-page-indicator"
+          style={{
+            position: "absolute",
+            bottom: preferences().showProgressBar ? 12 : 10,
+            ...(rtl() ? { left: 16 } : { right: 16 }),
+            pointerEvents: "none",
+          }}
+          class="rounded-full bg-reader-hud/65 px-2.5 py-0.5"
+        >
+          <Text class="text-[11px] font-medium text-reader-muted" style={{ fontVariant: ["tabular-nums"] }}>
+            {pageText()}
+          </Text>
+        </View>
+      </If>
+
+      <If when={quiet() && zoomed()}>
+        <View
+          testID="reader-zoom-indicator"
+          role="button"
+          accessibilityLabel="Reset zoom"
+          onPress={r.resetZoom}
+          style={{
+            position: "absolute",
+            bottom: preferences().showProgressBar ? 12 : 10,
+            ...(rtl() ? { right: 16 } : { left: 16 }),
+            borderCurve: "continuous",
+          }}
+          class="rounded-full border border-reader-hud-border bg-reader-hud/80 px-2.5 py-0.5 hover:bg-reader-hud-hover"
+        >
+          <Text class="text-[11px] font-medium text-reader-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {`${Math.round(r.zoom() * 100)}% · Reset`}
+          </Text>
+        </View>
+      </If>
+
+      <If when={quiet() && preferences().showProgressBar && total() > 1}>
+        <View
+          testID="reader-progress-bar"
+          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, pointerEvents: "none" }}
+          class="bg-reader-track/30"
+        >
+          <View
+            class="size-full bg-primary"
+            style={{
+              transform: [{ scaleX: progress() }],
+              transformOrigin: rtl() ? "100% 50%" : "0% 50%",
+              transitionProperty: "transform",
+              transitionDuration: motion.hud,
+              transitionTimingFunction: "ease-out",
+            }}
+          />
+        </View>
+      </If>
+    </>
   );
 }

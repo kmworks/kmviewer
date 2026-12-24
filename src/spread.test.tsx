@@ -56,3 +56,9 @@ test("a quarter turn swaps aspect and wide-page detection", () => {
   expect(buildSpreads(4, sizes, true, false, false, undefined, 0).map((s) => s.pages)).toEqual([[0], [1], [2, 3]]);
   expect(buildSpreads(4, sizes, true, false, false, undefined, 90).map((s) => s.pages)).toEqual([[0, 1], [2], [3]]);
 });
+
+test("auto layout pairs only pages confirmed portrait", () => {
+  const sizes = [portrait, unknown, unknown, portrait, portrait, landscape, portrait, portrait];
+  expect(buildSpreads(8, sizes, "auto", true).map((s) => s.pages)).toEqual([[0], [1], [2], [3, 4], [5], [6, 7]]);
+  expect(buildSpreads(8, sizes, "double", true).map((s) => s.pages)).toEqual([[0], [1, 2], [3, 4], [5], [6, 7]]);
+});

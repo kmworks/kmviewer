@@ -6,7 +6,16 @@ import { Icon } from "../ui/Icon";
 import { Slider } from "../ui/Slider";
 import { SwitchRow } from "../ui/Switch";
 import { type IconName, sizes } from "../ui/tokens";
-import { ComicDisplayControls, EpubDisplayControls, SettingRow, SettingSection } from "./DisplayControls";
+import {
+  ComicDisplayControls,
+  ContinuousScrollControls,
+  EpubDisplayControls,
+  PageTransitionControls,
+  PreloadControls,
+  SettingRow,
+  SettingSection,
+  SpaceKeyControl,
+} from "./DisplayControls";
 
 type Tab = "general" | "comics" | "books";
 
@@ -104,18 +113,67 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                 </Text>
                 <ComicDisplayControls scope="defaults" />
               </SettingSection>
-              <SettingSection title="Reading">
+              <SettingSection title="Page Turn">
+                <PageTransitionControls showToggle={true} />
+                <SpaceKeyControl />
+                <SwitchRow
+                  label="Click page edges to turn pages"
+                  description="Click the left or right quarter of the page to turn; click the center to toggle controls."
+                  checked={prefs().edgeClickPaging}
+                  onChange={(edgeClickPaging) => updatePreferences({ edgeClickPaging })}
+                />
+                <SwitchRow
+                  label="Two-finger swipe to turn pages"
+                  description="Swipe horizontally on a trackpad when the whole page fits."
+                  checked={prefs().swipePaging}
+                  onChange={(swipePaging) => updatePreferences({ swipePaging })}
+                />
+              </SettingSection>
+              <SettingSection title="Appearance">
+                <SwitchRow
+                  label="Show page number while reading"
+                  description="Displays a quiet page counter in the corner while controls are hidden."
+                  checked={prefs().showPageNumber}
+                  onChange={(showPageNumber) => updatePreferences({ showPageNumber })}
+                />
+                <SwitchRow
+                  label="Show progress bar while reading"
+                  description="Displays a thin progress bar along the bottom edge while controls are hidden."
+                  checked={prefs().showProgressBar}
+                  onChange={(showProgressBar) => updatePreferences({ showProgressBar })}
+                />
+                <SwitchRow
+                  label="Page shadow"
+                  description="Draws a soft shadow around pages and under sliding Cover turns."
+                  checked={prefs().showPageShadow}
+                  onChange={(showPageShadow) => updatePreferences({ showPageShadow })}
+                />
+                <SwitchRow
+                  label="Controls gradient background"
+                  description="Adds a soft dark scrim behind the floating top and bottom controls."
+                  checked={prefs().controlsGradient}
+                  onChange={(controlsGradient) => updatePreferences({ controlsGradient })}
+                />
+              </SettingSection>
+              <SettingSection title="Zoom">
+                <SwitchRow
+                  label="Double-click to zoom"
+                  description="Double-click a page to zoom to 2× at the pointer; double-click again to fit."
+                  checked={prefs().doubleClickZoom}
+                  onChange={(doubleClickZoom) => updatePreferences({ doubleClickZoom })}
+                />
                 <SwitchRow
                   label="Constrain scaling to original resolution"
                   description="Small pages are not enlarged past their pixel size in fit modes."
                   checked={prefs().constrainUpscale}
                   onChange={(constrainUpscale) => updatePreferences({ constrainUpscale })}
                 />
-                <SwitchRow
-                  label="Two-finger swipe to turn pages"
-                  checked={prefs().swipePaging}
-                  onChange={(swipePaging) => updatePreferences({ swipePaging })}
-                />
+              </SettingSection>
+              <SettingSection title="Continuous Scroll">
+                <ContinuousScrollControls />
+              </SettingSection>
+              <SettingSection title="Performance">
+                <PreloadControls />
               </SettingSection>
               <SettingSection title="Loupe">
                 <SettingRow label={`Diameter · ${Math.round(prefs().loupeDiameter)} pt`}>

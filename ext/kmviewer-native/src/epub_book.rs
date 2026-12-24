@@ -287,18 +287,17 @@ impl EpubBook {
             BASE_SCALE
         };
         let scale_key = (scale * 100.0).round() as u32;
-        let (generation, pixels) = self.read(|s| {
+        let generation = self.read(|s| {
             if index >= s.book.page_count() {
                 return Err(format!("Page {} is out of range", index + 1));
             }
-            let (w, h) = s.book.size(index);
-            let region = [0, 0, (w * scale).ceil() as u32, (h * scale).ceil() as u32];
-            Ok((s.generation, s.book.render(index, scale, region)))
+            Ok(s.generation)
         })?;
         let dest = self.cache_dir.join(format!(
             "g{generation}-p{index:05}-s{scale_key}-{}.png",
             theme.id
         ));
+        // Check the disk cache before rasterizing so warm-cache hits stay O(1).
         if dest.is_file() {
             let (width, height) = imagesize::size(&dest)
                 .map(|d| (d.width as u32, d.height as u32))
@@ -309,7 +308,13 @@ impl EpubBook {
                 height,
             });
         }
-        let pixels = pixels.ok_or_else(|| format!("Could not render EPUB page {}", index + 1))?;
+        let pixels = self
+            .read(|s| {
+                let (w, h) = s.book.size(index);
+                let region = [0, 0, (w * scale).ceil() as u32, (h * scale).ceil() as u32];
+                s.book.render(index, scale, region)
+            })
+            .ok_or_else(|| format!("Could not render EPUB page {}", index + 1))?;
         let (width, height) = (pixels.width, pixels.height);
         let composited = composite(&pixels.rgba, theme);
         let png = encode_png(width, height, &composited)?;

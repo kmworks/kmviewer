@@ -1,7 +1,7 @@
 // Per-window reader session: owns one window's open book, reader settings,
 // page position, overlays, Live Text selection and Find state.
 
-import { batch, Clipboard, context, openUrl, signal, untracked } from "nsh";
+import { batch, Clipboard, context, Image, openUrl, signal, untracked } from "nsh";
 import { pickSavePath } from "nsh/desktop";
 import {
   Comic,
@@ -17,11 +17,14 @@ import {
   type TextSearchHit,
 } from "kmviewer-native";
 import { createHudController } from "./hud";
+import { keepPageSet, preloadWindow, prioritizedPageWindow } from "./preload";
 import { buildSpreads, spreadIndexOf, visiblePageIndices } from "./spread";
 import { type NormRect, rectsIntersect, rotateNormRect } from "./text";
 
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 5;
+/** Desktop double-click zoom factor (toggles between Fit and 2× at pointer). */
+export const DOUBLE_CLICK_ZOOM = 2;
 export const ocrAvailable = Comic.ocrAvailable();
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
@@ -150,6 +153,15 @@ export function createReaderStore(host: ReaderHost) {
   let retypesetTimer: ReturnType<typeof setTimeout> | null = null;
   let retypesetSeq = 0;
   let appliedRenderScale = 2;
+  let warmTimer: ReturnType<typeof setTimeout> | null = null;
+  let warmSeq = 0;
+  const nativeWarmed = new Map<string, number>();
+  const navListeners = new Set<(nav: { from: number; to: number }) => void>();
+
+  function emitNav(from: number, to: number) {
+    if (from === to) return;
+    for (const fn of navListeners) fn({ from, to });
+  }
 
   const hiddenPageSet = memoize((pages: readonly number[]) => new Set(pages));
   const hiddenPages = () => hiddenPageSet(settingsSignal().hiddenPages);
@@ -161,20 +173,30 @@ export function createReaderStore(host: ReaderHost) {
     (
       info: BookInfo | null,
       sizes: PageSize[],
-      doublePage: boolean,
+      layout: ReaderSettings["layout"],
       coverAlone: boolean,
       spreadOffset: boolean,
       hidden: Set<number>,
       rotation: number,
     ) =>
-      info ? buildSpreads(info.pageCount, sizes, doublePage, coverAlone, spreadOffset, hidden, rotation) : [],
+      info
+        ? buildSpreads(
+            info.pageCount,
+            sizes,
+            layout === "continuous" ? "single" : layout,
+            coverAlone,
+            spreadOffset,
+            hidden,
+            rotation,
+          )
+        : [],
   );
   const spreadList = () => {
     const s = settingsSignal();
     return spreads(
       infoSignal(),
       sizesSignal(),
-      s.layout === "double",
+      s.layout,
       s.coverAlone,
       s.spreadOffset,
       hiddenPages(),
@@ -183,6 +205,86 @@ export function createReaderStore(host: ReaderHost) {
   };
   const currentSpreadIndex = () => spreadIndexOf(spreadList(), pageSignal());
   const currentSpread = () => spreadList()[currentSpreadIndex()];
+
+  /** Extracts nearby pages in Rust, updates known page sizes, warms NSH's
+   * native image cache in priority order and prunes distant decoded paths. */
+  function runWarm(center: number) {
+    const book = untracked(bookSignal);
+    const info = untracked(infoSignal);
+    if (!book || !info) return;
+    const seq = ++warmSeq;
+    const window = preloadWindow(host.preferences().preloadProfile);
+    const visible = untracked(visiblePageList);
+    const priority = prioritizedPageWindow(center, visible, window);
+    if (priority.length === 0) return;
+    void book
+      .warmPages(priority, center, window.before, window.after)
+      .then((pages) => {
+        if (seq !== warmSeq || bookSignal() !== book) return;
+        const currentSizes = untracked(sizesSignal);
+        let sizesNext: PageSize[] | null = null;
+        const currentPaths = untracked(pathsSignal);
+        const nextPaths: Record<number, string> = { ...currentPaths };
+        let pathsChanged = false;
+        for (const p of pages) {
+          if (nextPaths[p.index] !== p.path) {
+            nextPaths[p.index] = p.path;
+            pathsChanged = true;
+          }
+          if (p.width > 0 && p.height > 0) {
+            const existing = (sizesNext ?? currentSizes)[p.index];
+            if (!existing || existing.width !== p.width || existing.height !== p.height) {
+              sizesNext ??= currentSizes.slice();
+              sizesNext[p.index] = { width: p.width, height: p.height };
+            }
+          }
+        }
+        // Bound decoded paths to the keep window (plus page 0 for cover/backdrop).
+        const keep = keepPageSet(center, visible, window);
+        keep.add(0);
+        for (const key of Object.keys(nextPaths)) {
+          const idx = Number(key);
+          if (!keep.has(idx)) {
+            delete nextPaths[idx];
+            pathsChanged = true;
+          }
+        }
+        if (sizesNext || pathsChanged) {
+          batch(() => {
+            if (sizesNext) sizesSignal.set(sizesNext);
+            if (pathsChanged) pathsSignal.set(nextPaths);
+          });
+        }
+        // Warm NSH's native image cache in priority order so turns never wait on decode.
+        for (const p of pages) {
+          if (nativeWarmed.has(p.path)) continue;
+          nativeWarmed.set(p.path, p.index);
+          void Image.prefetch(p.path).catch(() => {
+            nativeWarmed.delete(p.path);
+          });
+        }
+        // Keep the dedupe map bounded across long sessions; NSH owns actual eviction.
+        while (nativeWarmed.size > 96) {
+          const oldest = nativeWarmed.keys().next().value;
+          if (oldest === undefined) break;
+          nativeWarmed.delete(oldest);
+        }
+      })
+      .catch(() => {});
+  }
+
+  function warmAround(center: number, immediate = false) {
+    if (warmTimer) clearTimeout(warmTimer);
+    warmTimer = null;
+    if (immediate) {
+      runWarm(center);
+      return;
+    }
+    warmTimer = setTimeout(() => {
+      warmTimer = null;
+      runWarm(center);
+    }, 24);
+  }
 
   function scheduleProgressSave() {
     if (saveTimer) clearTimeout(saveTimer);
@@ -196,10 +298,12 @@ export function createReaderStore(host: ReaderHost) {
 
   /** Drops cached EPUB page paths so `<Image>` views reload re-rendered pages. */
   function invalidateEpubPages() {
+    nativeWarmed.clear();
     batch(() => {
       pathsSignal.set({});
       reloadEpochSignal.update((n) => n + 1);
     });
+    warmAround(untracked(pageSignal), true);
   }
 
   function persistProgressNow() {
@@ -348,6 +452,7 @@ export function createReaderStore(host: ReaderHost) {
           pageTextBook = null;
           pageTextCache = new Map();
           mountedBlocks.clear();
+          nativeWarmed.clear();
           const infoNow = infoSignal();
           batch(() => {
             if (infoNow) infoSignal.set({ ...infoNow, pageCount: layout.pageCount });
@@ -356,6 +461,7 @@ export function createReaderStore(host: ReaderHost) {
             pathsSignal.set({});
             reloadEpochSignal.update((n) => n + 1);
           });
+          warmAround(layout.page, true);
           refreshEpubToc();
           trackEpubPage(layout.page);
         })
@@ -411,8 +517,9 @@ export function createReaderStore(host: ReaderHost) {
       epubLayoutKey = "";
       epubSheet = null;
       appliedRenderScale = 2;
+      nativeWarmed.clear();
       hud.reset();
-      next.prefetch(initial);
+      warmAround(initial, true);
       epubTocSignal.set(info.epub?.toc ?? []);
       if (info.epub) {
         refreshEpubToc();
@@ -461,6 +568,10 @@ export function createReaderStore(host: ReaderHost) {
     });
     if (retypesetTimer) clearTimeout(retypesetTimer);
     retypesetTimer = null;
+    if (warmTimer) clearTimeout(warmTimer);
+    warmTimer = null;
+    warmSeq++;
+    nativeWarmed.clear();
     epubLinks = new Map();
     hud.reset();
     // Never leave the welcome screen stranded in full screen.
@@ -473,20 +584,44 @@ export function createReaderStore(host: ReaderHost) {
     const info = infoSignal();
     const book = bookSignal();
     if (!info || !book) return;
+    const fromSpread = currentSpreadIndex();
     const clamped = Math.max(0, Math.min(info.pageCount - 1, Math.round(index)));
     const target = nearestVisiblePage(clamped, visiblePageList(), options?.direction ?? 1);
+    const spreadIdx = spreadIndexOf(spreadList(), target);
     batch(() => {
       pageSignal.set(target);
       scrollRequestSignal.update((n) => n + 1);
       if (!options?.keepZoom) zoomSignal.set(1);
     });
-    book.prefetch(target);
+    emitNav(fromSpread, spreadIdx);
+    warmAround(target);
     if (info.epub) {
       ensureEpubLinks(target);
       trackEpubPage(target);
     } else {
       scheduleProgressSave();
     }
+  }
+
+  function goToSpread(spreadIndex: number, delta: 1 | -1) {
+    const list = spreadList();
+    if (spreadIndex < 0 || spreadIndex >= list.length) return;
+    const fromSpread = currentSpreadIndex();
+    const spread = list[spreadIndex];
+    batch(() => {
+      pageSignal.set(spread.pages[0]);
+      scrollRequestSignal.update((n) => n + 1);
+      zoomSignal.set(1);
+    });
+    emitNav(fromSpread, spreadIndex);
+    warmAround(spread.pages[0]);
+    if (infoSignal()?.epub) {
+      ensureEpubLinks(spread.pages[0]);
+      trackEpubPage(spread.pages[0]);
+    } else {
+      scheduleProgressSave();
+    }
+    void delta;
   }
 
   function stepReading(delta: 1 | -1) {
@@ -500,15 +635,12 @@ export function createReaderStore(host: ReaderHost) {
       if (next !== undefined) goToPage(next, { direction: delta });
       return;
     }
-    const list = spreadList();
-    const next = currentSpreadIndex() + delta;
-    if (next < 0 || next >= list.length) return;
-    goToPage(list[next].pages[0], { direction: delta });
+    goToSpread(currentSpreadIndex() + delta, delta);
   }
 
   function shiftSpread(delta: 1 | -1) {
     const s = settingsSignal();
-    if (s.layout !== "double") return;
+    if (s.layout !== "double" && s.layout !== "auto") return;
     const visible = visiblePageList();
     if (visible.length === 0) return;
     const anchor = currentSpread()?.pages[0] ?? pageSignal();
@@ -728,6 +860,7 @@ export function createReaderStore(host: ReaderHost) {
     currentSpreadIndex,
     currentSpread,
     knownPagePath: (index: number) => pathsSignal()[index],
+    warmAround,
 
     // Chrome & overlays
     setDragOver: (over: boolean) => dragOverSignal.set(over),
@@ -812,12 +945,19 @@ export function createReaderStore(host: ReaderHost) {
     openBook,
     closeBook,
     goToPage,
+    goToSpread,
+    /** Subscribes to paged spread changes so the viewport can animate turns. */
+    onNavigate: (listener: (nav: { from: number; to: number }) => void) => {
+      navListeners.add(listener);
+      return () => navListeners.delete(listener);
+    },
     setPageFromScroll: (index: number) => {
       const info = infoSignal();
       if (!info) return;
       const clamped = Math.max(0, Math.min(info.pageCount - 1, index));
       if (untracked(() => pageSignal()) === clamped) return;
       pageSignal.set(clamped);
+      warmAround(clamped);
       if (infoSignal()?.epub) trackEpubPage(clamped);
       else scheduleProgressSave();
     },
@@ -886,7 +1026,8 @@ export function createReaderStore(host: ReaderHost) {
           pageSignal.set(nearestVisiblePage(pageSignal(), visiblePageIndices(info.pageCount, hiddenPages()), 1));
           reloadEpochSignal.update((n) => n + 1);
         });
-        book.prefetch(pageSignal());
+        nativeWarmed.clear();
+        warmAround(pageSignal(), true);
         showNotice(encoding === "auto" ? "Filename encoding: Automatic" : `Filename encoding: ${encoding}`);
       } catch (e) {
         errorSignal.set(errorMessage(e));
@@ -958,6 +1099,9 @@ export function createReaderStore(host: ReaderHost) {
       noticeTimer = null;
       if (retypesetTimer) clearTimeout(retypesetTimer);
       retypesetTimer = null;
+      if (warmTimer) clearTimeout(warmTimer);
+      warmTimer = null;
+      warmSeq++;
       searchToken++;
       hud.dispose();
       Comic.stopSpeaking();
@@ -973,6 +1117,8 @@ export type ReaderStore = ReturnType<typeof createReaderStore>;
 const FALLBACK_PREFERENCES: AppPreferences = {
   constrainUpscale: false,
   swipePaging: true,
+  edgeClickPaging: true,
+  doubleClickZoom: true,
   hideCursorFullscreen: true,
   alwaysShowHudFullscreen: false,
   loupeDiameter: 200,
@@ -980,6 +1126,16 @@ const FALLBACK_PREFERENCES: AppPreferences = {
   backgroundStyle: "dark",
   liveText: true,
   reopenWindows: true,
+  pageTransition: "cover",
+  animatePageTurns: true,
+  showPageNumber: true,
+  showPageShadow: true,
+  showProgressBar: false,
+  controlsGradient: false,
+  spaceKeyAction: "nextPage",
+  preloadProfile: "balanced",
+  webtoonPageWidth: 100,
+  webtoonPageGap: 0,
   epubTheme: "night",
   epubFontFamily: "",
   epubFontSize: 1,

@@ -14,13 +14,16 @@ use nsh_core::access::file_url_path;
 use nsh_core::element::pick_paths;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use store::{StoredPreferences, StoredProgress, StoredSettings};
 
-const PREFETCH_RADIUS: usize = 3;
+const DEFAULT_PREFETCH_BEFORE: usize = 3;
+const DEFAULT_PREFETCH_AFTER: usize = 5;
+const MAX_PREFETCH_REACH: usize = 12;
 const MAX_CACHE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// What the nshm exports to TSX, imported from `kmviewer-native`.
@@ -56,6 +59,8 @@ impl ReadingDirection {
 pub enum LayoutMode {
     /// One page at a time.
     Single,
+    /// Two-page spreads only when both pages are known to be portrait.
+    Auto,
     /// Two-page spreads; wide pages and optionally the cover stand alone.
     Double,
     /// Vertical continuous scroll (webtoon).
@@ -66,6 +71,7 @@ impl LayoutMode {
     fn as_str(self) -> &'static str {
         match self {
             Self::Single => "single",
+            Self::Auto => "auto",
             Self::Double => "double",
             Self::Continuous => "continuous",
         }
@@ -73,6 +79,7 @@ impl LayoutMode {
 
     fn parse(s: &str) -> Self {
         match s {
+            "auto" => Self::Auto,
             "double" => Self::Double,
             "continuous" => Self::Continuous,
             _ => Self::Single,
@@ -122,6 +129,10 @@ pub enum BackgroundStyle {
     Black,
     /// Neutral mid gray.
     Gray,
+    /// Pure white.
+    White,
+    /// Warm paper sepia (pages multiply onto the paper tone).
+    Sepia,
     /// Blurred, dimmed copy of the current page filling the window.
     Blurred,
 }
@@ -132,6 +143,8 @@ impl BackgroundStyle {
             Self::Dark => "dark",
             Self::Black => "black",
             Self::Gray => "gray",
+            Self::White => "white",
+            Self::Sepia => "sepia",
             Self::Blurred => "blurred",
         }
     }
@@ -140,8 +153,101 @@ impl BackgroundStyle {
         match s {
             "black" => Self::Black,
             "gray" => Self::Gray,
+            "white" => Self::White,
+            "sepia" => Self::Sepia,
             "blurred" => Self::Blurred,
             _ => Self::Dark,
+        }
+    }
+}
+
+/// Animation used when turning between adjacent pages in paged layouts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum PageTransitionStyle {
+    /// The outgoing page slides away like a cover over the stationary next page.
+    Cover,
+    /// Outgoing and incoming pages scroll together as a continuous strip.
+    Scroll,
+    /// A soft band sweeps across from the incoming edge, refreshing into the next page.
+    Refresh,
+    /// The incoming page cross-fades in place over the current page.
+    Fade,
+    /// Instant page swap without animation.
+    None,
+}
+
+impl PageTransitionStyle {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Cover => "cover",
+            Self::Scroll => "scroll",
+            Self::Refresh => "refresh",
+            Self::Fade => "fade",
+            Self::None => "none",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "scroll" => Self::Scroll,
+            "refresh" => Self::Refresh,
+            "fade" => Self::Fade,
+            "none" => Self::None,
+            _ => Self::Cover,
+        }
+    }
+}
+
+/// Action of the Space bar while reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SpaceKeyAction {
+    /// Advance to the next page in reading order.
+    NextPage,
+    /// Show or hide the reader controls.
+    ToggleControls,
+}
+
+impl SpaceKeyAction {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::NextPage => "nextPage",
+            Self::ToggleControls => "toggleControls",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "toggleControls" => Self::ToggleControls,
+            _ => Self::NextPage,
+        }
+    }
+}
+
+/// How aggressively nearby pages are extracted and decoded ahead of turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum PreloadProfile {
+    /// Minimal window (1 back, 3 ahead) to reduce memory usage.
+    LowMemory,
+    /// Default window (3 back, 5 ahead).
+    Balanced,
+    /// Wide window (5 back, 7 ahead) for instant page turns.
+    FastTurns,
+}
+
+impl PreloadProfile {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::LowMemory => "lowMemory",
+            Self::Balanced => "balanced",
+            Self::FastTurns => "fastTurns",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "lowMemory" => Self::LowMemory,
+            "fastTurns" => Self::FastTurns,
+            _ => Self::Balanced,
         }
     }
 }
@@ -210,6 +316,10 @@ pub struct AppPreferences {
     pub constrain_upscale: bool,
     /// Turn pages with a two-finger horizontal trackpad swipe.
     pub swipe_paging: bool,
+    /// Click the left/right edges of the page to turn pages; center click toggles controls.
+    pub edge_click_paging: bool,
+    /// Double-click a page to toggle between fit and zoomed-in at the pointer.
+    pub double_click_zoom: bool,
     /// Hide the mouse pointer in full screen while controls are hidden.
     pub hide_cursor_fullscreen: bool,
     /// Keep the floating controls visible in full screen.
@@ -224,6 +334,26 @@ pub struct AppPreferences {
     pub live_text: bool,
     /// Reopen the books that were open when the app last quit.
     pub reopen_windows: bool,
+    /// Page turn transition style in paged layouts.
+    pub page_transition: PageTransitionStyle,
+    /// Animate click and keyboard page turns.
+    pub animate_page_turns: bool,
+    /// Show a quiet page counter while controls are hidden.
+    pub show_page_number: bool,
+    /// Draw a soft shadow around pages and under sliding cover pages.
+    pub show_page_shadow: bool,
+    /// Show a thin reading progress bar along the bottom edge while controls are hidden.
+    pub show_progress_bar: bool,
+    /// Draw a soft dark gradient behind the top and bottom reader controls.
+    pub controls_gradient: bool,
+    /// What the Space bar does while reading.
+    pub space_key_action: SpaceKeyAction,
+    /// Image preloading window profile.
+    pub preload_profile: PreloadProfile,
+    /// Page column width in continuous scroll, as a percentage of the viewport (50–100).
+    pub webtoon_page_width: f64,
+    /// Vertical gap between pages in continuous scroll, in points (0–32).
+    pub webtoon_page_gap: f64,
     /// EPUB reading theme: `"publisher"`, `"day"`, `"sepia"` or `"night"`.
     pub epub_theme: String,
     /// EPUB font family (`""` publisher default, `"serif"`, `"sans"`, or a custom font URL).
@@ -259,6 +389,8 @@ impl From<StoredPreferences> for AppPreferences {
         Self {
             constrain_upscale: p.constrain_upscale,
             swipe_paging: p.swipe_paging,
+            edge_click_paging: p.edge_click_paging,
+            double_click_zoom: p.double_click_zoom,
             hide_cursor_fullscreen: p.hide_cursor_fullscreen,
             always_show_hud_fullscreen: p.always_show_hud_fullscreen,
             loupe_diameter: p.loupe_diameter.clamp(120, 320),
@@ -266,6 +398,16 @@ impl From<StoredPreferences> for AppPreferences {
             background_style: BackgroundStyle::parse(&p.background_style),
             live_text: p.live_text,
             reopen_windows: p.reopen_windows,
+            page_transition: PageTransitionStyle::parse(&p.page_transition),
+            animate_page_turns: p.animate_page_turns,
+            show_page_number: p.show_page_number,
+            show_page_shadow: p.show_page_shadow,
+            show_progress_bar: p.show_progress_bar,
+            controls_gradient: p.controls_gradient,
+            space_key_action: SpaceKeyAction::parse(&p.space_key_action),
+            preload_profile: PreloadProfile::parse(&p.preload_profile),
+            webtoon_page_width: finite_or(p.webtoon_page_width, 50.0, 100.0, 100.0),
+            webtoon_page_gap: finite_or(p.webtoon_page_gap, 0.0, 32.0, 0.0),
             epub_theme: one_of(
                 &p.epub_theme,
                 &["publisher", "day", "sepia", "night"],
@@ -289,6 +431,8 @@ impl From<AppPreferences> for StoredPreferences {
         let clamped = AppPreferences::from(StoredPreferences {
             constrain_upscale: p.constrain_upscale,
             swipe_paging: p.swipe_paging,
+            edge_click_paging: p.edge_click_paging,
+            double_click_zoom: p.double_click_zoom,
             hide_cursor_fullscreen: p.hide_cursor_fullscreen,
             always_show_hud_fullscreen: p.always_show_hud_fullscreen,
             loupe_diameter: p.loupe_diameter,
@@ -296,6 +440,16 @@ impl From<AppPreferences> for StoredPreferences {
             background_style: p.background_style.as_str().to_owned(),
             live_text: p.live_text,
             reopen_windows: p.reopen_windows,
+            page_transition: p.page_transition.as_str().to_owned(),
+            animate_page_turns: p.animate_page_turns,
+            show_page_number: p.show_page_number,
+            show_page_shadow: p.show_page_shadow,
+            show_progress_bar: p.show_progress_bar,
+            controls_gradient: p.controls_gradient,
+            space_key_action: p.space_key_action.as_str().to_owned(),
+            preload_profile: p.preload_profile.as_str().to_owned(),
+            webtoon_page_width: p.webtoon_page_width,
+            webtoon_page_gap: p.webtoon_page_gap,
             epub_theme: p.epub_theme,
             epub_font_family: p.epub_font_family,
             epub_font_size: p.epub_font_size,
@@ -306,6 +460,8 @@ impl From<AppPreferences> for StoredPreferences {
         Self {
             constrain_upscale: clamped.constrain_upscale,
             swipe_paging: clamped.swipe_paging,
+            edge_click_paging: clamped.edge_click_paging,
+            double_click_zoom: clamped.double_click_zoom,
             hide_cursor_fullscreen: clamped.hide_cursor_fullscreen,
             always_show_hud_fullscreen: clamped.always_show_hud_fullscreen,
             loupe_diameter: clamped.loupe_diameter,
@@ -313,6 +469,16 @@ impl From<AppPreferences> for StoredPreferences {
             background_style: clamped.background_style.as_str().to_owned(),
             live_text: clamped.live_text,
             reopen_windows: clamped.reopen_windows,
+            page_transition: clamped.page_transition.as_str().to_owned(),
+            animate_page_turns: clamped.animate_page_turns,
+            show_page_number: clamped.show_page_number,
+            show_page_shadow: clamped.show_page_shadow,
+            show_progress_bar: clamped.show_progress_bar,
+            controls_gradient: clamped.controls_gradient,
+            space_key_action: clamped.space_key_action.as_str().to_owned(),
+            preload_profile: clamped.preload_profile.as_str().to_owned(),
+            webtoon_page_width: clamped.webtoon_page_width,
+            webtoon_page_gap: clamped.webtoon_page_gap,
             epub_theme: clamped.epub_theme,
             epub_font_family: clamped.epub_font_family,
             epub_font_size: clamped.epub_font_size,
@@ -508,6 +674,25 @@ pub struct LoadedPage {
     pub width: u32,
     /// Pixel height (`0` when the header could not be probed).
     pub height: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PrefetchRequest {
+    epoch: u64,
+    center: usize,
+    before: usize,
+    after: usize,
+}
+
+/// Builds the forward-first extraction order around `center`.
+fn prefetch_order(center: usize, count: usize, before: usize, after: usize) -> Vec<usize> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let center = center.min(count - 1);
+    let end = center.saturating_add(after).min(count - 1);
+    let start = center.saturating_sub(before);
+    (center..=end).chain((start..center).rev()).collect()
 }
 
 /// An entry in the recent books list.
@@ -726,7 +911,9 @@ pub struct ComicBook {
     archive: Arc<std::sync::RwLock<Arc<ComicArchive>>>,
     sizes: Arc<std::sync::Mutex<Vec<PageSize>>>,
     prefetch_gen: Arc<AtomicU64>,
-    prefetch_tx: Sender<(u64, usize)>,
+    prefetch_tx: Sender<PrefetchRequest>,
+    /// Bumped whenever cached pages are invalidated (e.g. filename encoding change).
+    content_epoch: Arc<AtomicU64>,
     epub: Option<Arc<epub_book::EpubBook>>,
     /// EPUB render scale × 100 (raised while zoomed for crisp vector text).
     render_scale: Arc<AtomicU64>,
@@ -749,18 +936,16 @@ impl ComicBook {
     }
 
     /// Extracts page `index` if needed and resolves with its local path and
-    /// pixel size; also schedules prefetching of nearby pages.
+    /// pixel size. Does not re-center background prefetching, so neighbor and
+    /// thumbnail loads never cancel an active prefetch window.
     pub async fn load_page(this: Instance<Self>, index: u32) -> Result<LoadedPage, String> {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, sizes, tx, gen_epoch, epub, scale100) = this.with(|book| {
-            book.bump_prefetch(index as usize);
+        let (archive, sizes, epub, scale100) = this.with(|book| {
             (
                 book.current_archive(),
                 book.sizes.clone(),
-                book.prefetch_tx.clone(),
-                book.prefetch_gen.clone(),
                 book.epub.clone(),
                 book.render_scale.load(Ordering::Relaxed),
             )
@@ -778,42 +963,121 @@ impl ComicBook {
                 height: page.height,
             });
         }
-        let count = archive.page_count();
-        if index as usize >= count {
-            return Err(format!("Page {} is out of range (1–{count})", index + 1));
+        extract_page_with_sizes(archive, sizes, index).await
+    }
+
+    /// Extracts `indices` in priority order on a worker, updates known page
+    /// sizes, and schedules background prefetching around `center` (`before`
+    /// pages back, `after` pages ahead). Already-cached pages resolve
+    /// immediately; missing pages that fail are skipped.
+    pub async fn warm_pages(
+        this: Instance<Self>,
+        indices: Vec<u32>,
+        center: u32,
+        before: u32,
+        after: u32,
+    ) -> Result<Vec<LoadedPage>, String> {
+        if this.is_disposed() {
+            return Err("Book is closed".to_owned());
         }
-        let archive_for_load = archive.clone();
-        let sizes_for_load = sizes.clone();
-        let page = blocking(move || {
-            let extracted = archive_for_load.extract_page(index as usize)?;
-            if extracted.width > 0 && extracted.height > 0 {
-                let mut guard = sizes_for_load.lock().unwrap_or_else(|e| e.into_inner());
-                guard[index as usize] = PageSize {
-                    width: extracted.width,
-                    height: extracted.height,
-                };
-            }
-            Ok::<_, String>(LoadedPage {
-                index,
-                path: extracted.path.to_string_lossy().into_owned(),
-                width: extracted.width,
-                height: extracted.height,
+        let (archive, sizes, tx, gen_epoch, content_epoch, epub, scale100) = this.with(|book| {
+            book.schedule_prefetch(center as usize, before as usize, after as usize);
+            (
+                book.current_archive(),
+                book.sizes.clone(),
+                book.prefetch_tx.clone(),
+                book.prefetch_gen.clone(),
+                book.content_epoch.clone(),
+                book.epub.clone(),
+                book.render_scale.load(Ordering::Relaxed),
+            )
+        });
+        let _ = tx.send(PrefetchRequest {
+            epoch: gen_epoch.load(Ordering::Relaxed),
+            center: center as usize,
+            before: (before as usize).min(MAX_PREFETCH_REACH),
+            after: (after as usize).min(MAX_PREFETCH_REACH),
+        });
+
+        let mut seen = HashSet::new();
+        let wanted: Vec<u32> = indices
+            .into_iter()
+            .filter(|i| seen.insert(*i))
+            .take(MAX_PREFETCH_REACH * 2 + 4)
+            .collect();
+
+        if let Some(epub) = epub {
+            let theme = epub.current_theme();
+            let scale = (scale100 as f32 / 100.0).max(epub_book::BASE_SCALE);
+            return blocking(move || {
+                let mut out = Vec::with_capacity(wanted.len());
+                for index in wanted {
+                    if let Ok(page) = epub.render_page(index as usize, scale, theme) {
+                        out.push(LoadedPage {
+                            index,
+                            path: page.path.to_string_lossy().into_owned(),
+                            width: page.width,
+                            height: page.height,
+                        });
+                    }
+                }
+                Ok(out)
             })
+            .await
+            .map_err(|e| format!("Failed to warm EPUB pages: {e}"))?;
+        }
+
+        let count = archive.page_count() as u32;
+        let content = content_epoch.load(Ordering::Relaxed);
+        blocking(move || {
+            let mut out = Vec::with_capacity(wanted.len());
+            for index in wanted {
+                if index >= count || content_epoch.load(Ordering::Relaxed) != content {
+                    continue;
+                }
+                if let Ok(extracted) = archive.extract_page(index as usize) {
+                    if extracted.width > 0 && extracted.height > 0 {
+                        let mut guard = sizes.lock().unwrap_or_else(|e| e.into_inner());
+                        guard[index as usize] = PageSize {
+                            width: extracted.width,
+                            height: extracted.height,
+                        };
+                    }
+                    out.push(LoadedPage {
+                        index,
+                        path: extracted.path.to_string_lossy().into_owned(),
+                        width: extracted.width,
+                        height: extracted.height,
+                    });
+                }
+            }
+            Ok(out)
         })
         .await
-        .map_err(|e| format!("Failed to load page {}: {e}", index + 1))??;
-
-        let current_gen = gen_epoch.load(Ordering::Relaxed);
-        let _ = tx.send((current_gen, index as usize));
-        Ok(page)
+        .map_err(|e| format!("Failed to warm pages: {e}"))?
     }
 
     /// Hints that the reader is now around page `center` so nearby pages
-    /// extract ahead of time.
+    /// extract ahead of time using the default window.
     pub fn prefetch(&self, center: u32) {
-        self.bump_prefetch(center as usize);
+        self.prefetch_window(
+            center,
+            DEFAULT_PREFETCH_BEFORE as u32,
+            DEFAULT_PREFETCH_AFTER as u32,
+        );
+    }
+
+    /// Hints that the reader is now around page `center` with an explicit
+    /// preload window (`before` pages back, `after` pages ahead).
+    pub fn prefetch_window(&self, center: u32, before: u32, after: u32) {
+        self.schedule_prefetch(center as usize, before as usize, after as usize);
         let epoch = self.prefetch_gen.load(Ordering::Relaxed);
-        let _ = self.prefetch_tx.send((epoch, center as usize));
+        let _ = self.prefetch_tx.send(PrefetchRequest {
+            epoch,
+            center: center as usize,
+            before: (before as usize).min(MAX_PREFETCH_REACH),
+            after: (after as usize).min(MAX_PREFETCH_REACH),
+        });
     }
 
     /// Currently known page sizes (index-aligned; `0×0` where not probed yet).
@@ -1261,7 +1525,8 @@ impl ComicBook {
             let encoding_id = new_archive.encoding_id().to_owned();
             *book.archive.write().unwrap_or_else(|e| e.into_inner()) = new_archive;
             *book.sizes.lock().unwrap_or_else(|e| e.into_inner()) = sizes.clone();
-            book.bump_prefetch(0);
+            book.content_epoch.fetch_add(1, Ordering::Relaxed);
+            book.schedule_prefetch(0, DEFAULT_PREFETCH_BEFORE, DEFAULT_PREFETCH_AFTER);
             let info = BookInfo {
                 page_count: sizes.len() as u32,
                 encoding: encoding_id,
@@ -1286,6 +1551,35 @@ async fn extract_on_worker(
     blocking(move || archive.extract_page(index as usize))
         .await
         .map_err(|e| format!("Failed to load page {}: {e}", index + 1))?
+}
+
+async fn extract_page_with_sizes(
+    archive: Arc<ComicArchive>,
+    sizes: Arc<std::sync::Mutex<Vec<PageSize>>>,
+    index: u32,
+) -> Result<LoadedPage, String> {
+    let count = archive.page_count();
+    if index as usize >= count {
+        return Err(format!("Page {} is out of range (1–{count})", index + 1));
+    }
+    blocking(move || {
+        let extracted = archive.extract_page(index as usize)?;
+        if extracted.width > 0 && extracted.height > 0 {
+            let mut guard = sizes.lock().unwrap_or_else(|e| e.into_inner());
+            guard[index as usize] = PageSize {
+                width: extracted.width,
+                height: extracted.height,
+            };
+        }
+        Ok::<_, String>(LoadedPage {
+            index,
+            path: extracted.path.to_string_lossy().into_owned(),
+            width: extracted.width,
+            height: extracted.height,
+        })
+    })
+    .await
+    .map_err(|e| format!("Failed to load page {}: {e}", index + 1))?
 }
 
 fn is_password_error(message: &str) -> bool {
@@ -1594,28 +1888,63 @@ impl ComicBook {
         std::thread::spawn(move || prune_cache(&books_root, MAX_CACHE_BYTES, &keep));
 
         let prefetch_gen = Arc::new(AtomicU64::new(0));
-        let (tx, rx) = channel::<(u64, usize)>();
-        let worker_archive = archive.clone();
+        let content_epoch = Arc::new(AtomicU64::new(0));
+        let (tx, rx) = channel::<PrefetchRequest>();
+        let worker_archive = Arc::new(std::sync::RwLock::new(archive.clone()));
+        let worker_archive_handle = worker_archive.clone();
+        let worker_epub = epub.clone();
+        let worker_scale = Arc::new(AtomicU64::new(200));
+        let worker_scale_handle = worker_scale.clone();
         let worker_sizes = Arc::new(std::sync::Mutex::new(sizes.clone()));
         let worker_sizes_out = worker_sizes.clone();
         let worker_gen = prefetch_gen.clone();
+        let worker_content = content_epoch.clone();
         std::thread::spawn(move || {
-            while let Ok((mut epoch, mut center)) = rx.recv() {
+            let mut warmed: HashSet<(u64, usize)> = HashSet::new();
+            let mut warmed_epub: HashSet<(String, usize)> = HashSet::new();
+            while let Ok(mut req) = rx.recv() {
                 // Coalesce queued requests to the latest one.
-                while let Ok((next_epoch, next_center)) = rx.try_recv() {
-                    epoch = next_epoch;
-                    center = next_center;
+                while let Ok(next) = rx.try_recv() {
+                    req = next;
                 }
-                let count = worker_archive.page_count();
-                let start = center.saturating_sub(PREFETCH_RADIUS);
-                let end = (center + PREFETCH_RADIUS).min(count.saturating_sub(1));
-                // Forward pages first, then backward.
-                let order = (center..=end).chain((start..center).rev());
-                for index in order {
-                    if worker_gen.load(Ordering::Relaxed) != epoch {
+                if let Some(epub) = &worker_epub {
+                    let theme = epub.current_theme();
+                    let scale = (worker_scale_handle.load(Ordering::Relaxed) as f32 / 100.0)
+                        .max(epub_book::BASE_SCALE);
+                    let key = format!(
+                        "{}:{}:{}",
+                        epub.generation(),
+                        theme.id,
+                        (scale * 100.0).round() as u32
+                    );
+                    let count = epub.page_count();
+                    for index in prefetch_order(req.center, count, req.before, req.after) {
+                        if worker_gen.load(Ordering::Relaxed) != req.epoch {
+                            break;
+                        }
+                        if !warmed_epub.insert((key.clone(), index)) {
+                            continue;
+                        }
+                        let _ = epub.render_page(index, scale, theme);
+                    }
+                    continue;
+                }
+                let archive = worker_archive_handle
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let content = worker_content.load(Ordering::Relaxed);
+                let count = archive.page_count();
+                for index in prefetch_order(req.center, count, req.before, req.after) {
+                    if worker_gen.load(Ordering::Relaxed) != req.epoch
+                        || worker_content.load(Ordering::Relaxed) != content
+                    {
                         break;
                     }
-                    if let Ok(extracted) = worker_archive.extract_page(index)
+                    if !warmed.insert((content, index)) {
+                        continue;
+                    }
+                    if let Ok(extracted) = archive.extract_page(index)
                         && extracted.width > 0
                         && extracted.height > 0
                     {
@@ -1647,16 +1976,17 @@ impl ComicBook {
             key,
             book_cache,
             password,
-            archive: Arc::new(std::sync::RwLock::new(archive)),
+            archive: worker_archive,
             sizes: worker_sizes_out,
             epub,
-            render_scale: Arc::new(AtomicU64::new(200)),
+            render_scale: worker_scale,
             prefetch_gen,
             prefetch_tx: tx,
+            content_epoch,
         })
     }
 
-    fn bump_prefetch(&self, _center: usize) {
+    fn schedule_prefetch(&self, _center: usize, _before: usize, _after: usize) {
         self.prefetch_gen.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -1692,4 +2022,17 @@ fn cache_root_dir() -> PathBuf {
 
 fn fs_create_dir(path: &Path) -> Result<(), String> {
     std::fs::create_dir_all(path).map_err(|e| format!("Could not create cache folder: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prefetch_order;
+
+    #[test]
+    fn prefetch_order_walks_forward_before_backward_and_clamps() {
+        assert_eq!(prefetch_order(5, 20, 2, 3), vec![5, 6, 7, 8, 4, 3]);
+        assert_eq!(prefetch_order(0, 4, 3, 5), vec![0, 1, 2, 3]);
+        assert_eq!(prefetch_order(9, 10, 2, 3), vec![9, 8, 7]);
+        assert!(prefetch_order(0, 0, 3, 3).is_empty());
+    }
 }

@@ -7,6 +7,14 @@ export const motion = {
   press: 100,
   /** Incoming page fade (ms). */
   page: 120,
+  /** Cover / scroll tap or key page turn (ms). */
+  pageTurn: 260,
+  /** Fade / refresh tap or key page turn (ms). */
+  pageBlend: 240,
+  /** Interactive drag commit / cancel settle (ms). */
+  pageGesture: 200,
+  /** Tap zone hint overlay fade (ms). */
+  tapZoneHint: 300,
   /** Zoom settle transition (ms). */
   zoom: 160,
   /** Scrubber thumbnail preview fade (ms). */
@@ -204,6 +212,22 @@ export const lucidePaths = {
     { tag: "path", d: "M8 6h13" },
   ],
   bookmark: [{ tag: "path", d: "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" }],
+  zap: [{ tag: "path", d: "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" }],
+  hand: [
+    { tag: "path", d: "M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" },
+    { tag: "path", d: "M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" },
+    { tag: "path", d: "M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" },
+    { tag: "path", d: "M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" },
+  ],
+  gauge: [
+    { tag: "path", d: "m12 14 4-4" },
+    { tag: "path", d: "M3.34 19a10 10 0 1 1 17.32 0" },
+  ],
+  layers: [
+    { tag: "path", d: "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" },
+    { tag: "path", d: "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" },
+    { tag: "path", d: "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" },
+  ],
 } as const satisfies Record<string, readonly LucideElement[]>;
 
 export type IconName = keyof typeof lucidePaths;

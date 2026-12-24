@@ -17,11 +17,13 @@ import {
   openNewWindow,
   pickAndOpenFile,
   pickAndOpenFolder,
+  preferences,
   readerWindows,
   recentBooks,
   reopenMainWindow,
   setActiveWindow,
   setSettingsOpen,
+  updatePreferences,
 } from "./src/store";
 import { dockMenuItems } from "./src/dockMenu";
 import { NotesDialog } from "./src/components/NotesDialog";
@@ -89,6 +91,7 @@ function Root() {
     const open = r.currentBook() !== null;
     const isPages = open && !r.isEpub();
     const s = r.settings();
+    const prefs = preferences();
     const recents = recentBooks();
     const page = r.currentPage();
     const total = r.bookInfo()?.pageCount ?? 0;
@@ -218,12 +221,35 @@ function Root() {
         label: "View",
         submenu: [
           { label: "Single Page", shortcut: "1", checked: open && s.layout === "single", disabled: !open, onSelect: () => r.updateSettings({ layout: "single" }) },
+          { label: "Auto Page", shortcut: "4", checked: open && s.layout === "auto", disabled: !open, onSelect: () => r.updateSettings({ layout: "auto" }) },
           { label: "Double Page", shortcut: "2", checked: open && s.layout === "double", disabled: !open, onSelect: () => r.updateSettings({ layout: "double" }) },
           { label: "Continuous Scroll", shortcut: "3", checked: open && s.layout === "continuous", disabled: !open, onSelect: () => r.updateSettings({ layout: "continuous" }) },
+          {
+            label: "Page Transition",
+            disabled: !open || s.layout === "continuous",
+            submenu: (
+              [
+                ["cover", "Cover"],
+                ["scroll", "Scroll"],
+                ["refresh", "Refresh"],
+                ["fade", "Fade"],
+                ["none", "None"],
+              ] as const
+            ).map(([id, label]) => ({
+              label,
+              checked: prefs.pageTransition === id,
+              onSelect: () => updatePreferences({ pageTransition: id }),
+            })),
+          },
           { type: "separator" },
           { label: "Right to Left (Manga)", checked: s.direction === "rtl", disabled: !open, onSelect: () => r.updateSettings({ direction: "rtl" }) },
           { label: "Left to Right", checked: s.direction === "ltr", disabled: !open, onSelect: () => r.updateSettings({ direction: "ltr" }) },
-          { label: "Cover Stands Alone", checked: s.coverAlone, disabled: !isPages || s.layout !== "double", onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }) },
+          {
+            label: "Cover Stands Alone",
+            checked: s.coverAlone,
+            disabled: !isPages || (s.layout !== "double" && s.layout !== "auto"),
+            onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }),
+          },
           {
             label: "Filename Encoding",
             disabled: !canReencode,
@@ -268,13 +294,13 @@ function Root() {
           {
             label: "Shift One Page Left",
             shortcut: "mod+left",
-            disabled: !isPages || s.layout !== "double",
+            disabled: !isPages || (s.layout !== "double" && s.layout !== "auto"),
             onSelect: () => r.shiftVisual("left"),
           },
           {
             label: "Shift One Page Right",
             shortcut: "mod+right",
-            disabled: !isPages || s.layout !== "double",
+            disabled: !isPages || (s.layout !== "double" && s.layout !== "auto"),
             onSelect: () => r.shiftVisual("right"),
           },
           { type: "separator" },

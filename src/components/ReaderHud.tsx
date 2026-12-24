@@ -1,9 +1,9 @@
-import { signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 import { Menu, windowState } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
-import { setSettingsOpen } from "../store";
+import { preferences, setSettingsOpen } from "../store";
 import { IconButton } from "../ui/Button";
 import { Slider } from "../ui/Slider";
 import { HudPill } from "../ui/Surface";
@@ -172,6 +172,40 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
 
   return (
     <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "box-none" }}>
+      {/* Optional soft scrims behind the floating controls for bright pages. */}
+      <If when={preferences().controlsGradient}>
+        <View
+          class="bg-linear-to-b from-reader-canvas-black/60 via-reader-canvas-black/20 to-transparent"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 112,
+            pointerEvents: "none",
+            opacity: visible() ? 1 : 0,
+            transitionProperty: "opacity",
+            transitionDuration: 180,
+            transitionTimingFunction: "ease-out",
+          }}
+        />
+        <View
+          class="bg-linear-to-t from-reader-canvas-black/60 via-reader-canvas-black/20 to-transparent"
+          style={{
+            position: "absolute",
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: 120,
+            pointerEvents: "none",
+            opacity: visible() ? 1 : 0,
+            transitionProperty: "opacity",
+            transitionDuration: 180,
+            transitionTimingFunction: "ease-out",
+          }}
+        />
+      </If>
+
       <If when={preview()}>
         {(p) => (
           <View
@@ -347,16 +381,16 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           onPress={() => r.setDisplayOpen(false)}
         >
           <View
-            style={{ position: "absolute", top: 56, right: 16, width: 324 }}
-            class="rounded-(--radius) border border-border bg-popover p-4 shadow-lg"
+            style={{ position: "absolute", top: 56, right: 16, width: 332 }}
+            class="rounded-(--radius) border border-border bg-popover shadow-lg"
             onPress={() => {}}
           >
-            <View class="gap-3">
+            <Scroll style={{ maxHeight: 620 }} contentStyle={{ padding: 16, gap: 12 }}>
               <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-popover-foreground">
                 {isEpub() ? "Typography & Theme" : "Display"}
               </Text>
               {isEpub() ? <EpubDisplayControls /> : <ComicDisplayControls scope="book" />}
-            </View>
+            </Scroll>
           </View>
         </View>
       </If>

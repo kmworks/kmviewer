@@ -10,7 +10,8 @@ kmviewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/
 
 - **Content first**: the comic page owns the entire window. Chrome stays out of the way until summoned.
 - **Surfaces**:
-  - `reader-canvas`: near-black backdrop (`#08080a` dark / `#101012` light) so page whites and colors read accurately without halation. Settings can switch the reader backdrop to `reader-canvas-black`, `reader-canvas-gray`, or **Blurred** (a `blur(48px) brightness(0.45)` cover-fit copy of the current page scaled 1.2× behind the viewport).
+  - `reader-canvas`: near-black backdrop (`#08080a` dark / `#101012` light) so page whites and colors read accurately without halation. Settings can switch the reader backdrop to `reader-canvas-black`, `reader-canvas-gray`, `reader-canvas-white`, `reader-canvas-sepia` (warm paper `#f4ecd8`; pages multiply onto it via `mixBlendMode: "multiply"`), or **Blurred** (a `blur(48px) brightness(0.45)` cover-fit copy of the current page scaled 1.2× behind the viewport).
+  - Optional **Controls gradient** scrims (`from-reader-canvas-black/60 via-reader-canvas-black/20 to-transparent`, 112pt top / 120pt bottom) fade with the HUD pills for legibility over bright pages.
   - `reader-hud`: floating translucent dark pills with Liquid Glass (`glassEffect: "regular"`) on Apple platforms and `backdropFilter` blur elsewhere, edged by `reader-hud-border`.
   - `background` / `card` / `muted`: used on the welcome screen, recent books list and the full-window thumbnail overview (`bg-background/95` + `backdropFilter: blur(24px)`).
   - Dialogs (`Settings`, `Go to Page`, `Password Required`, `Book Info & Notes`, `Find in Book`): `popover` surface, `border-border`, `--radius`, 360pt default width (460–480pt for Settings and Info).
@@ -30,7 +31,13 @@ kmviewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/
 | --- | --- | --- |
 | HUD show / hide | opacity + 6pt vertical translate transition | `motion.hud` (180ms ease-out) |
 | Button hover / press | `hover:` / `active:` opacity & wash | instant / 100ms |
-| Page turn (single / double) | opacity fade on incoming page image (`fadeDuration`) | `motion.page` (120ms) |
+| Page turn · Cover (default) | outgoing page slides off with elevated `shadow-2xl` over the stationary incoming page; backward slides the previous page in on top | `motion.pageTurn` (260ms ease-out) |
+| Page turn · Scroll | outgoing and incoming pages translate together as a continuous strip | `motion.pageTurn` (260ms ease-out) |
+| Page turn · Refresh | incoming page revealed by a soft 6-stop `mask-image` gradient band (16% of width, ≥48pt) sweeping from the incoming edge | `motion.pageBlend` (240ms ease-in-out) |
+| Page turn · Fade | incoming page cross-fades in place (`opacity` 0 → 1) | `motion.pageBlend` (240ms ease-in-out) |
+| Page turn · None / reduced motion | instant swap (jumps > 1 spread also swap instantly) | none |
+| Interactive drag turn / boundary rubber-band | pointer-driven transform / opacity / mask progress; release past 18% width or 500 pt/s commits, else settles back; 0.2× resistance at book ends | `motion.pageGesture` (200ms ease-out) |
+| Quiet page counter / zoom reset pill / bottom progress bar | shown while HUD is hidden (`showPageNumber`, `showProgressBar`); progress bar width animates | `motion.hud` (180ms ease-out) |
 | Zoom reset / double-click zoom | scale + translate transition when not dragging | `motion.zoom` (160ms ease-out) |
 | Drag-to-open highlight on welcome screen | border + background token swap | 120ms |
 | Dialog open / close | `Dialog` fade | platform default |
@@ -48,6 +55,9 @@ kmviewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/
 
 ## Reader Tools
 
+- **Page deck & preloading**: paged layouts keep three slots mounted (previous / current / next) so turns reveal already-decoded pages with no first-frame flash. Turning triggers a two-stage warm-up: Rust extracts a forward-first window (`Low Memory` 1 back / 3 ahead, `Balanced` 3 / 5, `Fast Turns` 5 / 7) and reports probed header sizes, then TSX calls `Image.prefetch(path)` in priority order and prunes paths outside the keep window.
+- **Desktop zoom**: trackpad pinch and `Ctrl`/`⌘` + scroll zoom around the pointer; `⌘+` / `⌘−` / `⌘0` and the Display popover stepper adjust zoom; double-click toggles Fit ↔ 2× at the pointer (configurable); zoomed or overflowing pages show `grab` / `grabbing` cursors and pan by dragging or scrolling, turning at the vertical scroll edge.
+- **Layouts**: `Single` (`1`), `Auto` (`4`, pairs only pages confirmed portrait), `Double` (`2`, pairs unless landscape) and `Scroll` (`3`, vertical continuous with configurable column width 50–100% and page gap).
 - **Thumbnail overview (`T` / `⌘T`)**: windowed 112×152pt page grid; hidden pages dim to 30% with an `eyeOff` badge; arrow keys + Return navigate, `Esc` closes.
 - **Rotation (`⌘L` / `⌘R` / `[` / `]`, reset `\`)**: 90° steps per book; spread pairing re-evaluates landscape pages after rotation.
 - **Spread alignment (`⇧←` / `⇧→` or `⌘←` / `⌘→`)**: shifts double-page pairing by one page.
@@ -56,8 +66,8 @@ kmviewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/
 - **RTL scrubber**: in right-to-left reading, the page scrubber mirrors (page 1 at the right end, last page at the left) and its paging buttons mirror with it so each chevron points where the thumb moves, matching `←` = next / `→` = previous.
 - **Find in Book (`⌘F`)**: centered floating glass pill (`440pt`) with an uncontrolled search field, scan progress / `n of total` counter, previous / next chevrons and close. Matching lines highlight in `reader-highlight/45`. Text PDFs and EPUBs search their real text on every platform; comic archives use Vision OCR on macOS.
 - **Books (EPUB)**: text and rich fixed-layout EPUBs are typeset in Rust (`crates/mareader-epub` / `crates/mareader-reflow`, vendored MIT) to the viewport (half-width per page in Double mode) and composited onto theme paper (`epub-day-*`, `epub-sepia-*`, `epub-night-*` tokens). Theme changes recolor without re-typesetting; typography and viewport changes re-typeset while keeping the reading anchor; zooming re-renders at a higher scale so text stays sharp. `T` opens the Contents sheet (**Contents / Bookmarks / Pages** tabs); footnotes open in a `popover` card above the scrubber.
-- **Reader HUD organization**: the top-right pill stays compact — Find (when text is available), Thumbnails / Contents, **Display** (popover), Loupe (comics/PDF only, `zoomIn` icon), More (`⋯`), Full screen. The **Display** popover (`324pt`, `popover` surface) holds Layout / Direction / Fit / Cover alone / Rotation / Background for comics and Theme swatches / Flow / Pages per view / Font size / Line height / Margins / Font / Alignment for EPUBs. Page actions, encoding, Book Info, Show in File Manager and Settings live in **More**.
-- **Settings (`⌘,`)**: `660pt` dialog with a `148pt` sidebar (**General**, **Comics & PDF**, **Books (EPUB)**) reusing the same `ComicDisplayControls` / `EpubDisplayControls` as the Display popover; fonts are chosen in a filterable `EPUB Font` dialog (bundled + installed families).
+- **Reader HUD organization**: the top-right pill stays compact — Find (when text is available), Thumbnails / Contents, **Display** (scrollable popover), Loupe (comics/PDF only, `zoomIn` icon), More (`⋯`), Full screen. The **Display** popover (`332pt`, `popover` surface) holds Layout / Direction / Page transition / Fit / Zoom / Cover alone / Rotation / Background swatches for comics and Theme swatches / Flow / Pages per view / Page transition / Font size / Line height / Margins / Font / Alignment for EPUBs. Page actions, encoding, Book Info, Show in File Manager and Settings live in **More**.
+- **Settings (`⌘,`)**: `660pt` dialog with a `148pt` sidebar (**General**, **Comics & PDF**, **Books (EPUB)**). Comics & PDF groups **New Books** defaults, **Page Turn** (transition, animation, Space bar, edge-click paging, two-finger swipe), **Appearance** (page number, progress bar, page shadow, controls gradient), **Zoom** (double-click zoom, constrain scaling), **Continuous Scroll** (page width, page gap), **Performance** (preload profile) and **Loupe**. Fonts are chosen in a filterable `EPUB Font` dialog (bundled + installed families).
 - **Windows**: one `ReaderStore` per `<Window>` (provided via `ReaderContext`); `⌘N` opens a new window, the Window menu lists open books, and open books are restored on launch when enabled.
 - **Dock menu (macOS)**: `Open File…`, `Open Folder…`, `New Window`, then a `Recent` section with the 10 most recent books (`No Recent Books` when empty), kept in sync with `recentBooks()` via `src/dockMenu.ts`.
 

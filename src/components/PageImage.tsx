@@ -14,6 +14,8 @@ export function PageImage(props: {
   rotation?: number;
   /** Shows a Retry button on load failure (main reading viewports). */
   interactive?: boolean;
+  /** Multiply-blend the page onto warm paper backgrounds (sepia). */
+  multiply?: boolean;
   class?: string;
 }) {
   const r = useReader();
@@ -51,6 +53,7 @@ export function PageImage(props: {
         width: "100%",
         height: "100%",
         objectFit: props.fit ?? "contain",
+        mixBlendMode: props.multiply ? "multiply" : undefined,
         transform: rotation() === 180 ? [{ rotate: "180deg" }] : undefined,
       }}
     />
