@@ -1,4 +1,5 @@
 # Vendored from https://github.com/codewiththiha/mareader (rev df196f07912e0eaca3ce522e6f3444dc52e21699, MIT).
+# Local change: `bool::then_some` in xhtml.rs to satisfy clippy 1.101 under `-D warnings`.
 [package]
 name = "mareader-epub"
 description = "EPUB books through rbook: spine, title and XHTML as reflow blocks"
