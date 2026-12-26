@@ -1,5 +1,6 @@
 # Vendored from https://github.com/codewiththiha/mareader (rev df196f07912e0eaca3ce522e6f3444dc52e21699, MIT).
-# Local change: parley 0.14 / fontique 0.14 / skrifa 0.50 so ICU matches nsh-js.
+# Local changes: parley 0.14 / fontique 0.14 / skrifa 0.50 so ICU matches nsh-js;
+# svg.rs ported to resvg 0.51's `Resolvers` + `FontdbResolver`.
 [package]
 name = "mareader-reflow"
 description = "Styled blocks laid out with parley, cut into pages and rasterised"
@@ -14,7 +15,7 @@ fontique = { version = "0.14", default-features = false, features = ["fontconfig
 flate2 = "1"
 hypher = "0.1.8"
 parley = { version = "0.14", default-features = false, features = ["std", "system", "complex-scripts"] }
-resvg = { version = "0.51", default-features = false, features = ["text", "raster-images"] }
+resvg = { version = "0.51", default-features = false, features = ["text", "fontdb", "raster-images"] }
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 thiserror = "2"
 thin-vec = "0.2"
