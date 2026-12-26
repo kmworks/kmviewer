@@ -180,9 +180,9 @@ fn decode(bytes: &[u8]) -> String {
     }
     // A megabyte is plenty for the guess.
     let sample = bytes.get(..1 << 20).unwrap_or(bytes);
-    let mut detector = chardetng::EncodingDetector::new();
+    let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
     detector.feed(sample, true);
-    let encoding = detector.guess(None, true);
+    let encoding = detector.guess(None, chardetng::Utf8Detection::Allow);
     encoding.decode_without_bom_handling(bytes).0.into_owned()
 }
 
