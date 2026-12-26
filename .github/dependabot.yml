@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - "*"
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    # nsh-* crates must match NSH_VERSION in .github/workflows/*.yml.
+    ignore:
+      - dependency-name: "nsh-*"
+    groups:
+      cargo:
+        patterns:
+          - "*"

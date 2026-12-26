@@ -59,7 +59,7 @@ After code changes run `make check`, `make build` and `make test`. For UI change
 1. **Comments**: minimal, English only, explaining why rather than what; no issue/PR numbers or change history.
 2. **Git-facing text**: commit messages, PR titles/bodies and review comments are in English. Never add `Co-Authored-By` trailers.
 3. **Semantic commits**: every commit subject follows Conventional Commits (`<type>(<scope>): <imperative summary>`, types `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; lowercase, no trailing period).
-4. **Rust**: edition 2024; CI requires `cargo fmt --all -- --check` and `cargo clippy --workspace --exclude mareader-epub --exclude mareader-reflow --all-targets --locked -- -D warnings` (run at the repo root) to pass.
+4. **Rust**: edition 2024; the toolchain is pinned in `rust-toolchain.toml` (bump it deliberately and fix any new lints in the same commit). CI requires `cargo fmt --all -- --check` and `cargo clippy --workspace --exclude mareader-epub --exclude mareader-reflow --all-targets --locked -- -D warnings` (run at the repo root) to pass.
 5. **Tests**: assert observable behavior, not internal layout. Keep `tests/fixtures/sample.cbz` deterministic via `make fixtures`.
 6. **Dependencies**: prefer pure-Rust crates so macOS (arm64/x86_64), Windows (MSVC) and Linux (GNU) build without extra system libraries.
 7. **Vendored code**: `crates/mareader-*` and `assets/fonts/` are vendored from `codewiththiha/mareader` (rev `df196f0`, MIT; fonts SIL OFL 1.1). Keep local edits minimal and documented in each crate's `Cargo.toml` header, and preserve the `LICENSE` / `OFL-*.txt` files.

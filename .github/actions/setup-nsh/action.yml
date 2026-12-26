@@ -43,8 +43,16 @@ runs:
     - name: Setup Rust
       if: inputs.rust == 'true'
       uses: dtolnay/rust-toolchain@stable
-      with:
-        targets: ${{ inputs.rust-targets }}
+
+    # `dtolnay/rust-toolchain@stable` attaches targets to `stable`; install them
+    # into the toolchain pinned by rust-toolchain.toml so cross builds (macOS
+    # x64 on arm64 runners) find their target std.
+    - name: Add Rust targets to the pinned toolchain
+      if: inputs.rust == 'true' && inputs.rust-targets != ''
+      shell: bash
+      run: |
+        targets="${{ inputs.rust-targets }}"
+        rustup target add ${targets//,/ }
 
     - name: Use toolchain rustc directly (Windows)
       if: runner.os == 'Windows' && inputs.rust == 'true'
