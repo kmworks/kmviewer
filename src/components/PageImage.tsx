@@ -42,6 +42,16 @@ export function PageImage(props: {
     },
   );
 
+  // Already-extracted pages (current and warmed neighbors) resolve
+  // synchronously so a deck slot swapping pages never flashes a placeholder.
+  const cached = () => {
+    void r.reloadEpoch();
+    const path = r.knownPagePath(props.index);
+    if (!path) return null;
+    const size = r.pageSizes()[props.index];
+    return { path, width: size?.width ?? 0, height: size?.height ?? 0 };
+  };
+
   // Take the accessor (not its value) so `src` updates when a page reloads in place.
   const image = (loaded: () => { path: string }) => (
     <Image
@@ -70,7 +80,7 @@ export function PageImage(props: {
       }}
     >
       <If
-        when={page()}
+        when={cached() ?? page()}
         else={
           <PagePlaceholder
             error={page.error() ? String(page.error()) : null}

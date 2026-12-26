@@ -1,5 +1,5 @@
 import { batch, cleanup, computed, createAnimatedValue, effect, pixelRatio, signal, untracked, View } from "nsh";
-import type { MouseEvent, PanEvent, PinchEvent, PressEvent, WheelEvent } from "nsh";
+import type { MouseEvent, PanEvent, PinchEvent, PressEvent, ViewStyle, WheelEvent } from "nsh";
 import type { PageTransitionStyle, ReadingDirection } from "kmviewer-native";
 import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
 import { preferences } from "../store";
@@ -581,106 +581,221 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   const multiply = () => !r.isEpub() && preferences().backgroundStyle === "sepia";
   const showShadow = () => preferences().showPageShadow && !r.isEpub();
 
-  const renderSpreadRow = (spreadIdx: number, opts: { zoomed: boolean; elevated: boolean; withText: boolean }) => (
+  /** One spread's page row. A component (not a render helper) so deck slots
+   * and the loupe update its props in place instead of remounting images. */
+  const SpreadRow = (rowProps: { spreadIdx: number; zoomed: boolean; elevated: boolean; withText: boolean }) => (
     <View
       class="flex-row items-stretch justify-center"
-      testID={opts.zoomed ? "reader-spread" : undefined}
+      testID={rowProps.zoomed ? "reader-spread" : undefined}
       style={{
-        width: rowSize(geometryFor(spreadIdx)).width,
-        height: rowSize(geometryFor(spreadIdx)).height,
+        width: rowSize(geometryFor(rowProps.spreadIdx)).width,
+        height: rowSize(geometryFor(rowProps.spreadIdx)).height,
         transform: [
-          { translateX: opts.zoomed ? pan().x : 0 },
-          { translateY: opts.zoomed ? pan().y : 0 },
-          { scale: opts.zoomed ? r.zoom() : 1 },
+          { translateX: rowProps.zoomed ? pan().x : 0 },
+          { translateY: rowProps.zoomed ? pan().y : 0 },
+          { scale: rowProps.zoomed ? r.zoom() : 1 },
         ],
-        transitionProperty: opts.zoomed && animate() ? "transform" : "none",
+        transitionProperty: rowProps.zoomed && animate() ? "transform" : "none",
         transitionDuration: motion.zoom,
         transitionTimingFunction: "ease-out",
       }}
     >
-      <Each of={geometryFor(spreadIdx).order} key={(index) => `${spreadIdx}:${index}`}>
+      <Each of={geometryFor(rowProps.spreadIdx).order} key={(index) => `${rowProps.spreadIdx}:${index}`}>
         {(index, i) => (
           <View
             style={{
               width: Math.max(
                 1,
-                rowSize(geometryFor(spreadIdx)).height * (geometryFor(spreadIdx).aspects[i()] ?? DEFAULT_ASPECT),
+                rowSize(geometryFor(rowProps.spreadIdx)).height *
+                  (geometryFor(rowProps.spreadIdx).aspects[i()] ?? DEFAULT_ASPECT),
               ),
               height: "100%",
             }}
-            class={opts.elevated && showShadow() ? "shadow-2xl" : showShadow() ? "shadow-md" : ""}
+            class={rowProps.elevated && showShadow() ? "shadow-2xl" : showShadow() ? "shadow-md" : ""}
           >
             <PageImage
               index={index()}
               rotation={r.settings().rotation}
               fade={false}
-              interactive={opts.zoomed}
+              interactive={rowProps.zoomed}
               multiply={multiply()}
               class="size-full"
             />
-            {opts.withText ? <PageTextLayer index={index()} rotation={r.settings().rotation} /> : null}
+            {rowProps.withText ? <PageTextLayer index={index()} rotation={r.settings().rotation} /> : null}
           </View>
         )}
       </Each>
     </View>
   );
 
-  const slotView = (role: "prev" | "front" | "next") => {
-    const t = liveTransition();
-    const isPanning = panning();
-    const idx = frontIndex();
-    const list = spreads();
-    const spreadIdx = role === "front" ? idx : role === "prev" ? idx - 1 : idx + 1;
-    const exists = list[spreadIdx] !== undefined;
-    const { width: vw, height: vh } = viewport();
-    const extent = Math.max(1, vw);
-    const band = Math.max(extent * 0.16, 48);
-    const bandPercent = clamp((band / extent) * 100, 4, 40);
-    const prefs = preferences();
-    const panStyle: PageTransitionStyle = prefs.pageTransition === "none" ? "cover" : prefs.pageTransition;
+  /** One persistent slot of the 3-page deck. Slots must stay the same native
+   * views across turns: NSH's transition engine animates style changes on an
+   * existing view, so rebuilding a slot each frame would snap with no motion. */
+  const DeckSlot = (slotProps: { role: "prev" | "front" | "next" }) => {
+    const role = slotProps.role;
 
-    if (isPanning && !t) {
-      const spec = panSlotSpecs(panStyle, r.settings().direction, extent, band, idx > 0, idx < list.length - 1)[role];
-      const dragX = turnDragX.interpolate({
-        inputRange: [-spec.range, 0, spec.range],
-        outputRange: spec.x,
-        extrapolate: "clamp",
-      });
-      const dragOpacity = turnDragX.interpolate({
-        inputRange: [-spec.range, 0, spec.range],
-        outputRange: spec.opacity,
-        extrapolate: "clamp",
-      });
-      const opaque = (spec.elevated || panStyle === "scroll" || panStyle === "cover") && role === "front" && !r.isEpub();
-      const slotBg = opaque ? readerCanvasClass(prefs.backgroundStyle) : "bg-transparent";
-      return (
-        <View
-          testID={`deck-slot-${role}`}
-          accessibilityElementsHidden={role !== "front"}
-          class={`items-center justify-center overflow-hidden ${slotBg}`}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            zIndex: spec.zIndex,
-            opacity: exists ? dragOpacity : 0,
-            pointerEvents: "none",
-            transform: [{ translateX: dragX }],
-            transitionProperty: "none",
-          }}
-        >
-          <If when={exists && vh > 0}>
-            {spec.refresh ? (
+    const deck = () => {
+      const t = liveTransition();
+      const isPanning = panning();
+      const idx = frontIndex();
+      const list = spreads();
+      const spreadIdx = role === "front" ? idx : role === "prev" ? idx - 1 : idx + 1;
+      const { width: vw, height: vh } = viewport();
+      const extent = Math.max(1, vw);
+      const band = Math.max(extent * 0.16, 48);
+      const prefs = preferences();
+      return {
+        t,
+        isPanning,
+        idx,
+        list,
+        spreadIdx,
+        exists: list[spreadIdx] !== undefined,
+        vh,
+        extent,
+        band,
+        bandPercent: clamp((band / extent) * 100, 4, 40),
+        prefs,
+        panStyle: (prefs.pageTransition === "none" ? "cover" : prefs.pageTransition) as PageTransitionStyle,
+      };
+    };
+
+    // UI-thread drag bindings, built once when a drag starts (deck signals hold still mid-drag).
+    const drag = computed(() => {
+      const d = deck();
+      if (!d.isPanning || d.t) return null;
+      const spec = panSlotSpecs(
+        d.panStyle,
+        r.settings().direction,
+        d.extent,
+        d.band,
+        d.idx > 0,
+        d.idx < d.list.length - 1,
+      )[role];
+      return {
+        spec,
+        x: turnDragX.interpolate({ inputRange: [-spec.range, 0, spec.range], outputRange: spec.x, extrapolate: "clamp" }),
+        opacity: turnDragX.interpolate({
+          inputRange: [-spec.range, 0, spec.range],
+          outputRange: spec.opacity,
+          extrapolate: "clamp",
+        }),
+      };
+    });
+
+    const pose = () => {
+      const d = deck();
+      const t = d.t;
+      const isIncoming = t !== null && ((t.delta === 1 && role === "next") || (t.delta === -1 && role === "prev"));
+      const isOutgoing = t !== null && role === "front";
+      const frame = t ? transitionFrame(t.style, t.delta, t.direction, t.progress, d.extent, d.bandPercent) : null;
+      let x = 0;
+      let opacity = 0;
+      let zIndex = 0;
+      let elevated = false;
+      let mask: string | undefined;
+      let active = false;
+      if (frame && isOutgoing) {
+        x = frame.fromX;
+        opacity = frame.fromOpacity;
+        zIndex = frame.fromZ;
+        elevated = frame.fromElevated;
+        active = true;
+      } else if (frame && isIncoming) {
+        x = frame.toX;
+        opacity = frame.toOpacity;
+        zIndex = frame.toZ;
+        elevated = frame.toElevated;
+        mask = frame.toMask;
+      } else if (role === "front" && !t) {
+        opacity = 1;
+        zIndex = 1;
+        active = true;
+      }
+      const animating = t !== null && t.animated && (isIncoming || isOutgoing);
+      return { t, x, opacity, zIndex, elevated, mask, active, animating };
+    };
+
+    const slotClass = () => {
+      const d = deck();
+      const dr = drag();
+      const p = pose();
+      const opaque = dr
+        ? (dr.spec.elevated || d.panStyle === "scroll" || d.panStyle === "cover") && role === "front" && !r.isEpub()
+        : p.elevated && p.t?.style === "cover" && !r.isEpub();
+      return `items-center justify-center overflow-hidden ${opaque ? readerCanvasClass(d.prefs.backgroundStyle) : "bg-transparent"}`;
+    };
+
+    const slotStyle = (): ViewStyle => {
+      const d = deck();
+      const dr = drag();
+      if (dr) {
+        return {
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: dr.spec.zIndex,
+          opacity: d.exists ? dr.opacity : 0,
+          pointerEvents: "none",
+          transform: [{ translateX: dr.x }],
+          transitionProperty: "none",
+        };
+      }
+      const p = pose();
+      const active = p.animating ? p.t : null;
+      return {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: p.zIndex,
+        opacity: d.exists ? p.opacity : 0,
+        pointerEvents: p.active ? "auto" : "none",
+        transform: [{ translateX: p.x }],
+        maskImage: p.mask,
+        transitionProperty: active
+          ? active.style === "refresh"
+            ? "mask-image"
+            : active.style === "fade"
+              ? "opacity"
+              : "transform"
+          : "none",
+        transitionDuration: active ? active.duration : 0,
+        transitionTimingFunction: active && isBlend(active.style) ? "ease-in-out" : "ease-out",
+      };
+    };
+
+    return (
+      <View
+        testID={`deck-slot-${role}`}
+        accessibilityElementsHidden={drag() ? role !== "front" : !pose().active}
+        class={slotClass()}
+        style={slotStyle()}
+      >
+        <If when={deck().exists && deck().vh > 0}>
+          <If
+            when={drag()?.spec.refresh}
+            else={
+              <SpreadRow
+                spreadIdx={deck().spreadIdx}
+                zoomed={role === "front" && !deck().t && !drag()}
+                elevated={drag() ? drag()!.spec.elevated : pose().elevated}
+                withText={role === "front"}
+              />
+            }
+          >
+            {(refresh) => (
               <View
                 style={{
                   position: "absolute",
                   top: 0,
                   bottom: 0,
-                  ...(spec.refresh.anchor === "right" ? { right: 0 } : { left: 0 }),
-                  width: spec.refresh.width,
-                  maskImage: spec.refresh.mask,
+                  ...(refresh().anchor === "right" ? { right: 0 } : { left: 0 }),
+                  width: refresh().width,
+                  maskImage: refresh().mask,
                 }}
                 class="overflow-hidden"
               >
@@ -690,89 +805,15 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
                     position: "absolute",
                     top: 0,
                     bottom: 0,
-                    ...(spec.refresh.anchor === "right" ? { right: 0 } : { left: 0 }),
-                    width: extent,
+                    ...(refresh().anchor === "right" ? { right: 0 } : { left: 0 }),
+                    width: deck().extent,
                   }}
                 >
-                  {renderSpreadRow(spreadIdx, { zoomed: false, elevated: false, withText: false })}
+                  <SpreadRow spreadIdx={deck().spreadIdx} zoomed={false} elevated={false} withText={false} />
                 </View>
               </View>
-            ) : (
-              renderSpreadRow(spreadIdx, { zoomed: false, elevated: spec.elevated, withText: role === "front" })
             )}
           </If>
-        </View>
-      );
-    }
-
-    const isIncoming = t !== null && ((t.delta === 1 && role === "next") || (t.delta === -1 && role === "prev"));
-    const isOutgoing = t !== null && role === "front";
-    const frame = t ? transitionFrame(t.style, t.delta, t.direction, t.progress, extent, bandPercent) : null;
-
-    let x = 0;
-    let opacity = 0;
-    let zIndex = 0;
-    let elevated = false;
-    let mask: string | undefined;
-    let active = false;
-    if (frame && isOutgoing) {
-      x = frame.fromX;
-      opacity = frame.fromOpacity;
-      zIndex = frame.fromZ;
-      elevated = frame.fromElevated;
-      active = true;
-    } else if (frame && isIncoming) {
-      x = frame.toX;
-      opacity = frame.toOpacity;
-      zIndex = frame.toZ;
-      elevated = frame.toElevated;
-      mask = frame.toMask;
-    } else if (role === "front" && !t) {
-      opacity = 1;
-      zIndex = 1;
-      active = true;
-    }
-
-    const animating = t !== null && t.animated && (isIncoming || isOutgoing);
-    const transitionProp = animating
-      ? t.style === "refresh"
-        ? "mask-image"
-        : t.style === "fade"
-          ? "opacity"
-          : "transform"
-      : "none";
-    const duration = animating ? t.duration : 0;
-    const curve = animating && isBlend(t.style) ? "ease-in-out" : "ease-out";
-    const opaqueCover = elevated && t?.style === "cover" && !r.isEpub();
-    const slotBg = opaqueCover ? readerCanvasClass(prefs.backgroundStyle) : "bg-transparent";
-
-    return (
-      <View
-        testID={`deck-slot-${role}`}
-        accessibilityElementsHidden={!active}
-        class={`items-center justify-center overflow-hidden ${slotBg}`}
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex,
-          opacity: exists ? opacity : 0,
-          pointerEvents: active ? "auto" : "none",
-          transform: [{ translateX: x }],
-          maskImage: mask,
-          transitionProperty: transitionProp,
-          transitionDuration: duration,
-          transitionTimingFunction: curve,
-        }}
-      >
-        <If when={exists && vh > 0}>
-          {renderSpreadRow(spreadIdx, {
-            zoomed: role === "front" && !t,
-            elevated,
-            withText: role === "front",
-          })}
         </If>
       </View>
     );
@@ -832,9 +873,9 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       {/* Wait for layout so images never decode into a 1×1 placeholder box. */}
       <If when={viewport().width > 0 && viewport().height > 0}>
         <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-          {slotView("prev")}
-          {slotView("next")}
-          {slotView("front")}
+          <DeckSlot role="prev" />
+          <DeckSlot role="next" />
+          <DeckSlot role="front" />
         </View>
       </If>
 
@@ -864,7 +905,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
                 transform: [{ translateX: -l().lx * l().scale }, { translateY: -l().ly * l().scale }, { scale: l().scale }],
               }}
             >
-              {renderSpreadRow(l().idx, { zoomed: false, elevated: false, withText: false })}
+              <SpreadRow spreadIdx={l().idx} zoomed={false} elevated={false} withText={false} />
             </View>
           </View>
         )}
