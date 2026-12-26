@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { createMotion, signal } from "nsh";
 import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Dialog, Field } from "../ui/Dialog";
@@ -8,6 +8,7 @@ export function GoToPageDialog() {
   const r = useReader();
   const text = signal(String(r.currentPage() + 1));
   const tried = signal(false);
+  const shake = createMotion();
   const count = () => r.bookInfo()?.pageCount ?? 1;
   const parsed = () => Number.parseInt(text(), 10);
   const error = () => {
@@ -21,7 +22,10 @@ export function GoToPageDialog() {
 
   const submit = () => {
     tried.set(true);
-    if (error()) return;
+    if (error()) {
+      void shake.play("shake");
+      return;
+    }
     r.goToPage(parsed() - 1);
     r.setGoToOpen(false);
   };
@@ -52,6 +56,7 @@ export function GoToPageDialog() {
         onSubmit={submit}
         error={error()}
         placeholder={`1–${count()}`}
+        style={shake.style}
       />
     </Dialog>
   );

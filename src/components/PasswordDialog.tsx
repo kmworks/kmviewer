@@ -1,3 +1,4 @@
+import { createMotion } from "nsh";
 import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Dialog, Field } from "../ui/Dialog";
@@ -8,10 +9,13 @@ export function PasswordDialog() {
   // Uncontrolled field: avoids controlled-value round-trips while typing fast.
   let password = "";
   const prompt = () => r.passwordPrompt();
+  const shake = createMotion();
 
   const submit = () => {
     if (!prompt()) return;
-    void r.submitPassword(password);
+    void r.submitPassword(password).then(() => {
+      if (prompt()?.error) void shake.play("shake");
+    });
   };
 
   return (
@@ -42,6 +46,7 @@ export function PasswordDialog() {
         masked={true}
         autoFocus={true}
         keyboardType="default"
+        style={shake.style}
       />
     </Dialog>
   );

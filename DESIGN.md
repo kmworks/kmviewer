@@ -27,24 +27,38 @@ kmviewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/
 
 ## Motion Inventory
 
+Shared primitives live in `src/ui/Motion.ts` and `src/ui/tokens.ts`: `enterMotion(preset)` plays a native mount entrance (`fade`, `rise`, `drop`, `popover`, `sheet`, `bubble`; `popover` and `bubble` run on `popoverSpring`, the rest on `curves.out`), and `animatePresence()` fades views in and out natively via `LayoutAnimation` when overlays mount or unmount. Because `enterMotion` binds `opacity` and `transform` inline, views that also scale on hover/press/drag place it on a wrapper view. All native transitions and motions honor the system reduced-motion setting.
+
 | State change | Tool | Token / Curve |
 | --- | --- | --- |
-| HUD show / hide | opacity + 6pt vertical translate transition | `motion.hud` (180ms ease-out) |
-| Button hover / press | `hover:` / `active:` opacity & wash | instant / 100ms |
+| Welcome ↔ Reader (open / close book) | `animatePresence` cross-fade | 220ms in / 140ms out |
+| Welcome screen hero, Recent section and cards | staggered `enterMotion("rise")` (cards cap their delay after the 7th) | `motion.welcome` (260ms) + `motion.stagger` (32ms), `curves.out` |
+| Recent card hover / keyboard selection / press | border, background, opacity, lift (`hover:-translate-y-0.5`) and `active:scale-[0.97]` | 140ms `curves.out` |
+| Drag-to-open highlight on welcome screen | border + background + 1.01× zone scale, 1.12× icon badge | 160–200ms `curves.out` |
+| HUD show / hide (pills & scrims) | opacity + 8pt vertical translate transition | `motion.hud` (180ms `curves.out`) |
+| Button / icon-button / page-counter hover & press | `hover:` wash + `active:scale-[0.96]` | `motion.press` (100ms `curves.standard`) |
+| Switch toggle | track color fade + thumb slide with `active:scale-x-110` stretch | 140ms `curves.standard` / `spring(520, 32)` |
+| Segmented control & Settings sidebar selection | background, label color and `active:scale-[0.97]` | `motion.press` (`curves.standard`) |
+| Tooltip show / hide | `startingClass` / `endingClass` opacity + 95% scale | 100ms ease-out |
+| Display popover / Find bar | `enterMotion("popover")` (fade, −6pt drop, 97% scale from trigger edge) + `animatePresence` exit | `motion.popover` (200ms) / `popoverSpring` |
+| Scrubber thumbnail preview | `enterMotion("bubble")` on appear; outer `translateX` glides along the track; `animatePresence` on leave | `motion.preview` (100ms) / `motion.glide` (110ms) |
+| Thumbnail overview & EPUB Contents sheet | `enterMotion("sheet")` (fade + 98.5% scale) + `animatePresence` exit; tab switches cross-fade | `motion.overlay` (160ms) |
+| Thumbnail cells, background & EPUB theme swatches | border color, `hover:scale-[1.03]`, `active:scale-[0.97]`; hidden-page dim fades | 140ms `curves.out` / `motion.toast` |
+| Settings & Contents tab switches | `animatePresence` content cross-fade | `motion.overlay` (160ms) |
+| Quiet page counter / zoom reset pill / hint pill | `enterMotion("rise")` on appear; bottom progress bar `scaleX` animates | `motion.toast` (180ms) / `motion.hud` |
+| Status notice, text-selection pill, EPUB footnote, app overlays | `enterMotion("rise" / "bubble" / "drop")` on appear; notice & footnote fade out via `animatePresence` | `motion.toast` / `motion.popover` |
+| Invalid password / page number | `shake` attention motion on the field | `motions.shake` |
+| Reader backdrop & EPUB theme color | `background-color` transition; blurred backdrop image cross-fades | `motion.backdrop` (240ms `curves.standard`) |
+| Live Text highlight match ↔ selected | `background-color` transition | `motion.press` |
 | Page turn · Cover (default) | outgoing page slides off with elevated `shadow-2xl` over the stationary incoming page; backward slides the previous page in on top | `motion.pageTurn` (260ms ease-out) |
 | Page turn · Scroll | outgoing and incoming pages translate together as a continuous strip | `motion.pageTurn` (260ms ease-out) |
 | Page turn · Refresh | incoming page revealed by a soft 6-stop `mask-image` gradient band (16% of width, ≥48pt) sweeping from the incoming edge | `motion.pageBlend` (240ms ease-in-out) |
 | Page turn · Fade | incoming page cross-fades in place (`opacity` 0 → 1) | `motion.pageBlend` (240ms ease-in-out) |
 | Page turn · None / reduced motion | instant swap (jumps > 1 spread also swap instantly) | none |
 | Interactive drag turn / boundary rubber-band | pointer-driven transform / opacity / mask progress; release past 18% width or 500 pt/s commits, else settles back; 0.2× resistance at book ends | `motion.pageGesture` (200ms ease-out) |
-| Quiet page counter / zoom reset pill / bottom progress bar | shown while HUD is hidden (`showPageNumber`, `showProgressBar`); progress bar width animates | `motion.hud` (180ms ease-out) |
 | Zoom reset / double-click zoom | scale + translate transition when not dragging | `motion.zoom` (160ms ease-out) |
-| Drag-to-open highlight on welcome screen | border + background token swap | 120ms |
 | Dialog open / close | `Dialog` fade | platform default |
-| Scrubber thumbnail preview | floating `popover` bubble above the track, follows pointer/drag | `motion.preview` (100ms) |
-| Thumbnail overview | full-window blurred sheet; current spread cells outlined in `primary` | `motion.overlay` (160ms) |
 | Image loupe | circular `reader-canvas` lens (`reader-hud-border` ring) tracking the pointer at 1.5–4× | none (tracks pointer directly) |
-| Status notice (export / copy / hide) | floating `reader-hud` pill above the scrubber, auto-dismiss after 2.4s | `motion.hud` |
 | Full screen pointer | hidden (`cursor: none`) after 2s of pointer idle while controls are hidden (configurable); any movement restores it without revealing controls | instant |
 
 ## Reader Chrome & Keyboard

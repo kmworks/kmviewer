@@ -3,9 +3,10 @@ import { preferences, resetAllSettings, updatePreferences } from "../store";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
+import { animatePresence } from "../ui/Motion";
 import { Slider } from "../ui/Slider";
 import { SwitchRow } from "../ui/Switch";
-import { type IconName, sizes } from "../ui/tokens";
+import { curves, type IconName, motion, sizes } from "../ui/tokens";
 import {
   ComicDisplayControls,
   ContinuousScrollControls,
@@ -53,13 +54,29 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   role="button"
                   accessibilityLabel={t().label}
                   accessibilityState={{ selected: active() }}
-                  onPress={() => tab.set(t().id)}
-                  class={`flex-row items-center gap-2 rounded-[6px] px-2.5 py-1.5 ${
+                  onPress={() => {
+                    if (active()) return;
+                    animatePresence();
+                    tab.set(t().id);
+                  }}
+                  style={{
+                    transitionProperty: "background-color, transform",
+                    transitionDuration: motion.press,
+                    transitionTimingFunction: curves.standard,
+                  }}
+                  class={`flex-row items-center gap-2 rounded-[6px] px-2.5 py-1.5 active:scale-[0.98] ${
                     active() ? "bg-background shadow-sm" : "hover:bg-accent/60"
                   }`}
                 >
                   <Icon name={t().icon} size={sizes.iconSm} tint={token(active() ? "foreground" : "muted-foreground")} />
-                  <Text class={`text-xs ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+                  <Text
+                    class={`text-xs ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}
+                    style={{
+                      transitionProperty: "color",
+                      transitionDuration: motion.press,
+                      transitionTimingFunction: curves.standard,
+                    }}
+                  >
                     {t().label}
                   </Text>
                 </View>

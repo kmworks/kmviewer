@@ -5,7 +5,7 @@ import { BUILTIN_FONTS, epubFontLabel, systemFontId } from "../epub";
 import { preferences, updatePreferences } from "../store";
 import { Icon } from "../ui/Icon";
 import { Dialog } from "../ui/Dialog";
-import { sizes } from "../ui/tokens";
+import { curves, motion, sizes } from "../ui/tokens";
 
 /** Font picker for text EPUBs: bundled faces plus installed system families. */
 export function FontPickerDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -30,6 +30,11 @@ export function FontPickerDialog(props: { open: boolean; onOpenChange: (open: bo
         accessibilityLabel={label}
         accessibilityState={{ selected: active() }}
         onPress={() => choose(id)}
+        style={{
+          transitionProperty: "background-color",
+          transitionDuration: motion.press,
+          transitionTimingFunction: curves.standard,
+        }}
         class={`flex-row items-center justify-between gap-3 rounded-(--radius) px-3 py-2 ${
           active() ? "bg-accent" : "hover:bg-accent/60"
         }`}

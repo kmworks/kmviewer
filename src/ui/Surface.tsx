@@ -1,5 +1,5 @@
 import { type JSX, token, View } from "nsh";
-import { motion } from "./tokens";
+import { curves, motion } from "./tokens";
 
 /** Floating pill surface for reader HUD bars: Liquid Glass where available,
  * translucent dark material elsewhere. */
@@ -23,7 +23,7 @@ export function HudPill(props: {
         transform: [{ translateY: offset() }],
         transitionProperty: "opacity, transform",
         transitionDuration: motion.hud,
-        transitionTimingFunction: "ease-out",
+        transitionTimingFunction: curves.out,
         pointerEvents: props.visible ? "auto" : "none",
         borderRadius: 9999,
         borderCurve: "continuous",

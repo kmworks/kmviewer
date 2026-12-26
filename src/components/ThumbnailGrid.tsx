@@ -3,7 +3,8 @@ import { Menu } from "nsh/desktop";
 import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
-import { motion } from "../ui/tokens";
+import { enterMotion } from "../ui/Motion";
+import { curves, motion } from "../ui/tokens";
 import { PageImage } from "./PageImage";
 
 const CELL_W = 112;
@@ -115,14 +116,17 @@ export function ThumbnailGrid() {
     <View
       testID="thumbnail-overview"
       accessibilityLabel="Thumbnail overview"
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backdropFilter: "blur(24px)",
-      }}
+      style={[
+        {
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backdropFilter: "blur(24px)",
+        },
+        enterMotion("sheet"),
+      ]}
       class="bg-background/95"
       onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: Math.max(0, e.bounds.size.height - HEADER_H) })}
     >
@@ -228,12 +232,26 @@ function ThumbCell(props: {
       class="items-center gap-1.5"
     >
       <View
-        style={{ width: CELL_W, height: THUMB_H }}
-        class={`items-center justify-center overflow-hidden rounded-[6px] border-2 bg-reader-canvas ${
+        style={{
+          width: CELL_W,
+          height: THUMB_H,
+          transitionProperty: "border-color, transform",
+          transitionDuration: 140,
+          transitionTimingFunction: curves.out,
+        }}
+        class={`items-center justify-center overflow-hidden rounded-[6px] border-2 bg-reader-canvas hover:scale-[1.03] active:scale-[0.97] ${
           highlight() ? "border-primary" : "border-border hover:border-muted-foreground"
         }`}
       >
-        <View class={`size-full items-center justify-center ${props.hidden ? "opacity-30" : ""}`}>
+        <View
+          class="size-full items-center justify-center"
+          style={{
+            opacity: props.hidden ? 0.3 : 1,
+            transitionProperty: "opacity",
+            transitionDuration: motion.toast,
+            transitionTimingFunction: curves.standard,
+          }}
+        >
           <PageImage index={props.index} rotation={props.rotation} fade={false} class="size-full" />
         </View>
         <If when={props.hidden}>

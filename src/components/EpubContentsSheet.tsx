@@ -4,8 +4,9 @@ import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/Button";
+import { animatePresence, enterMotion } from "../ui/Motion";
 import { SegmentedControl } from "../ui/SegmentedControl";
-import { sizes } from "../ui/tokens";
+import { curves, motion, sizes } from "../ui/tokens";
 import { ThumbnailGrid } from "./ThumbnailGrid";
 
 type Tab = "contents" | "bookmarks" | "pages";
@@ -70,6 +71,8 @@ export function EpubContentsSheet() {
     { value: "pages" as const, label: "Pages" },
   ];
   const switchTab = (t: Tab) => {
+    if (untracked(tab) === t) return;
+    animatePresence();
     selected.set(0);
     tab.set(t);
   };
@@ -97,7 +100,10 @@ export function EpubContentsSheet() {
     <View
       testID="epub-contents"
       accessibilityLabel="Contents and bookmarks"
-      style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backdropFilter: "blur(24px)" }}
+      style={[
+        { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backdropFilter: "blur(24px)" },
+        enterMotion("sheet"),
+      ]}
       class="items-center bg-background/95 px-6 py-5"
     >
       <View class="w-full max-w-[640px] flex-1 gap-4">
@@ -123,7 +129,12 @@ export function EpubContentsSheet() {
                     role="button"
                     accessibilityLabel={item().label}
                     onPress={() => jump(item().chapter)}
-                    style={{ paddingLeft: 12 + item().depth * 18 }}
+                    style={{
+                      paddingLeft: 12 + item().depth * 18,
+                      transitionProperty: "background-color",
+                      transitionDuration: motion.press,
+                      transitionTimingFunction: curves.standard,
+                    }}
                     class={`flex-row items-center justify-between rounded-(--radius) py-2 pr-3 ${
                       active() ? "bg-accent" : focused() ? "bg-accent/60" : "hover:bg-accent/50"
                     }`}
@@ -148,7 +159,14 @@ export function EpubContentsSheet() {
             </If>
             <Each of={bookmarks()} key={(bm) => bm.id}>
               {(bm) => (
-                <View class="flex-row items-center gap-2 rounded-(--radius) px-3 py-2 hover:bg-accent/50">
+                <View
+                  class="flex-row items-center gap-2 rounded-(--radius) px-3 py-2 hover:bg-accent/50"
+                  style={{
+                    transitionProperty: "background-color",
+                    transitionDuration: motion.press,
+                    transitionTimingFunction: curves.standard,
+                  }}
+                >
                   <Icon name="bookmark" size={sizes.iconSm} tint={token("primary")} />
                   <View
                     role="button"

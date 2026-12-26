@@ -1,7 +1,7 @@
 import { Text, token } from "nsh";
 import { Button as BaseButton, Tooltip } from "nsh/base";
 import { Icon } from "./Icon";
-import { type IconName, motion, sizes } from "./tokens";
+import { curves, type IconName, motion, sizes } from "./tokens";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "hud" | "hudActive";
 export type ButtonSize = "sm" | "md";
@@ -25,11 +25,14 @@ const sizeClasses: Record<ButtonSize, string> = {
   md: "h-8 px-3",
 };
 
+// A slight inward press gives every click physical feedback.
+const pressClass = "active:scale-[0.96]";
+
 const transition = {
   borderCurve: "continuous" as const,
-  transitionProperty: "opacity, background-color",
+  transitionProperty: "opacity, background-color, transform",
   transitionDuration: motion.press,
-  transitionTimingFunction: "ease-out" as const,
+  transitionTimingFunction: curves.standard,
 };
 
 function labelClass(variant: ButtonVariant): string {
@@ -75,7 +78,7 @@ export function Button(props: {
       disabled={props.disabled}
       selected={props.selected}
       accessibilityLabel={props.label}
-      class={`${containerClasses[variant()]} ${sizeClasses[size()]} ${props.class ?? ""}`}
+      class={`${containerClasses[variant()]} ${sizeClasses[size()]} ${pressClass} ${props.class ?? ""}`}
       style={transition}
     >
       {props.icon ? <Icon name={props.icon} size={sizes.iconSm} tint={iconTint(variant())} /> : null}
@@ -106,12 +109,14 @@ export function IconButton(props: {
         <Tooltip
           placement={props.tooltipPlacement ?? "top"}
           offset={6}
-          class="rounded-(--radius) border border-reader-hud-border bg-popover px-2 py-1 shadow-md"
+          class="rounded-(--radius) border border-reader-hud-border bg-popover px-2 py-1 shadow-md transition-[opacity,transform] duration-100 ease-out"
+          startingClass="opacity-0 scale-95"
+          endingClass="opacity-0 scale-95"
         >
           <Text class="text-xs text-popover-foreground">{props.label}</Text>
         </Tooltip>
       }
-      class={`size-7 items-center justify-center ${containerClasses[variant()]} ${props.class ?? ""}`}
+      class={`size-7 items-center justify-center ${pressClass} ${containerClasses[variant()]} ${props.class ?? ""}`}
       style={transition}
     >
       <Icon name={props.icon} size={sizes.iconSm} tint={iconTint(variant())} />

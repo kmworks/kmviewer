@@ -2,6 +2,7 @@ import { computed, effect, resource, View } from "nsh";
 import type { TextBlock } from "kmviewer-native";
 import { useReader } from "../reader";
 import { rotateNormRect } from "../text";
+import { curves, motion } from "../ui/tokens";
 
 const EMPTY: TextBlock[] = [];
 
@@ -61,6 +62,9 @@ export function PageTextLayer(props: { index: number; rotation: number }) {
               top: `${o().rect.y * 100}%`,
               width: `${o().rect.width * 100}%`,
               height: `${o().rect.height * 100}%`,
+              transitionProperty: "background-color",
+              transitionDuration: motion.press,
+              transitionTimingFunction: curves.standard,
             }}
             class={`rounded-[2px] ${o().kind === "selected" ? "bg-primary/35" : "bg-reader-highlight/45"}`}
           />

@@ -16,7 +16,14 @@ import { Button, IconButton } from "../ui/Button";
 import { SegmentedControl, type SegmentOption } from "../ui/SegmentedControl";
 import { Slider } from "../ui/Slider";
 import { SwitchRow } from "../ui/Switch";
+import { curves } from "../ui/tokens";
 import { FontPickerDialog } from "./FontPickerDialog";
+
+const swatchTransition = {
+  transitionProperty: "border-color, transform",
+  transitionDuration: 140,
+  transitionTimingFunction: curves.out,
+} as const;
 
 const DIRECTIONS: readonly SegmentOption<ReadingDirection>[] = [
   { value: "rtl", label: "Right to Left" },
@@ -116,8 +123,8 @@ export function BackgroundPicker() {
               accessibilityLabel={b().label}
               accessibilityState={{ selected: active() }}
               onPress={() => updatePreferences({ backgroundStyle: b().value })}
-              style={{ borderCurve: "continuous", width: "31.5%" }}
-              class={`items-center gap-1 rounded-(--radius) border-2 p-1 ${
+              style={{ borderCurve: "continuous", width: "31.5%", ...swatchTransition }}
+              class={`items-center gap-1 rounded-(--radius) border-2 p-1 hover:scale-[1.03] active:scale-95 ${
                 active() ? "border-primary" : "border-border"
               }`}
             >
@@ -393,8 +400,8 @@ export function EpubDisplayControls() {
                   accessibilityLabel={`${t().label} theme`}
                   accessibilityState={{ selected: active() }}
                   onPress={() => set({ epubTheme: t().id })}
-                  style={{ backgroundColor: view().backdrop, borderCurve: "continuous" }}
-                  class={`flex-1 items-center gap-0.5 rounded-(--radius) border-2 py-1.5 ${
+                  style={{ backgroundColor: view().backdrop, borderCurve: "continuous", ...swatchTransition }}
+                  class={`flex-1 items-center gap-0.5 rounded-(--radius) border-2 py-1.5 hover:scale-[1.03] active:scale-95 ${
                     active() ? "border-primary" : "border-border"
                   }`}
                 >

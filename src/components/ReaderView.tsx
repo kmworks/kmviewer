@@ -5,7 +5,8 @@ import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
 import { isSettingsOpenFor, preferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
-import { motion } from "../ui/tokens";
+import { enterMotion } from "../ui/Motion";
+import { curves, motion } from "../ui/tokens";
 import { ContinuousViewport } from "./ContinuousViewport";
 import { EpubContentsSheet } from "./EpubContentsSheet";
 import { FindBar } from "./FindBar";
@@ -339,7 +340,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       {/* Quiet shortcut hint shown only on the first page while HUD is visible. */}
       <If when={r.hud.visible() && !r.isThumbnailsOpen() && r.currentPage() === 0 && r.settings().layout !== "continuous"}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
-          <View class="rounded-full bg-reader-hud/70 px-3 py-1">
+          <View class="rounded-full bg-reader-hud/70 px-3 py-1" style={enterMotion("rise")}>
             <Text class="text-[11px] text-reader-muted">
               {r.settings().direction === "rtl"
                 ? "Right-to-left · ← next · Space next · click center for controls"
@@ -359,7 +360,10 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
               testID="epub-footnote"
               style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "box-none" }}
             >
-              <View class="max-w-[520px] flex-row items-start gap-2 rounded-(--radius) border border-border bg-popover px-4 py-3 shadow-lg">
+              <View
+                style={enterMotion("rise", { duration: motion.popover })}
+                class="max-w-[520px] flex-row items-start gap-2 rounded-(--radius) border border-border bg-popover px-4 py-3 shadow-lg"
+              >
                 <Text class="flex-1 text-xs leading-relaxed text-popover-foreground">{note()}</Text>
                 <IconButton icon="x" label="Close footnote" variant="ghost" class="size-6" onPress={() => r.setEpubFootnote(null)} />
               </View>
@@ -375,13 +379,16 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       <If when={r.textSelection() && !r.isFindOpen()}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "box-none" }}>
           <View
-            style={{
-              borderRadius: 9999,
-              borderCurve: "continuous",
-              glassEffect: "regular",
-              glassTintColor: token("reader-hud"),
-              backdropFilter: "blur(20px)",
-            }}
+            style={[
+              {
+                borderRadius: 9999,
+                borderCurve: "continuous",
+                glassEffect: "regular",
+                glassTintColor: token("reader-hud"),
+                backdropFilter: "blur(20px)",
+              },
+              enterMotion("bubble"),
+            ]}
             class="flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/90 p-1 shadow-lg"
           >
             <Button label="Copy" icon="copy" variant="hud" size="sm" onPress={() => void r.copySelectedText()} />
@@ -393,7 +400,10 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
 
       <If when={r.notice()}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
-          <View class="rounded-full border border-reader-hud-border bg-reader-hud/90 px-3.5 py-1.5 shadow-lg">
+          <View
+            style={enterMotion("rise")}
+            class="rounded-full border border-reader-hud-border bg-reader-hud/90 px-3.5 py-1.5 shadow-lg"
+          >
             <Text class="text-xs text-reader-foreground">{r.notice()}</Text>
           </View>
         </View>
@@ -437,13 +447,10 @@ function ReadingIndicators() {
       <If when={quiet() && preferences().showPageNumber && total() > 0}>
         <View
           testID="reader-page-indicator"
-          style={{
-            position: "absolute",
-            bottom: preferences().showProgressBar ? 12 : 10,
-            ...(rtl() ? { left: 16 } : { right: 16 }),
-            pointerEvents: "none",
-          }}
-          class="rounded-full bg-reader-hud/65 px-2.5 py-0.5"
+          style={[{ position: "absolute", pointerEvents: "none" }, enterMotion("rise")]}
+          class={`rounded-full bg-reader-hud/65 px-2.5 py-0.5 ${
+            preferences().showProgressBar ? "bottom-3" : "bottom-2.5"
+          } ${rtl() ? "left-4" : "right-4"}`}
         >
           <Text class="text-[11px] font-medium text-reader-muted" style={{ fontVariant: ["tabular-nums"] }}>
             {pageText()}
@@ -453,21 +460,26 @@ function ReadingIndicators() {
 
       <If when={quiet() && zoomed()}>
         <View
-          testID="reader-zoom-indicator"
-          role="button"
-          accessibilityLabel="Reset zoom"
-          onPress={r.resetZoom}
-          style={{
-            position: "absolute",
-            bottom: preferences().showProgressBar ? 12 : 10,
-            ...(rtl() ? { right: 16 } : { left: 16 }),
-            borderCurve: "continuous",
-          }}
-          class="rounded-full border border-reader-hud-border bg-reader-hud/80 px-2.5 py-0.5 hover:bg-reader-hud-hover"
+          style={[{ position: "absolute" }, enterMotion("rise")]}
+          class={`${preferences().showProgressBar ? "bottom-3" : "bottom-2.5"} ${rtl() ? "right-4" : "left-4"}`}
         >
-          <Text class="text-[11px] font-medium text-reader-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-            {`${Math.round(r.zoom() * 100)}% · Reset`}
-          </Text>
+          <View
+            testID="reader-zoom-indicator"
+            role="button"
+            accessibilityLabel="Reset zoom"
+            onPress={r.resetZoom}
+            style={{
+              borderCurve: "continuous",
+              transitionProperty: "background-color, transform",
+              transitionDuration: motion.press,
+              transitionTimingFunction: curves.standard,
+            }}
+            class="rounded-full border border-reader-hud-border bg-reader-hud/80 px-2.5 py-0.5 hover:bg-reader-hud-hover active:scale-95"
+          >
+            <Text class="text-[11px] font-medium text-reader-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {`${Math.round(r.zoom() * 100)}% · Reset`}
+            </Text>
+          </View>
         </View>
       </If>
 
@@ -484,7 +496,7 @@ function ReadingIndicators() {
               transformOrigin: rtl() ? "100% 50%" : "0% 50%",
               transitionProperty: "transform",
               transitionDuration: motion.hud,
-              transitionTimingFunction: "ease-out",
+              transitionTimingFunction: curves.out,
             }}
           />
         </View>

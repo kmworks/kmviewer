@@ -31,6 +31,7 @@ import { PasswordDialog } from "./src/components/PasswordDialog";
 import { ReaderView } from "./src/components/ReaderView";
 import { SettingsDialog } from "./src/components/SettingsDialog";
 import { WelcomeView } from "./src/components/WelcomeView";
+import { enterMotion } from "./src/ui/Motion";
 
 const mac = platform.os === "macos";
 
@@ -415,7 +416,10 @@ function App(props: { windowId: string }) {
 
       <If when={r.currentBook() !== null && r.loadError()}>
         <View style={{ position: "absolute", top: 64, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
-          <View class="rounded-(--radius) border border-destructive bg-popover px-4 py-2 shadow-lg">
+          <View
+            style={enterMotion("drop")}
+            class="rounded-(--radius) border border-destructive bg-popover px-4 py-2 shadow-lg"
+          >
             <Text class="text-xs text-destructive">{r.loadError()}</Text>
           </View>
         </View>
@@ -423,18 +427,24 @@ function App(props: { windowId: string }) {
 
       <If when={r.isDragOver() && r.currentBook() !== null}>
         <View
-          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
+          style={[{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }, enterMotion("fade")]}
           class="items-center justify-center border-4 border-dashed border-primary bg-reader-canvas/70"
         >
-          <View class="rounded-(--radius) bg-popover px-5 py-3 shadow-lg">
+          <View
+            style={enterMotion("bubble")}
+            class="rounded-(--radius) bg-popover px-5 py-3 shadow-lg"
+          >
             <Text class="text-sm font-medium text-popover-foreground">Drop to open comic</Text>
           </View>
         </View>
       </If>
 
       <If when={r.isLoading() && r.currentBook() !== null}>
-        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }} class="items-center justify-center bg-reader-canvas/50">
-          <View class="rounded-(--radius) bg-popover px-4 py-2 shadow-lg">
+        <View
+          style={[{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }, enterMotion("fade")]}
+          class="items-center justify-center bg-reader-canvas/50"
+        >
+          <View style={enterMotion("bubble")} class="rounded-(--radius) bg-popover px-4 py-2 shadow-lg">
             <Text class="text-xs text-popover-foreground">Opening…</Text>
           </View>
         </View>

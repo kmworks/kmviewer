@@ -3,6 +3,7 @@ import type { BackgroundStyle } from "kmviewer-native";
 import { epubThemeView } from "../epub";
 import { useReader } from "../reader";
 import { preferences } from "../store";
+import { curves, motion } from "../ui/tokens";
 
 /** Semantic canvas background class for a comic backdrop style. */
 export function readerCanvasClass(style: BackgroundStyle): string {
@@ -45,6 +46,9 @@ export function ReaderBackdrop() {
         bottom: 0,
         pointerEvents: "none",
         backgroundColor: r.isEpub() ? epubThemeView(preferences().epubTheme).backdrop : undefined,
+        transitionProperty: "background-color",
+        transitionDuration: motion.backdrop,
+        transitionTimingFunction: curves.standard,
       }}
       class={`overflow-hidden ${r.isEpub() ? "" : readerCanvasClass(style())}`}
     >
@@ -52,6 +56,7 @@ export function ReaderBackdrop() {
         {(src) => (
           <Image
             src={src()}
+            fadeDuration={motion.backdrop}
             style={{
               width: "100%",
               height: "100%",

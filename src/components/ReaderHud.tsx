@@ -5,8 +5,10 @@ import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
 import { preferences, setSettingsOpen } from "../store";
 import { IconButton } from "../ui/Button";
+import { animatePresence, enterMotion } from "../ui/Motion";
 import { Slider } from "../ui/Slider";
 import { HudPill } from "../ui/Surface";
+import { curves, motion } from "../ui/tokens";
 import { ComicDisplayControls, EpubDisplayControls } from "./DisplayControls";
 import { PageImage } from "./PageImage";
 
@@ -185,8 +187,8 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             pointerEvents: "none",
             opacity: visible() ? 1 : 0,
             transitionProperty: "opacity",
-            transitionDuration: 180,
-            transitionTimingFunction: "ease-out",
+            transitionDuration: motion.hud,
+            transitionTimingFunction: curves.out,
           }}
         />
         <View
@@ -200,31 +202,41 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             pointerEvents: "none",
             opacity: visible() ? 1 : 0,
             transitionProperty: "opacity",
-            transitionDuration: 180,
-            transitionTimingFunction: "ease-out",
+            transitionDuration: motion.hud,
+            transitionTimingFunction: curves.out,
           }}
         />
       </If>
 
       <If when={preview()}>
         {(p) => (
+          // Outer view glides along the track; inner bubble plays the entrance
+          // (its motion owns opacity/transform, so the two never fight).
           <View
             testID="scrubber-preview"
             style={{
               position: "absolute",
               bottom: 64,
-              left: Math.round(p().centerX - PREVIEW_W / 2),
+              left: 0,
               width: PREVIEW_W,
               pointerEvents: "none",
+              transform: [{ translateX: Math.round(p().centerX - PREVIEW_W / 2) }],
+              transitionProperty: "transform",
+              transitionDuration: motion.glide,
+              transitionTimingFunction: curves.out,
             }}
-            class="items-center gap-1 rounded-(--radius) border border-reader-hud-border bg-popover p-1.5 shadow-lg"
           >
-            <View style={{ width: PREVIEW_W - 12, height: PREVIEW_H }} class="overflow-hidden rounded-[4px] bg-reader-canvas">
-              <PageImage index={p().page} rotation={r.settings().rotation} fade={false} class="size-full" />
+            <View
+              style={enterMotion("bubble")}
+              class="items-center gap-1 rounded-(--radius) border border-reader-hud-border bg-popover p-1.5 shadow-lg"
+            >
+              <View style={{ width: PREVIEW_W - 12, height: PREVIEW_H }} class="overflow-hidden rounded-[4px] bg-reader-canvas">
+                <PageImage index={p().page} rotation={r.settings().rotation} fade={false} class="size-full" />
+              </View>
+              <Text class="text-[11px] font-medium text-popover-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {`${p().page + 1} / ${count()}`}
+              </Text>
             </View>
-            <Text class="text-[11px] font-medium text-popover-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-              {`${p().page + 1} / ${count()}`}
-            </Text>
           </View>
         )}
       </If>
@@ -333,7 +345,10 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
                 trackLeft: e.pagePosition.x - e.position.x,
               })
             }
-            onMouseLeave={() => hover.set(null)}
+            onMouseLeave={() => {
+              if (hover() !== null && scrub() === null) animatePresence({ enter: motion.preview, exit: 90 });
+              hover.set(null);
+            }}
           >
             <Slider
               min={0}
@@ -363,8 +378,13 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             role="button"
             accessibilityLabel={isEpub() ? "Open contents" : "Go to page"}
             onPress={() => (isEpub() ? epub().onOpenToc() : r.setGoToOpen(true))}
-            style={{ borderCurve: "continuous" }}
-            class="h-7 min-w-[68px] items-center justify-center rounded-full px-2.5 hover:bg-reader-hud-hover active:bg-reader-hud-active"
+            style={{
+              borderCurve: "continuous",
+              transitionProperty: "background-color, transform",
+              transitionDuration: motion.press,
+              transitionTimingFunction: curves.standard,
+            }}
+            class="h-7 min-w-[68px] items-center justify-center rounded-full px-2.5 hover:bg-reader-hud-hover active:scale-95 active:bg-reader-hud-active"
           >
             <Text class="text-xs font-medium text-reader-foreground" style={{ fontVariant: ["tabular-nums"] }}>
               {pageText()}
@@ -381,7 +401,10 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           onPress={() => r.setDisplayOpen(false)}
         >
           <View
-            style={{ position: "absolute", top: 56, right: 16, width: 332 }}
+            style={[
+              { position: "absolute", top: 56, right: 16, width: 332, transformOrigin: "100% 0%" },
+              enterMotion("popover"),
+            ]}
             class="rounded-(--radius) border border-border bg-popover shadow-lg"
             onPress={() => {}}
           >

@@ -20,6 +20,8 @@ import { createHudController } from "./hud";
 import { keepPageSet, preloadWindow, prioritizedPageWindow } from "./preload";
 import { buildSpreads, spreadIndexOf, visiblePageIndices } from "./spread";
 import { type NormRect, rectsIntersect, rotateNormRect } from "./text";
+import { animatePresence } from "./ui/Motion";
+import { motion } from "./ui/tokens";
 
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 5;
@@ -351,10 +353,12 @@ export function createReaderStore(host: ReaderHost) {
   }
 
   function showNotice(message: string) {
+    if (untracked(noticeSignal) === null) animatePresence({ enter: motion.toast });
     noticeSignal.set(message);
     if (noticeTimer) clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => {
       noticeTimer = null;
+      animatePresence({ enter: motion.toast });
       noticeSignal.set(null);
     }, 2400);
   }
@@ -494,6 +498,7 @@ export function createReaderStore(host: ReaderHost) {
       resetTextState();
       // In-flight async calls hold the previous instance alive until they finish;
       // QuickJS's collector frees it afterwards.
+      if (untracked(bookSignal) === null) animatePresence({ enter: 220, exit: 140 });
       batch(() => {
         bookSignal.set(next);
         infoSignal.set(info);
@@ -549,6 +554,7 @@ export function createReaderStore(host: ReaderHost) {
     openToken++;
     flushProgressSave();
     resetTextState();
+    animatePresence({ enter: 220, exit: 140 });
     batch(() => {
       bookSignal.set(null);
       infoSignal.set(null);
@@ -848,6 +854,7 @@ export function createReaderStore(host: ReaderHost) {
     isNotesOpen: () => notesOpenSignal(),
     isDisplayOpen: () => displayOpenSignal(),
     setDisplayOpen: (open: boolean) => {
+      if (untracked(displayOpenSignal) !== open) animatePresence({ enter: motion.popover });
       displayOpenSignal.set(open);
       hud.hold("display", open);
     },
@@ -863,10 +870,19 @@ export function createReaderStore(host: ReaderHost) {
     warmAround,
 
     // Chrome & overlays
-    setDragOver: (over: boolean) => dragOverSignal.set(over),
+    setDragOver: (over: boolean) => {
+      if (untracked(dragOverSignal) !== over) animatePresence({ enter: 140, exit: 120 });
+      dragOverSignal.set(over);
+    },
     setGoToOpen: (open: boolean) => goToOpenSignal.set(open),
-    setThumbnailsOpen: (open: boolean) => thumbnailsOpenSignal.set(open),
-    toggleThumbnails: () => thumbnailsOpenSignal.update((v) => !v),
+    setThumbnailsOpen: (open: boolean) => {
+      if (untracked(thumbnailsOpenSignal) !== open) animatePresence();
+      thumbnailsOpenSignal.set(open);
+    },
+    toggleThumbnails: () => {
+      animatePresence();
+      thumbnailsOpenSignal.update((v) => !v);
+    },
     setLoupeActive: (active: boolean) => loupeActiveSignal.set(active),
     toggleLoupe: () => loupeActiveSignal.update((v) => !v),
     setNotesOpen: (open: boolean) => notesOpenSignal.set(open),
@@ -875,7 +891,12 @@ export function createReaderStore(host: ReaderHost) {
     flushProgressSave,
     saveEpubProgress,
     epubFootnote: () => epubFootnoteSignal(),
-    setEpubFootnote: (text: string | null) => epubFootnoteSignal.set(text),
+    setEpubFootnote: (text: string | null) => {
+      if ((untracked(epubFootnoteSignal) === null) !== (text === null)) {
+        animatePresence({ enter: motion.popover });
+      }
+      epubFootnoteSignal.set(text);
+    },
     epubChapterTitle: () => epubChapterSignal(),
     epubBookmarks: () => epubBookmarksSignal(),
     /** EPUB table of contents with page indices for the current layout. */
@@ -1081,6 +1102,7 @@ export function createReaderStore(host: ReaderHost) {
     },
     stopSpeaking: () => Comic.stopSpeaking(),
     setFindOpen: (open: boolean) => {
+      if (untracked(findOpenSignal) !== open) animatePresence({ enter: motion.popover });
       findOpenSignal.set(open);
       if (!open) {
         searchToken++;

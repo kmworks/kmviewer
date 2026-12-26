@@ -1,6 +1,6 @@
 import { Text } from "nsh";
 import { Toggle, ToggleGroup } from "nsh/base";
-import { motion } from "./tokens";
+import { curves, motion } from "./tokens";
 
 export interface SegmentOption<T extends string> {
   value: T;
@@ -42,16 +42,23 @@ export function SegmentedControl<T extends string>(props: {
               onChange={({ pressed }) => {
                 if (pressed) props.onChange(option().value);
               }}
-              class={`h-6 items-center justify-center rounded-[6px] px-2 ${full() ? "flex-1" : ""} ${
+              class={`h-6 items-center justify-center rounded-[6px] px-2 active:scale-[0.97] ${full() ? "flex-1" : ""} ${
                 active() ? "bg-background shadow-sm" : "hover:bg-accent/60"
               } disabled:opacity-40`}
               style={{
-                transitionProperty: "background-color",
+                transitionProperty: "background-color, transform",
                 transitionDuration: motion.press,
-                transitionTimingFunction: "ease-out",
+                transitionTimingFunction: curves.standard,
               }}
             >
-              <Text class={`text-xs ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+              <Text
+                class={`text-xs ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}
+                style={{
+                  transitionProperty: "color",
+                  transitionDuration: motion.press,
+                  transitionTimingFunction: curves.standard,
+                }}
+              >
                 {option().label}
               </Text>
             </Toggle>

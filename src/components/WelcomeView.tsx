@@ -12,7 +12,8 @@ import {
 } from "../store";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
-import { sizes } from "../ui/tokens";
+import { enterMotion } from "../ui/Motion";
+import { curves, motion, sizes } from "../ui/tokens";
 
 const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "EPUB", "Folders"];
 const CARD_STEP = 124 + 16;
@@ -68,6 +69,10 @@ export function WelcomeView(props: { windowId: string }) {
     );
   });
 
+  const heroEnter = enterMotion("rise", { duration: motion.welcome });
+  const recentEnter = enterMotion("rise", { duration: motion.welcome, delay: motion.stagger * 2 });
+  const errorEnter = enterMotion("drop", { duration: motion.toast });
+
   return (
     <View class="flex-1 bg-background">
       <Scroll
@@ -78,6 +83,7 @@ export function WelcomeView(props: { windowId: string }) {
           <If when={r.loadError()}>
             <View
               role="alert"
+              style={errorEnter}
               class="flex-row items-center gap-3 rounded-(--radius) border border-destructive bg-card px-4 py-3"
             >
               <Text class="flex-1 text-xs text-destructive">{r.loadError()}</Text>
@@ -85,17 +91,27 @@ export function WelcomeView(props: { windowId: string }) {
             </View>
           </If>
 
+          <View style={heroEnter}>
           <View
             class={`items-center justify-center gap-4 rounded-[16px] border-2 border-dashed px-8 py-14 ${
               r.isDragOver() ? "border-primary bg-primary/10" : "border-border bg-card"
             }`}
             style={{
-              transitionProperty: "border-color, background-color",
-              transitionDuration: 120,
-              transitionTimingFunction: "ease-out",
+              transitionProperty: "border-color, background-color, transform",
+              transitionDuration: 160,
+              transitionTimingFunction: curves.out,
+              transform: [{ scale: r.isDragOver() ? 1.01 : 1 }],
             }}
           >
-            <View class="size-14 items-center justify-center rounded-full bg-primary/10">
+            <View
+              class="size-14 items-center justify-center rounded-full bg-primary/10"
+              style={{
+                transitionProperty: "transform, background-color",
+                transitionDuration: 200,
+                transitionTimingFunction: curves.out,
+                transform: [{ scale: r.isDragOver() ? 1.12 : 1 }],
+              }}
+            >
               <Icon name="bookOpen" size={28} tint={token("primary")} />
             </View>
             <View class="items-center gap-1.5">
@@ -132,9 +148,10 @@ export function WelcomeView(props: { windowId: string }) {
               </Each>
             </View>
           </View>
+          </View>
 
           <If when={recents().length > 0}>
-            <View class="gap-3">
+            <View class="gap-3" style={recentEnter}>
               <View class="flex-row items-baseline justify-between gap-4">
                 <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">
                   Recent
@@ -151,6 +168,7 @@ export function WelcomeView(props: { windowId: string }) {
                   {(book, i) => (
                     <RecentCard
                       book={book()}
+                      index={i()}
                       selected={selectedIndex() === i()}
                       onOpen={() => void r.openBook(book().path)}
                     />
@@ -165,13 +183,19 @@ export function WelcomeView(props: { windowId: string }) {
   );
 }
 
-function RecentCard(props: { book: RecentBook; selected: boolean; onOpen: () => void }) {
+function RecentCard(props: { book: RecentBook; index: number; selected: boolean; onOpen: () => void }) {
   const r = useReader();
   const progress = () =>
     props.book.pageCount > 0 ? Math.min(1, (props.book.lastPage + 1) / props.book.pageCount) : 0;
   const subtitle = () => `Page ${props.book.lastPage + 1} of ${props.book.pageCount}`;
+  // Stagger the first few cards; later ones appear together so long lists stay snappy.
+  const enter = enterMotion("rise", {
+    duration: motion.welcome,
+    delay: motion.stagger * (2 + Math.min(props.index, 6)),
+  });
 
   return (
+    <View style={enter}>
     <View
       role="button"
       accessibilityLabel={`${props.book.title}, ${subtitle()}`}
@@ -199,13 +223,13 @@ function RecentCard(props: { book: RecentBook; selected: boolean; onOpen: () => 
           e.pagePosition,
         )
       }
-      class={`w-[124px] gap-2 rounded-(--radius) border-2 p-1.5 hover:bg-accent active:opacity-80 ${
+      class={`w-[124px] gap-2 rounded-(--radius) border-2 p-1.5 hover:-translate-y-0.5 hover:bg-accent active:scale-[0.97] active:opacity-80 ${
         props.selected ? "border-primary bg-accent" : "border-transparent"
       }`}
       style={{
-        transitionProperty: "background-color, opacity",
-        transitionDuration: 100,
-        transitionTimingFunction: "ease-out",
+        transitionProperty: "background-color, border-color, opacity, transform",
+        transitionDuration: 140,
+        transitionTimingFunction: curves.out,
       }}
     >
       <View class="h-[168px] w-full items-center justify-center overflow-hidden rounded-[6px] border border-border bg-muted">
@@ -229,6 +253,7 @@ function RecentCard(props: { book: RecentBook; selected: boolean; onOpen: () => 
           <View class="h-full rounded-full bg-primary" style={{ width: `${Math.round(progress() * 100)}%` }} />
         </View>
       </View>
+    </View>
     </View>
   );
 }

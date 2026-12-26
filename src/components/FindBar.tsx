@@ -2,6 +2,7 @@ import { effect, keymap, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import { useReader } from "../reader";
 import { IconButton } from "../ui/Button";
+import { enterMotion } from "../ui/Motion";
 
 /** Floating Find bar that searches recognized text across the whole book. */
 export function FindBar() {
@@ -58,13 +59,17 @@ export function FindBar() {
       }}
     >
       <View
-        style={{
-          borderRadius: 9999,
-          borderCurve: "continuous",
-          glassEffect: "regular",
-          glassTintColor: token("reader-hud"),
-          backdropFilter: "blur(20px)",
-        }}
+        style={[
+          {
+            borderRadius: 9999,
+            borderCurve: "continuous",
+            glassEffect: "regular",
+            glassTintColor: token("reader-hud"),
+            backdropFilter: "blur(20px)",
+            transformOrigin: "50% 0%",
+          },
+          enterMotion("popover"),
+        ]}
         class="w-[440px] max-w-[90%] flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/90 p-1 shadow-lg"
       >
         <Input

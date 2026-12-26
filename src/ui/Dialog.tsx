@@ -1,4 +1,4 @@
-import { type InputRef, type JSX, type KeyboardType, Text, View } from "nsh";
+import { type InputRef, type JSX, type KeyboardType, type StyleProp, Text, View, type ViewStyle } from "nsh";
 import { Dialog as BaseDialog, Input } from "nsh/base";
 
 /** App dialog built on `nsh/base`'s `Dialog`. */
@@ -53,9 +53,10 @@ export function Field(props: {
   autoFocus?: boolean;
   keyboardType?: KeyboardType;
   ref?: (input: InputRef) => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <View class="gap-1.5">
+    <View class="gap-1.5" style={props.style}>
       <Text class="text-xs font-medium text-foreground">{props.label}</Text>
       <Input
         ref={props.ref}
