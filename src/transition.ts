@@ -288,3 +288,32 @@ export function panSlotSpecs(
 }
 
 const OVERSCROLL = 0.2;
+
+export type DeckRole = "prev" | "front" | "next";
+
+export interface DeckTurn {
+  from: number;
+  to: number;
+  delta: 1 | -1;
+}
+
+/** Role of physical deck slot `slot` while `center` holds the front spread. */
+export function deckSlotRole(slot: number, center: number): DeckRole {
+  if (slot === center) return "front";
+  return slot === (center + 1) % 3 ? "next" : "prev";
+}
+
+/** Physical slot that becomes front once a committed turn finishes. */
+export function nextCenterSlot(center: number, delta: 1 | -1): number {
+  return (center + (delta === 1 ? 1 : 2)) % 3;
+}
+
+/** Spread shown by physical `slot`. During a turn, the outgoing, incoming and
+ * remaining neighbor keep their spreads; rotating `center` on commit then
+ * promotes the incoming slot in place so its page view is never remounted. */
+export function deckSlotSpread(slot: number, center: number, current: number, turn: DeckTurn | null): number {
+  const role = deckSlotRole(slot, center);
+  if (!turn) return role === "front" ? current : role === "next" ? current + 1 : current - 1;
+  if (role === "front") return turn.from;
+  return role === (turn.delta === 1 ? "next" : "prev") ? turn.to : turn.from - turn.delta;
+}

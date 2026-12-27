@@ -5,7 +5,7 @@ import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
 import { preferences } from "../store";
 import { rotatedAspect, rotatedSize, type Spread, visualOrder } from "../spread";
 import { type NormRect, normalizeRect, type TextPosition } from "../text";
-import { fullDragRatio, panSlotSpecs, transitionFrame } from "../transition";
+import { deckSlotRole, deckSlotSpread, fullDragRatio, nextCenterSlot, panSlotSpecs, transitionFrame } from "../transition";
 import { motion } from "../ui/tokens";
 import { PageImage } from "./PageImage";
 import { PageTextLayer } from "./PageTextLayer";
@@ -28,6 +28,8 @@ interface ActiveTransition {
   style: PageTransitionStyle;
   direction: ReadingDirection;
   epoch: number;
+  /** False while a cancelled drag settles back; finishing then keeps `centerSlot`. */
+  committed: boolean;
 }
 
 interface DragSession {
@@ -65,6 +67,10 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   const overText = signal(false);
   const transition = signal<ActiveTransition | null>(null);
   const panning = signal(false);
+  // Physical slot (0–2) holding the front spread. Rotating it when a turn
+  // commits promotes the already-drawn incoming slot in place instead of
+  // shifting every slot to a new spread, which would remount its page view.
+  const centerSlot = signal(0);
   // Driven on the UI thread by NSH's horizontal pan gesture (`pan={{ x }}`).
   const turnDragX = createAnimatedValue(0);
 
@@ -196,7 +202,9 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
 
   const finishTransition = () => {
     clearTimers();
+    const cur = untracked(liveTransition);
     batch(() => {
+      if (cur?.committed) centerSlot.update((s) => nextCenterSlot(s, cur.delta));
       transition.set(null);
       panning.set(false);
     });
@@ -229,21 +237,38 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     const prefs = untracked(preferences);
     const style = prefs.pageTransition;
     const list = untracked(spreads);
-    if (!prefs.animatePageTurns || style === "none" || Math.abs(to - from) !== 1 || !list[from] || !list[to]) {
+    if (Math.abs(to - from) !== 1 || !list[from] || !list[to]) {
       finishTransition();
       return;
     }
     const delta: 1 | -1 = to > from ? 1 : -1;
-    transition.set({
-      from,
-      to,
-      delta,
-      progress: 0,
-      animated: false,
-      duration: 0,
-      style,
-      direction: untracked(r.settings).direction,
-      epoch: untracked(r.reloadEpoch),
+    // Land an interrupted committed turn first so the slot already showing
+    // `from` remains the outgoing slot.
+    const prev = untracked(liveTransition);
+    const settled = prev?.committed ? nextCenterSlot(untracked(centerSlot), prev.delta) : untracked(centerSlot);
+    if (!prefs.animatePageTurns || style === "none") {
+      batch(() => {
+        centerSlot.set(nextCenterSlot(settled, delta));
+        transition.set(null);
+        panning.set(false);
+      });
+      turnDragX.set(0);
+      return;
+    }
+    batch(() => {
+      centerSlot.set(settled);
+      transition.set({
+        from,
+        to,
+        delta,
+        progress: 0,
+        animated: false,
+        duration: 0,
+        style,
+        direction: untracked(r.settings).direction,
+        epoch: untracked(r.reloadEpoch),
+        committed: true,
+      });
     });
     runTransitionTo(1, tapDuration(style), finishTransition);
   };
@@ -466,6 +491,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
         style,
         direction: untracked(r.settings).direction,
         epoch: untracked(r.reloadEpoch),
+        committed: commit,
       });
       panning.set(false);
     });
@@ -721,18 +747,20 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     </View>
   );
 
-  /** One persistent slot of the 3-page deck. Slots must stay the same native
-   * views across turns: NSH's transition engine animates style changes on an
-   * existing view, so rebuilding a slot each frame would snap with no motion. */
-  const DeckSlot = (slotProps: { role: "prev" | "front" | "next" }) => {
-    const role = slotProps.role;
+  /** One persistent physical slot of the 3-page deck. Slots must stay the same
+   * native views across turns: NSH's transition engine animates style changes on
+   * an existing view, and rotating `centerSlot` keeps the incoming page mounted. */
+  const DeckSlot = (slotProps: { slot: 0 | 1 | 2 }) => {
+    const slot = slotProps.slot;
 
     const deck = () => {
       const t = liveTransition();
       const isPanning = panning();
+      const center = centerSlot();
+      const role = deckSlotRole(slot, center);
       const idx = frontIndex();
       const list = spreads();
-      const spreadIdx = role === "front" ? idx : role === "prev" ? idx - 1 : idx + 1;
+      const spreadIdx = deckSlotSpread(slot, center, r.currentSpreadIndex(), t);
       const { width: vw, height: vh } = viewport();
       const extent = Math.max(1, vw);
       const band = Math.max(extent * 0.16, 48);
@@ -740,6 +768,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       return {
         t,
         isPanning,
+        role,
         idx,
         list,
         spreadIdx,
@@ -764,7 +793,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
         d.band,
         d.idx > 0,
         d.idx < d.list.length - 1,
-      )[role];
+      )[d.role];
       return {
         spec,
         x: turnDragX.interpolate({ inputRange: [-spec.range, 0, spec.range], outputRange: spec.x, extrapolate: "clamp" }),
@@ -779,8 +808,8 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     const pose = () => {
       const d = deck();
       const t = d.t;
-      const isIncoming = t !== null && ((t.delta === 1 && role === "next") || (t.delta === -1 && role === "prev"));
-      const isOutgoing = t !== null && role === "front";
+      const isIncoming = t !== null && ((t.delta === 1 && d.role === "next") || (t.delta === -1 && d.role === "prev"));
+      const isOutgoing = t !== null && d.role === "front";
       const frame = t ? transitionFrame(t.style, t.delta, t.direction, t.progress, d.extent, d.bandPercent) : null;
       let x = 0;
       let opacity = 0;
@@ -800,7 +829,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
         zIndex = frame.toZ;
         elevated = frame.toElevated;
         mask = frame.toMask;
-      } else if (role === "front" && !t) {
+      } else if (d.role === "front" && !t) {
         opacity = 1;
         zIndex = 1;
         active = true;
@@ -814,7 +843,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       const dr = drag();
       const p = pose();
       const opaque = dr
-        ? (dr.spec.elevated || d.panStyle === "scroll" || d.panStyle === "cover") && role === "front" && !r.isEpub()
+        ? (dr.spec.elevated || d.panStyle === "scroll" || d.panStyle === "cover") && d.role === "front" && !r.isEpub()
         : p.elevated && p.t?.style === "cover" && !r.isEpub();
       return `items-center justify-center overflow-hidden ${opaque ? readerCanvasClass(d.prefs.backgroundStyle) : "bg-transparent"}`;
     };
@@ -861,52 +890,54 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       };
     };
 
+    // Refresh drags reveal a neighbor through a masked wrapper pinned to one
+    // edge. Keeping both wrappers mounted and only restyling them avoids
+    // remounting the neighbor's page when the drag hands off to the settle.
+    const refreshWrap = () => drag()?.spec.refresh ?? null;
+
+    const outerWrapStyle = (): ViewStyle => {
+      const rw = refreshWrap();
+      if (!rw) return { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
+      return {
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        ...(rw.anchor === "right" ? { right: 0 } : { left: 0 }),
+        width: rw.width,
+        maskImage: rw.mask,
+      };
+    };
+
+    const innerWrapStyle = (): ViewStyle => {
+      const rw = refreshWrap();
+      if (!rw) return { width: "100%", height: "100%" };
+      return {
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        ...(rw.anchor === "right" ? { right: 0 } : { left: 0 }),
+        width: deck().extent,
+      };
+    };
+
     return (
       <View
-        testID={`deck-slot-${role}`}
-        accessibilityElementsHidden={drag() ? role !== "front" : !pose().active}
+        testID={`deck-slot-${deck().role}`}
+        accessibilityElementsHidden={drag() ? deck().role !== "front" : !pose().active}
         class={slotClass()}
         style={slotStyle()}
       >
         <If when={deck().exists && deck().vh > 0}>
-          <If
-            when={drag()?.spec.refresh}
-            else={
+          <View style={outerWrapStyle()} class="overflow-hidden">
+            <View class="items-center justify-center" style={innerWrapStyle()}>
               <SpreadRow
                 spreadIdx={deck().spreadIdx}
-                zoomed={role === "front" && !deck().t && !drag()}
+                zoomed={deck().role === "front" && !deck().t && !drag()}
                 elevated={drag() ? drag()!.spec.elevated : pose().elevated}
-                withText={role === "front"}
+                withText={deck().role === "front"}
               />
-            }
-          >
-            {(refresh) => (
-              <View
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  bottom: 0,
-                  ...(refresh().anchor === "right" ? { right: 0 } : { left: 0 }),
-                  width: refresh().width,
-                  maskImage: refresh().mask,
-                }}
-                class="overflow-hidden"
-              >
-                <View
-                  class="items-center justify-center"
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    bottom: 0,
-                    ...(refresh().anchor === "right" ? { right: 0 } : { left: 0 }),
-                    width: deck().extent,
-                  }}
-                >
-                  <SpreadRow spreadIdx={deck().spreadIdx} zoomed={false} elevated={false} withText={false} />
-                </View>
-              </View>
-            )}
-          </If>
+            </View>
+          </View>
         </If>
       </View>
     );
@@ -969,9 +1000,9 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       {/* Wait for layout so images never decode into a 1×1 placeholder box. */}
       <If when={viewport().width > 0 && viewport().height > 0}>
         <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-          <DeckSlot role="prev" />
-          <DeckSlot role="next" />
-          <DeckSlot role="front" />
+          <DeckSlot slot={2} />
+          <DeckSlot slot={1} />
+          <DeckSlot slot={0} />
         </View>
       </If>
 

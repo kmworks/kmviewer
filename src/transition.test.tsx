@@ -1,5 +1,13 @@
 import { expect, test } from "nsh/test";
-import { exitDirection, panSlotSpecs, refreshSweepMask, transitionFrame } from "./transition";
+import {
+  deckSlotRole,
+  deckSlotSpread,
+  exitDirection,
+  nextCenterSlot,
+  panSlotSpecs,
+  refreshSweepMask,
+  transitionFrame,
+} from "./transition";
 
 test("exit direction follows reading order and RTL", () => {
   expect(exitDirection(1, "ltr")).toBe(-1);
@@ -79,4 +87,31 @@ test("pan slot bindings track drag direction and rubber-band at boundaries", () 
   expect(refresh.next.x).toEqual([0, 1160, 1160]);
   expect(refresh.prev.x).toEqual([-1160, -1160, 0]);
   expect(refresh.next.refresh?.anchor).toBe("right");
+});
+
+test("committed turns promote the incoming slot in place without remounting it", () => {
+  // At rest on spread 5 with slot 0 in front.
+  expect([0, 1, 2].map((s) => deckSlotSpread(s, 0, 5, null))).toEqual([5, 6, 4]);
+
+  // Forward turn: no slot changes spread while animating.
+  const fwd = { from: 5, to: 6, delta: 1 as const };
+  expect([0, 1, 2].map((s) => deckSlotSpread(s, 0, 6, fwd))).toEqual([5, 6, 4]);
+
+  // Finishing rotates center to slot 1: slots 0 and 1 keep their spreads (no
+  // remount of the visible page), and only off-screen slot 2 loads spread 7.
+  const afterFwd = nextCenterSlot(0, 1);
+  expect(afterFwd).toBe(1);
+  expect(deckSlotRole(1, afterFwd)).toBe("front");
+  expect([0, 1, 2].map((s) => deckSlotSpread(s, afterFwd, 6, null))).toEqual([5, 6, 7]);
+
+  // Backward turn from there likewise keeps outgoing (slot 1) and incoming
+  // (slot 0) mounted and recycles only slot 2.
+  const bwd = { from: 6, to: 5, delta: -1 as const };
+  expect([0, 1, 2].map((s) => deckSlotSpread(s, afterFwd, 5, bwd))).toEqual([5, 6, 7]);
+  const afterBwd = nextCenterSlot(afterFwd, -1);
+  expect(afterBwd).toBe(0);
+  expect([0, 1, 2].map((s) => deckSlotSpread(s, afterBwd, 5, null))).toEqual([5, 6, 4]);
+
+  // A cancelled drag does not rotate center, so every slot stays as it was.
+  expect([0, 1, 2].map((s) => deckSlotSpread(s, 0, 5, null))).toEqual([5, 6, 4]);
 });
