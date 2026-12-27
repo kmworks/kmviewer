@@ -14,7 +14,7 @@ use hayro::hayro_interpret::{
     InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
 };
 use hayro::kurbo::{Affine, BezPath, Rect, Shape};
-use kmviewer_core::TextBlock;
+use kmviewer_core::{TextBlock, TextChar};
 
 struct GlyphItem {
     text: String,
@@ -174,7 +174,15 @@ fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
     if smaller <= 0.0 { 0.0 } else { inter / smaller }
 }
 
-fn finish_block(text: String, x0: f64, y0: f64, x1: f64, y1: f64, out: &mut Vec<TextBlock>) {
+fn finish_block(
+    text: String,
+    chars: Vec<TextChar>,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    out: &mut Vec<TextBlock>,
+) {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return;
@@ -184,13 +192,70 @@ fn finish_block(text: String, x0: f64, y0: f64, x1: f64, y1: f64, out: &mut Vec<
     if width <= 0.0 || height <= 0.0 {
         return;
     }
+    let y = y0.clamp(0.0, 1.0);
+    let h = height.min(1.0 - y);
+    // Drop leading/trailing spaces so caret offsets line up with `text`.
+    let lead = text.len() - text.trim_start().len();
+    let trail = text.trim_end().len();
+    let chars: Vec<TextChar> = chars
+        .into_iter()
+        .skip(lead)
+        .take(trail.saturating_sub(lead))
+        .collect();
     out.push(TextBlock {
         text: trimmed.to_owned(),
         x: x0.clamp(0.0, 1.0),
-        y: y0.clamp(0.0, 1.0),
+        y,
         width: width.min(1.0 - x0.clamp(0.0, 1.0)),
-        height: height.min(1.0 - y0.clamp(0.0, 1.0)),
+        height: h,
+        chars,
+        joins_next: false,
     });
+}
+
+/// Pushes each character of `g` with a share of its box, plus a synthetic
+/// space box when `space_before` spans a visual gap.
+fn push_glyph_chars(g: &GlyphItem, space_before: Option<(f64, f64)>, chars: &mut Vec<TextChar>) {
+    if let Some((sx, sw)) = space_before
+        && sw > 0.0
+    {
+        chars.push(TextChar {
+            ch: " ".to_owned(),
+            x: sx.clamp(0.0, 1.0),
+            y: g.y0.clamp(0.0, 1.0),
+            width: sw.min(1.0 - sx.clamp(0.0, 1.0)),
+            height: g.height().min(1.0 - g.y0.clamp(0.0, 1.0)),
+        });
+    }
+    let count = g.text.chars().count().max(1) as f64;
+    let x = g.x0.clamp(0.0, 1.0);
+    let y = g.y0.clamp(0.0, 1.0);
+    let h = g.height().min(1.0 - y);
+    if g.vertical {
+        let step = g.height() / count;
+        for (i, ch) in g.text.chars().enumerate() {
+            let cy = (g.y0 + step * i as f64).clamp(0.0, 1.0);
+            chars.push(TextChar {
+                ch: ch.to_string(),
+                x,
+                y: cy,
+                width: g.width().min(1.0 - x),
+                height: step.min(1.0 - cy),
+            });
+        }
+    } else {
+        let step = g.width() / count;
+        for (i, ch) in g.text.chars().enumerate() {
+            let cx = (g.x0 + step * i as f64).clamp(0.0, 1.0);
+            chars.push(TextChar {
+                ch: ch.to_string(),
+                x: cx,
+                y,
+                width: step.min(1.0 - cx),
+                height: h,
+            });
+        }
+    }
 }
 
 /// Groups horizontal glyphs into top-to-bottom lines, splitting columns on wide gaps.
@@ -219,11 +284,21 @@ fn group_horizontal(mut items: Vec<GlyphItem>) -> Vec<TextBlock> {
         // letter side bearings never turn into spaces.
         let em = line.iter().map(|g| g.em).fold(0.0, f64::max);
         let mut text = String::new();
+        let mut chars: Vec<TextChar> = Vec::new();
         let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, 0.0_f64, 0.0_f64);
         for g in line {
             let gap = if text.is_empty() { 0.0 } else { g.x0 - x1 };
+            let mut space = None;
             if !text.is_empty() && gap > 1.5 * em {
-                finish_block(std::mem::take(&mut text), x0, y0, x1, y1, &mut out);
+                finish_block(
+                    std::mem::take(&mut text),
+                    std::mem::take(&mut chars),
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    &mut out,
+                );
                 x0 = f64::INFINITY;
                 y0 = f64::INFINITY;
                 y1 = 0.0;
@@ -234,16 +309,18 @@ fn group_horizontal(mut items: Vec<GlyphItem>) -> Vec<TextBlock> {
                 && !g.text.chars().next().is_some_and(is_cjk)
             {
                 text.push(' ');
+                space = Some((x1, gap));
             }
             if !(text.ends_with(' ') && g.text.chars().all(|c| c == ' ')) {
                 text.push_str(&g.text);
+                push_glyph_chars(&g, space, &mut chars);
             }
             x0 = x0.min(g.x0);
             y0 = y0.min(g.y0);
             x1 = x1.max(g.x1);
             y1 = y1.max(g.y1);
         }
-        finish_block(text, x0, y0, x1, y1, &mut out);
+        finish_block(text, chars, x0, y0, x1, y1, &mut out);
     }
     out
 }
@@ -272,22 +349,32 @@ fn group_vertical(mut items: Vec<GlyphItem>) -> Vec<TextBlock> {
         col.sort_by(|a, b| a.y0.total_cmp(&b.y0));
         let em = col.iter().map(|g| g.em).fold(0.0, f64::max);
         let mut text = String::new();
+        let mut chars: Vec<TextChar> = Vec::new();
         let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, 0.0_f64, 0.0_f64);
         for g in col {
             let gap = if text.is_empty() { 0.0 } else { g.y0 - y1 };
             if !text.is_empty() && gap > 1.5 * em {
-                finish_block(std::mem::take(&mut text), x0, y0, x1, y1, &mut out);
+                finish_block(
+                    std::mem::take(&mut text),
+                    std::mem::take(&mut chars),
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    &mut out,
+                );
                 x0 = f64::INFINITY;
                 y0 = f64::INFINITY;
                 y1 = 0.0;
             }
             text.push_str(&g.text);
+            push_glyph_chars(&g, None, &mut chars);
             x0 = x0.min(g.x0);
             y0 = y0.min(g.y0);
             x1 = x1.max(g.x1);
             y1 = y1.max(g.y1);
         }
-        finish_block(text, x0, y0, x1, y1, &mut out);
+        finish_block(text, chars, x0, y0, x1, y1, &mut out);
     }
     out
 }

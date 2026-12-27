@@ -143,6 +143,8 @@ mod macos {
                     y: top,
                     width,
                     height,
+                    chars: Vec::new(),
+                    joins_next: false,
                 });
             }
             Ok(blocks)

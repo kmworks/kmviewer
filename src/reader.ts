@@ -11,6 +11,7 @@ import {
   type EpubBookmark,
   type EpubLink,
   type EpubTocItem,
+  type MediaRect,
   type PageSize,
   type ReaderSettings,
   type TextBlock,
@@ -19,7 +20,17 @@ import {
 import { createHudController } from "./hud";
 import { keepPageSet, preloadWindow, prioritizedPageWindow } from "./preload";
 import { buildSpreads, spreadIndexOf, visiblePageIndices } from "./spread";
-import { type NormRect, rectsIntersect, rotateNormRect } from "./text";
+import {
+  caretInLine,
+  comparePositions,
+  joinCopiedLines,
+  type NormRect,
+  type PositionedChar,
+  rectsIntersect,
+  rotateNormRect,
+  type TextPosition,
+  wordRangeAt,
+} from "./text";
 import { animatePresence } from "./ui/Motion";
 import { motion } from "./ui/tokens";
 
@@ -41,8 +52,29 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
 
 export interface TextSelection {
   page: number;
+  /** Line indices touched by the selection. */
   indices: number[];
+  /** Per-line `[start, end)` character offsets for character-level sources;
+   * empty for OCR lines, which highlight whole lines. */
+  spans: Record<number, [number, number]>;
   text: string;
+}
+
+/** An open EPUB footnote, anchored at the mark the reader clicked. */
+export interface EpubFootnote {
+  text: string;
+  /** Page holding the note body (`-1` when unknown). */
+  targetPage: number;
+  /** Anchor point in root-view coordinates. */
+  x: number;
+  y: number;
+}
+
+/** Hover preview of where an internal link goes. */
+export interface LinkPreview {
+  targetPage: number;
+  x: number;
+  y: number;
 }
 
 export interface ReaderHost {
@@ -124,10 +156,15 @@ export function createReaderStore(host: ReaderHost) {
   const loupeActiveSignal = signal(false);
   const notesOpenSignal = signal(false);
   const displayOpenSignal = signal(false);
-  const epubFootnoteSignal = signal<string | null>(null);
+  const epubFootnoteSignal = signal<EpubFootnote | null>(null);
+  const epubBandsSignal = signal<MediaRect[]>([]);
+  const linkPreviewSignal = signal<LinkPreview | null>(null);
+  const imageViewerSignal = signal<{ path: string; width: number; height: number } | null>(null);
   const epubChapterSignal = signal("");
   const epubBookmarksSignal = signal<EpubBookmark[]>([]);
   const epubTocSignal = signal<EpubTocItem[]>([]);
+  /** Bumped whenever an EPUB is re-typeset so GPU page views re-rasterize. */
+  const epubGenerationSignal = signal(1);
   const passwordPromptSignal = signal<{ path: string; name: string; error: string | null } | null>(null);
   const noticeSignal = signal<string | null>(null);
   // Bumped when cached page paths become invalid (e.g. filename encoding change).
@@ -151,10 +188,8 @@ export function createReaderStore(host: ReaderHost) {
   let searchToken = 0;
   let epubLinks = new Map<number, EpubLink[]>();
   let epubLayoutKey = "";
-  let epubSheet: { width: number; height: number } | null = null;
   let retypesetTimer: ReturnType<typeof setTimeout> | null = null;
   let retypesetSeq = 0;
-  let appliedRenderScale = 2;
   let warmTimer: ReturnType<typeof setTimeout> | null = null;
   let warmSeq = 0;
   const nativeWarmed = new Map<string, number>();
@@ -213,7 +248,8 @@ export function createReaderStore(host: ReaderHost) {
   function runWarm(center: number) {
     const book = untracked(bookSignal);
     const info = untracked(infoSignal);
-    if (!book || !info) return;
+    // GPU-rendered books (EPUB, PDF) rasterize on demand into the GPU cache.
+    if (!book || !info || info.gpuKind) return;
     const seq = ++warmSeq;
     const window = preloadWindow(host.preferences().preloadProfile);
     const visible = untracked(visiblePageList);
@@ -298,16 +334,6 @@ export function createReaderStore(host: ReaderHost) {
 
   let pendingEpub: { locator: string; position: number } | null = null;
 
-  /** Drops cached EPUB page paths so `<Image>` views reload re-rendered pages. */
-  function invalidateEpubPages() {
-    nativeWarmed.clear();
-    batch(() => {
-      pathsSignal.set({});
-      reloadEpochSignal.update((n) => n + 1);
-    });
-    warmAround(untracked(pageSignal), true);
-  }
-
   function persistProgressNow() {
     const book = untracked(() => bookSignal());
     if (!book) return;
@@ -389,11 +415,27 @@ export function createReaderStore(host: ReaderHost) {
 
   function ensureEpubLinks(page: number) {
     const book = untracked(() => bookSignal());
-    if (!book || untracked(() => infoSignal()?.epub == null) || epubLinks.has(page)) return;
-    void book
-      .epubLinks(page)
+    const info = untracked(() => infoSignal());
+    if (!book || !info || epubLinks.has(page)) return;
+    const isEpub = info.epub != null;
+    if (!isEpub && info.format !== "pdf") return;
+    const pending = isEpub ? book.epubLinks(page) : book.pdfLinks(page);
+    void pending
       .then((links) => {
         if (bookSignal() === book) epubLinks.set(page, links);
+      })
+      .catch(() => {});
+  }
+
+  /** Loads the document outline (EPUB contents or PDF bookmarks). */
+  function refreshOutline() {
+    const book = untracked(() => bookSignal());
+    const info = untracked(() => infoSignal());
+    if (!book || !info || (!info.epub && info.format !== "pdf")) return;
+    void book
+      .documentOutline()
+      .then((toc) => {
+        if (bookSignal() === book) epubTocSignal.set(toc);
       })
       .catch(() => {});
   }
@@ -411,7 +453,8 @@ export function createReaderStore(host: ReaderHost) {
 
   function refreshEpubBookmarks() {
     const book = untracked(() => bookSignal());
-    if (!book || untracked(() => infoSignal()?.epub == null)) return;
+    const info = untracked(() => infoSignal());
+    if (!book || !info || (!info.epub && info.format !== "pdf")) return;
     void book
       .epubBookmarks()
       .then((list) => {
@@ -420,24 +463,41 @@ export function createReaderStore(host: ReaderHost) {
       .catch(() => {});
   }
 
-  /** Re-typesets the open EPUB for current preferences and page box (debounced). */
-  function scheduleEpubRetypeset(sheet: { width: number; height: number } | null) {
+  /** Loads per-page stream bands so continuous scroll reads as one column. */
+  function refreshEpubBands() {
+    const book = untracked(() => bookSignal());
+    if (!book || untracked(() => infoSignal()?.epub == null)) return;
+    void book
+      .epubBands()
+      .then((bands) => {
+        if (bookSignal() === book) epubBandsSignal.set(bands);
+      })
+      .catch(() => {});
+  }
+
+  /** Whether spreads pair from page 0, which is when mareader's spine gutter
+   * (`book_layout`) lands on the spine rather than the outer edge. */
+  function epubBookLayout(): boolean {
+    const s = settingsSignal();
+    return (s.layout === "double" || s.layout === "auto") && !s.coverAlone;
+  }
+
+  /** Re-typesets the open EPUB when typography preferences or the spread
+   * gutter change (debounced, keeping the reading anchor). Page geometry is a
+   * fixed card, so window resizes and zoom never re-typeset. */
+  function scheduleEpubRetypeset() {
     const book = untracked(() => bookSignal());
     const info = untracked(() => infoSignal());
     if (!book || !info?.epub) return;
-    if (sheet) epubSheet = sheet;
-    const target = epubSheet;
-    if (!target || target.width < 120 || target.height < 120) return;
     const prefs = host.preferences();
+    const bookLayout = epubBookLayout();
     const key = [
-      Math.round(target.width),
-      Math.round(target.height),
       prefs.epubFontFamily,
       prefs.epubFontSize,
       prefs.epubLineHeight,
       prefs.epubPageMargins,
       prefs.epubTextAlign,
-      prefs.epubTheme === "publisher" ? "pub" : "custom",
+      bookLayout ? "spread" : "single",
     ].join("|");
     if (key === epubLayoutKey) return;
     if (retypesetTimer) clearTimeout(retypesetTimer);
@@ -448,25 +508,26 @@ export function createReaderStore(host: ReaderHost) {
       const seq = ++retypesetSeq;
       const page = untracked(() => pageSignal());
       void current
-        .retypesetEpub(host.preferences(), target.width, target.height, page)
+        .retypesetEpub(host.preferences(), bookLayout, page)
         .then((layout) => {
           if (seq !== retypesetSeq || bookSignal() !== current) return;
+          const changed = layout.generation !== untracked(epubGenerationSignal);
           epubLayoutKey = key;
+          if (!changed) return;
           epubLinks = new Map();
           pageTextBook = null;
           pageTextCache = new Map();
           mountedBlocks.clear();
-          nativeWarmed.clear();
           const infoNow = infoSignal();
           batch(() => {
             if (infoNow) infoSignal.set({ ...infoNow, pageCount: layout.pageCount });
             sizesSignal.set(layout.sizes);
             pageSignal.set(layout.page);
-            pathsSignal.set({});
-            reloadEpochSignal.update((n) => n + 1);
+            epubGenerationSignal.set(layout.generation);
           });
-          warmAround(layout.page, true);
+          ensureEpubLinks(layout.page);
           refreshEpubToc();
+          refreshEpubBands();
           trackEpubPage(layout.page);
         })
         .catch((e) => showNotice(errorMessage(e)));
@@ -520,16 +581,20 @@ export function createReaderStore(host: ReaderHost) {
       });
       epubLinks = new Map();
       epubLayoutKey = "";
-      epubSheet = null;
-      appliedRenderScale = 2;
+      epubGenerationSignal.set(1);
       nativeWarmed.clear();
       hud.reset();
       warmAround(initial, true);
       epubTocSignal.set(info.epub?.toc ?? []);
       if (info.epub) {
         refreshEpubToc();
+        refreshEpubBands();
         trackEpubPage(initial);
         refreshEpubBookmarks();
+      } else if (info.format === "pdf") {
+        refreshOutline();
+        refreshEpubBookmarks();
+        ensureEpubLinks(initial);
       }
       host.onSessionChange();
       void host.refreshRecent();
@@ -579,6 +644,9 @@ export function createReaderStore(host: ReaderHost) {
     warmSeq++;
     nativeWarmed.clear();
     epubLinks = new Map();
+    epubBandsSignal.set([]);
+    linkPreviewSignal.set(null);
+    imageViewerSignal.set(null);
     hud.reset();
     // Never leave the welcome screen stranded in full screen.
     if (host.isFullScreen()) host.setFullScreen(false);
@@ -590,6 +658,7 @@ export function createReaderStore(host: ReaderHost) {
     const info = infoSignal();
     const book = bookSignal();
     if (!info || !book) return;
+    linkPreviewSignal.set(null);
     const fromSpread = currentSpreadIndex();
     const clamped = Math.max(0, Math.min(info.pageCount - 1, Math.round(index)));
     const target = nearestVisiblePage(clamped, visiblePageList(), options?.direction ?? 1);
@@ -605,6 +674,7 @@ export function createReaderStore(host: ReaderHost) {
       ensureEpubLinks(target);
       trackEpubPage(target);
     } else {
+      if (info.format === "pdf") ensureEpubLinks(target);
       scheduleProgressSave();
     }
   }
@@ -612,6 +682,7 @@ export function createReaderStore(host: ReaderHost) {
   function goToSpread(spreadIndex: number, delta: 1 | -1) {
     const list = spreadList();
     if (spreadIndex < 0 || spreadIndex >= list.length) return;
+    linkPreviewSignal.set(null);
     const fromSpread = currentSpreadIndex();
     const spread = list[spreadIndex];
     batch(() => {
@@ -625,6 +696,7 @@ export function createReaderStore(host: ReaderHost) {
       ensureEpubLinks(spread.pages[0]);
       trackEpubPage(spread.pages[0]);
     } else {
+      if (infoSignal()?.format === "pdf") ensureEpubLinks(spread.pages[0]);
       scheduleProgressSave();
     }
     void delta;
@@ -767,24 +839,108 @@ export function createReaderStore(host: ReaderHost) {
     return null;
   }
 
+  /** Character boxes of `line` on `page`, rotated into display space. */
+  function lineChars(page: number, line: number, rotation: number): PositionedChar[] {
+    const block = mountedBlocks.get(page)?.[line];
+    if (!block || block.chars.length === 0) return [];
+    return block.chars.map((c) => ({ ch: c.ch, ...rotateNormRect(c, rotation) }));
+  }
+
+  /** Builds a selection from an ordered pair of caret positions. */
+  function selectionFromRange(page: number, a: TextPosition, b: TextPosition): TextSelection | null {
+    const blocks = mountedBlocks.get(page);
+    if (!blocks) return null;
+    const [from, to] = comparePositions(a, b) <= 0 ? [a, b] : [b, a];
+    const indices: number[] = [];
+    const spans: Record<number, [number, number]> = {};
+    const lines: { text: string; joinsNext: boolean }[] = [];
+    for (let i = from.line; i <= to.line; i++) {
+      const block = blocks[i];
+      if (!block) continue;
+      const start = i === from.line ? from.offset : 0;
+      const end = i === to.line ? to.offset : block.chars.length;
+      if (end <= start) continue;
+      indices.push(i);
+      spans[i] = [start, end];
+      const piece = block.chars
+        .slice(start, end)
+        .map((c) => c.ch)
+        .join("");
+      // A partially selected line cannot know it wraps, so only a fully
+      // covered line may rejoin the next without a break.
+      lines.push({ text: piece, joinsNext: block.joinsNext && end >= block.chars.length });
+    }
+    if (indices.length === 0) return null;
+    const text = joinCopiedLines(lines).trim();
+    return text ? { page, indices, spans, text } : null;
+  }
+
+  /** Nearest character caret on `page`, or `null` when the page has no
+   * character boxes (OCR comics). */
+  function caretAtPoint(page: number, rotation: number, nx: number, ny: number): TextPosition | null {
+    const blocks = mountedBlocks.get(page);
+    if (!blocks || blocks.length === 0 || blocks[0].chars.length === 0) return null;
+    const line = blockAtPoint(page, rotation, nx, ny, 0.012);
+    if (line === null) return null;
+    return caretInLine(lineChars(page, line, rotation), line, nx, ny);
+  }
+
+  function selectTextRange(page: number, anchor: TextPosition, focus: TextPosition) {
+    selectionSignal.set(selectionFromRange(page, anchor, focus));
+  }
+
+  /** Double-click: selects the word under the caret. */
+  function selectWordAt(page: number, rotation: number, nx: number, ny: number): boolean {
+    const pos = caretAtPoint(page, rotation, nx, ny);
+    if (!pos) return false;
+    const chars = lineChars(page, pos.line, rotation);
+    const text = chars.map((c) => c.ch).join("");
+    const probe = Math.min(pos.offset, Math.max(0, chars.length - 1));
+    const [start, end] = wordRangeAt(text, probe);
+    const next = selectionFromRange(page, { line: pos.line, offset: start }, { line: pos.line, offset: end });
+    selectionSignal.set(next);
+    return next !== null;
+  }
+
+  /** Triple-click: selects the paragraph (contiguous wrapped lines) on this page. */
+  function selectParagraphAt(page: number, rotation: number, nx: number, ny: number): boolean {
+    const pos = caretAtPoint(page, rotation, nx, ny);
+    const blocks = mountedBlocks.get(page);
+    if (!pos || !blocks) return false;
+    let first = pos.line;
+    while (first > 0 && blocks[first - 1]?.joinsNext) first--;
+    let last = pos.line;
+    while (last + 1 < blocks.length && blocks[last]?.joinsNext) last++;
+    const end = blocks[last]?.chars.length ?? 0;
+    const next = selectionFromRange(page, { line: first, offset: 0 }, { line: last, offset: end });
+    selectionSignal.set(next);
+    return next !== null;
+  }
+
   function selectBlocksInRect(page: number, rotation: number, rect: NormRect) {
     const blocks = mountedBlocks.get(page);
     if (!blocks) return;
     const indices: number[] = [];
-    const parts: string[] = [];
+    const lines: { text: string; joinsNext: boolean }[] = [];
     blocks.forEach((b, i) => {
       if (rectsIntersect(rect, rotateNormRect(b, rotation))) {
         indices.push(i);
-        parts.push(b.text);
+        lines.push({ text: b.text, joinsNext: b.joinsNext });
       }
     });
-    selectionSignal.set(indices.length > 0 ? { page, indices, text: parts.join("\n") } : null);
+    selectionSignal.set(
+      indices.length > 0 ? { page, indices, spans: {}, text: joinCopiedLines(lines) } : null,
+    );
   }
 
   function selectBlock(page: number, index: number) {
     const block = mountedBlocks.get(page)?.[index];
     if (!block) return;
-    selectionSignal.set({ page, indices: [index], text: block.text });
+    if (block.chars.length > 0) {
+      selectionSignal.set(selectionFromRange(page, { line: index, offset: 0 }, { line: index, offset: block.chars.length }));
+      return;
+    }
+    selectionSignal.set({ page, indices: [index], spans: {}, text: block.text });
   }
 
   async function runFind(query: string) {
@@ -838,6 +994,8 @@ export function createReaderStore(host: ReaderHost) {
     currentBook: () => bookSignal(),
     bookInfo: () => infoSignal(),
     isEpub: () => infoSignal()?.epub != null,
+    isPdf: () => infoSignal()?.format === "pdf",
+    refreshOutline,
     isLoading: () => loadingSignal(),
     loadError: () => errorSignal(),
     currentPage: () => pageSignal(),
@@ -891,11 +1049,35 @@ export function createReaderStore(host: ReaderHost) {
     flushProgressSave,
     saveEpubProgress,
     epubFootnote: () => epubFootnoteSignal(),
-    setEpubFootnote: (text: string | null) => {
-      if ((untracked(epubFootnoteSignal) === null) !== (text === null)) {
+    setEpubFootnote: (note: EpubFootnote | null) => {
+      if ((untracked(epubFootnoteSignal) === null) !== (note === null)) {
         animatePresence({ enter: motion.popover });
       }
-      epubFootnoteSignal.set(text);
+      epubFootnoteSignal.set(note);
+    },
+    /** Per-page stream bands for gapless EPUB continuous scroll. */
+    epubBands: () => epubBandsSignal(),
+    linkPreview: () => linkPreviewSignal(),
+    showLinkPreview: (preview: LinkPreview | null) => linkPreviewSignal.set(preview),
+    imageViewer: () => imageViewerSignal(),
+    closeImageViewer: () => {
+      if (untracked(imageViewerSignal) !== null) animatePresence({ enter: motion.overlay });
+      imageViewerSignal.set(null);
+    },
+    /** Opens the EPUB illustration under `(nx, ny)` in the full-size viewer.
+     * Resolves `true` when a picture was found there. */
+    openEpubPictureAt: async (page: number, nx: number, ny: number): Promise<boolean> => {
+      const book = bookSignal();
+      if (!book || !infoSignal()?.epub) return false;
+      try {
+        const picture = await book.epubPictureAt(page, nx, ny);
+        if (!picture) return false;
+        animatePresence({ enter: motion.overlay });
+        imageViewerSignal.set({ path: picture.path, width: picture.width, height: picture.height });
+        return true;
+      } catch {
+        return false;
+      }
     },
     epubChapterTitle: () => epubChapterSignal(),
     epubBookmarks: () => epubBookmarksSignal(),
@@ -904,13 +1086,17 @@ export function createReaderStore(host: ReaderHost) {
     refreshEpubBookmarks,
     addEpubBookmark: () => {
       const book = bookSignal();
+      const info = infoSignal();
       const page = pageSignal();
-      if (!book || !infoSignal()?.epub) return;
-      void book
-        .epubAnchor(page)
+      if (!book || !info || (!info.epub && info.format !== "pdf")) return;
+      // EPUBs bookmark a stable text anchor; PDFs bookmark the page itself.
+      const locator = info.epub
+        ? book.epubAnchor(page)
+        : Promise.resolve<string | null>(`page:${page}`);
+      void locator
         .then(async (anchor) => {
           if (!anchor) return;
-          const chapter = epubChapterSignal();
+          const chapter = info.epub ? epubChapterSignal() : "";
           const label = chapter ? `${chapter} · p. ${page + 1}` : `Page ${page + 1}`;
           await book.addEpubBookmark(label, anchor, page, page);
           refreshEpubBookmarks();
@@ -931,9 +1117,12 @@ export function createReaderStore(host: ReaderHost) {
       if (!links) return null;
       return links.find((l) => nx >= l.x && nx <= l.x + l.width && ny >= l.y && ny <= l.y + l.height) ?? null;
     },
-    activateEpubLink: (link: EpubLink) => {
+    activateEpubLink: (link: EpubLink, at?: { x: number; y: number }) => {
+      linkPreviewSignal.set(null);
       if (link.kind === "note") {
-        epubFootnoteSignal.set(link.text);
+        const point = at ?? { x: 0, y: 0 };
+        if ((untracked(epubFootnoteSignal) === null)) animatePresence({ enter: motion.popover });
+        epubFootnoteSignal.set({ text: link.text, targetPage: link.targetPage, x: point.x, y: point.y });
       } else if (link.kind === "page" && link.targetPage >= 0) {
         store.goToPage(link.targetPage);
       } else if (link.kind === "external" && /^https?:\/\//i.test(link.url)) {
@@ -941,22 +1130,14 @@ export function createReaderStore(host: ReaderHost) {
       }
     },
     scheduleEpubRetypeset,
-    refreshEpubRender: invalidateEpubPages,
+    /** EPUB layout generation; changes when typography re-typesets the book. */
+    epubGeneration: () => epubGenerationSignal(),
+    /** Whether the open book renders on the GPU (EPUB or PDF) rather than `<Image>`. */
+    isGpuBook: () => Boolean(infoSignal()?.gpuKind),
 
     // Zoom
     setZoom: (next: number) => {
-      const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
-      zoomSignal.set(clamped);
-      // Re-render EPUB pages at a higher scale while zoomed so vector text stays sharp.
-      const book = bookSignal();
-      if (book && infoSignal()?.epub) {
-        const desired = clamped > 1.25 ? Math.min(4, Math.round(clamped * 2 * 2) / 2) : 2;
-        if (desired !== appliedRenderScale) {
-          appliedRenderScale = desired;
-          book.setRenderScale(desired);
-          invalidateEpubPages();
-        }
-      }
+      zoomSignal.set(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)));
     },
     zoomIn: () => store.setZoom(zoomSignal() * 1.25),
     zoomOut: () => store.setZoom(zoomSignal() / 1.25),
@@ -1081,6 +1262,10 @@ export function createReaderStore(host: ReaderHost) {
     loadPageText,
     displayedBlocks,
     blockAtPoint,
+    caretAtPoint,
+    selectTextRange,
+    selectWordAt,
+    selectParagraphAt,
     selectBlocksInRect,
     selectBlock,
     setTextDragging: (active: boolean) => textDragSignal.set(active),

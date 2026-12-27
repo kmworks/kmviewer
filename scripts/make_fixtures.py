@@ -156,22 +156,34 @@ def make_sample_lzh(dest: str) -> None:
 
 
 def make_text_pdf(dest: str) -> None:
-    """Two-page Helvetica PDF with an embedded text layer (no OCR needed)."""
+    """Two-page Helvetica PDF with text layer, outline, links and a vector box."""
     streams = [
-        b"BT /F1 24 Tf 50 500 Td (HELLO KMVIEWER) Tj ET BT /F1 16 Tf 50 440 Td (THIS IS PAGE ONE) Tj ET",
+        b"BT /F1 24 Tf 50 500 Td (HELLO KMVIEWER) Tj ET "
+        b"BT /F1 16 Tf 50 440 Td (THIS IS PAGE ONE) Tj ET "
+        b"0.2 0.45 0.9 rg 50 340 220 60 re f "
+        b"BT /F1 12 Tf 50 300 Td (Jump to chapter two or visit example.com) Tj ET",
         b"BT /F1 20 Tf 40 520 Td (SECOND) Tj ( CHAPTER) Tj ET BT /F1 14 Tf 40 470 Td (NOTHING TO SEE) Tj ET",
     ]
     kids = " ".join(f"{4 + i * 2} 0 R" for i in range(len(streams)))
+    annots = 4 + len(streams) * 2  # first object after catalog/pages/font/page pairs
     objs = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Catalog /Pages 2 0 R /Outlines {annots} 0 R >>".encode(),
         f"<< /Type /Pages /Kids [{kids}] /Count {len(streams)} >>".encode(),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
     for i, stream in enumerate(streams):
+        extra = f" /Annots [{annots + 3} 0 R {annots + 4} 0 R]" if i == 0 else ""
         objs.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + i * 2} 0 R >>".encode()
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + i * 2} 0 R{extra} >>".encode()
         )
         objs.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+    objs += [
+        f"<< /Type /Outlines /First {annots + 1} 0 R /Last {annots + 2} 0 R /Count 2 >>".encode(),
+        f"<< /Title (Chapter One) /Parent {annots} 0 R /Next {annots + 2} 0 R /Dest [4 0 R /Fit] >>".encode(),
+        f"<< /Title (Second Chapter) /Parent {annots} 0 R /Prev {annots + 1} 0 R /Dest [6 0 R /Fit] >>".encode(),
+        b"<< /Type /Annot /Subtype /Link /Rect [45 492 220 524] /Dest [6 0 R /Fit] >>",
+        b"<< /Type /Annot /Subtype /Link /Rect [45 432 220 456] /A << /S /URI /URI (https://example.com/) >> >>",
+    ]
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
     for i, body in enumerate(objs, start=1):

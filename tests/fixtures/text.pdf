@@ -1,6 +1,6 @@
 %PDF-1.4
 1 0 obj
-<< /Type /Catalog /Pages 2 0 R >>
+<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>
 endobj
 2 0 obj
 << /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
@@ -9,12 +9,12 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
 endobj
 4 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [11 0 R 12 0 R] >>
 endobj
 5 0 obj
-<< /Length 93 >>
+<< /Length 200 >>
 stream
-BT /F1 24 Tf 50 500 Td (HELLO KMVIEWER) Tj ET BT /F1 16 Tf 50 440 Td (THIS IS PAGE ONE) Tj ET
+BT /F1 24 Tf 50 500 Td (HELLO KMVIEWER) Tj ET BT /F1 16 Tf 50 440 Td (THIS IS PAGE ONE) Tj ET 0.2 0.45 0.9 rg 50 340 220 60 re f BT /F1 12 Tf 50 300 Td (Jump to chapter two or visit example.com) Tj ET
 endstream
 endobj
 6 0 obj
@@ -26,18 +26,38 @@ stream
 BT /F1 20 Tf 40 520 Td (SECOND) Tj ( CHAPTER) Tj ET BT /F1 14 Tf 40 470 Td (NOTHING TO SEE) Tj ET
 endstream
 endobj
+8 0 obj
+<< /Type /Outlines /First 9 0 R /Last 10 0 R /Count 2 >>
+endobj
+9 0 obj
+<< /Title (Chapter One) /Parent 8 0 R /Next 10 0 R /Dest [4 0 R /Fit] >>
+endobj
+10 0 obj
+<< /Title (Second Chapter) /Parent 8 0 R /Prev 9 0 R /Dest [6 0 R /Fit] >>
+endobj
+11 0 obj
+<< /Type /Annot /Subtype /Link /Rect [45 492 220 524] /Dest [6 0 R /Fit] >>
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Link /Rect [45 432 220 456] /A << /S /URI /URI (https://example.com/) >> >>
+endobj
 xref
-0 8
+0 13
 0000000000 65535 f 
 0000000009 00000 n 
-0000000058 00000 n 
-0000000121 00000 n 
-0000000191 00000 n 
-0000000317 00000 n 
-0000000460 00000 n 
-0000000586 00000 n 
+0000000074 00000 n 
+0000000137 00000 n 
+0000000207 00000 n 
+0000000357 00000 n 
+0000000608 00000 n 
+0000000734 00000 n 
+0000000881 00000 n 
+0000000953 00000 n 
+0000001041 00000 n 
+0000001132 00000 n 
+0000001224 00000 n 
 trailer
-<< /Size 8 /Root 1 0 R >>
+<< /Size 13 /Root 1 0 R >>
 startxref
-733
+1342
 %%EOF

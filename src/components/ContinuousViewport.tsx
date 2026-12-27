@@ -28,7 +28,14 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
     return Math.round(vw * (pct / 100));
   };
 
-  const pageGap = () => Math.max(0, preferences().webtoonPageGap);
+  // EPUB pages show only their text band, laid edge to edge like mareader's
+  // stream, so the book reads as one column with no blank page margins.
+  const bandFor = (page: number) => {
+    if (!r.isEpub() || r.settings().rotation !== 0) return null;
+    const band = r.epubBands()[page];
+    return band && band.width > 0 && band.height > 0 ? band : null;
+  };
+  const pageGap = () => (r.isEpub() ? 0 : Math.max(0, preferences().webtoonPageGap));
 
   const metrics = computed(() => {
     const pages = r.visiblePages();
@@ -36,17 +43,28 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
     const gap = pageGap();
     const sizes = r.pageSizes();
     const rotation = r.settings().rotation;
+    const bands = r.epubBands();
     const count = pages.length;
     const offsets = new Array<number>(count);
     const heights = new Array<number>(count);
     let y = 0;
     for (let i = 0; i < count; i++) {
-      const aspect = rotatedAspect(sizes[pages[i]], rotation, DEFAULT_ASPECT);
-      const h = width > 0 ? width / aspect : 0;
+      const page = pages[i];
+      const band = bandFor(page);
+      const size = sizes[page];
+      // Fit the whole card to `width` (so stream type matches paged type),
+      // then show only the band's slice of it.
+      const h =
+        band && size && size.width > 0 && size.height > 0
+          ? width * ((size.height * band.height) / size.width)
+          : width > 0
+            ? width / rotatedAspect(size, rotation, DEFAULT_ASPECT)
+            : 0;
       offsets[i] = y;
       heights[i] = h;
       y += h + (i + 1 < count ? gap : 0);
     }
+    void bands;
     const posOf = new Map<number, number>();
     pages.forEach((p, i) => posOf.set(p, i));
     return { pages, posOf, count, offsets, heights, total: y };
@@ -125,10 +143,6 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
       onLayout={(e) => {
         const { width, height } = e.bounds.size;
         viewport.set({ width, height });
-        if (r.isEpub() && width > 0 && height > 0) {
-          const pct = Math.min(100, Math.max(50, preferences().webtoonPageWidth));
-          r.scheduleEpubRetypeset({ width: Math.round(width * (pct / 100)), height });
-        }
       }}
       onPress={onPress}
     >
@@ -156,10 +170,16 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
           {(index) => {
             const pos = () => metrics().posOf.get(index()) ?? 0;
             const isLast = () => pos() >= metrics().count - 1;
+            const band = () => bandFor(index());
+            const rowWidth = () => {
+              const w = columnWidth();
+              const b = band();
+              return w > 0 && b ? Math.round(w * b.width) : w || "100%";
+            };
             return (
               <View
                 style={{
-                  width: columnWidth() || "100%",
+                  width: rowWidth(),
                   height: Math.max(1, metrics().heights[pos()] ?? 1),
                   marginBottom: isLast() ? 0 : pageGap(),
                 }}
@@ -172,9 +192,12 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
                   fade={false}
                   interactive={true}
                   multiply={multiply()}
+                  displayHeight={metrics().heights[pos()] ?? 0}
+                  zoom={zoomScale()}
+                  band={bandFor(index())}
                   class="size-full"
                 />
-                <PageTextLayer index={index()} rotation={r.settings().rotation} />
+                <PageTextLayer index={index()} rotation={r.settings().rotation} band={bandFor(index())} />
               </View>
             );
           }}

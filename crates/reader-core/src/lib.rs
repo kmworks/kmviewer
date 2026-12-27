@@ -26,6 +26,23 @@ pub struct ComicInfoData {
     pub right_to_left: Option<bool>,
 }
 
+/// One character of a line, in normalized page coordinates (`0..1`, origin at
+/// the top-left of the unrotated page).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TextChar {
+    /// The character itself (a single grapheme in most cases).
+    pub ch: String,
+    /// Left edge (0..1).
+    pub x: f64,
+    /// Top edge (0..1).
+    pub y: f64,
+    /// Width (0..1).
+    pub width: f64,
+    /// Height (0..1).
+    pub height: f64,
+}
+
 /// One line of text on a page, in normalized page coordinates (`0..1`, origin
 /// at the top-left of the unrotated page).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
@@ -41,6 +58,14 @@ pub struct TextBlock {
     pub width: f64,
     /// Height (0..1).
     pub height: f64,
+    /// Per-character boxes when the source provides them (EPUB, PDF text);
+    /// empty for OCR lines. Enables word- and character-level selection.
+    #[serde(default)]
+    pub chars: Vec<TextChar>,
+    /// Whether this line wraps into the next one of the same paragraph, so a
+    /// copy joins them without a line break (and drops a trailing hyphen).
+    #[serde(default)]
+    pub joins_next: bool,
 }
 
 /// Text blocks of one page.

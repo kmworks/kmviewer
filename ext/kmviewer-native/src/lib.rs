@@ -3,6 +3,7 @@
 //! reading progress and recent books.
 
 mod epub_book;
+mod gpu_page;
 mod ocr;
 
 use kmviewer_archive as archive;
@@ -29,7 +30,11 @@ const MAX_CACHE_BYTES: u64 = 512 * 1024 * 1024;
 /// What the nshm exports to TSX, imported from `kmviewer-native`.
 #[native_module("kmviewer-native")]
 fn native(registry: &mut Registry) {
-    registry.module::<Comic>().class::<ComicBook>();
+    use nsh_gpu::GpuRegistry;
+    registry
+        .module::<Comic>()
+        .class::<ComicBook>()
+        .gpu_renderer(gpu_page::RENDERER_NAME, gpu_page::RasterPageRenderer::new);
 }
 
 /// Page turning direction.
@@ -523,6 +528,23 @@ pub struct BookInfo {
     pub epub: Option<EpubManifest>,
     /// Saved EPUB anchor (`"block:offset"`) to resume at, if any.
     pub initial_locator: Option<String>,
+    /// GPU raster source id for `<GpuPage>` (`0` for image comics shown by `<Image>`).
+    pub gpu_source_id: u64,
+    /// How pages are drawn: `"epub"`, `"pdf"`, or `""` for `<Image>` comics.
+    pub gpu_kind: String,
+}
+
+/// A normalized box (`0..1`, top-left origin) on a rendered page.
+#[derive(Debug, Clone, Copy, PartialEq, JsObject)]
+pub struct MediaRect {
+    /// Left edge (0–1).
+    pub x: f64,
+    /// Top edge (0–1).
+    pub y: f64,
+    /// Width (0–1).
+    pub width: f64,
+    /// Height (0–1).
+    pub height: f64,
 }
 
 /// One flattened table-of-contents entry of an EPUB.
@@ -915,8 +937,10 @@ pub struct ComicBook {
     /// Bumped whenever cached pages are invalidated (e.g. filename encoding change).
     content_epoch: Arc<AtomicU64>,
     epub: Option<Arc<epub_book::EpubBook>>,
-    /// EPUB render scale × 100 (raised while zoomed for crisp vector text).
-    render_scale: Arc<AtomicU64>,
+    pdf: Option<Arc<archive::PdfDocument>>,
+    /// Registered GPU raster source (`0` for image comics).
+    gpu_source_id: u64,
+    gpu_kind: &'static str,
 }
 
 impl Drop for ComicBook {
@@ -924,6 +948,7 @@ impl Drop for ComicBook {
         // Closing the channel ends the prefetch worker.
         let (dead_tx, _) = channel();
         self.prefetch_tx = dead_tx;
+        gpu_page::unregister_source(self.gpu_source_id);
     }
 }
 
@@ -935,33 +960,18 @@ impl ComicBook {
         self.info.clone()
     }
 
-    /// Extracts page `index` if needed and resolves with its local path and
-    /// pixel size. Does not re-center background prefetching, so neighbor and
-    /// thumbnail loads never cancel an active prefetch window.
+    /// Extracts image-comic page `index` if needed and resolves with its local
+    /// path and pixel size. EPUB and PDF pages render directly on the GPU and
+    /// have no file path. Does not re-center background prefetching, so
+    /// neighbor and thumbnail loads never cancel an active prefetch window.
     pub async fn load_page(this: Instance<Self>, index: u32) -> Result<LoadedPage, String> {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, sizes, epub, scale100) = this.with(|book| {
-            (
-                book.current_archive(),
-                book.sizes.clone(),
-                book.epub.clone(),
-                book.render_scale.load(Ordering::Relaxed),
-            )
-        });
-        if let Some(epub) = epub {
-            let theme = epub.current_theme();
-            let scale = (scale100 as f32 / 100.0).max(epub_book::BASE_SCALE);
-            let page = blocking(move || epub.render_page(index as usize, scale, theme))
-                .await
-                .map_err(|e| format!("Failed to render page {}: {e}", index + 1))??;
-            return Ok(LoadedPage {
-                index,
-                path: page.path.to_string_lossy().into_owned(),
-                width: page.width,
-                height: page.height,
-            });
+        let (archive, sizes, gpu_kind) =
+            this.with(|book| (book.current_archive(), book.sizes.clone(), book.gpu_kind));
+        if !gpu_kind.is_empty() {
+            return Err("Page renders on the GPU and has no image file".to_owned());
         }
         extract_page_with_sizes(archive, sizes, index).await
     }
@@ -980,7 +990,7 @@ impl ComicBook {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, sizes, tx, gen_epoch, content_epoch, epub, scale100) = this.with(|book| {
+        let (archive, sizes, tx, gen_epoch, content_epoch, gpu_kind) = this.with(|book| {
             book.schedule_prefetch(center as usize, before as usize, after as usize);
             (
                 book.current_archive(),
@@ -988,8 +998,7 @@ impl ComicBook {
                 book.prefetch_tx.clone(),
                 book.prefetch_gen.clone(),
                 book.content_epoch.clone(),
-                book.epub.clone(),
-                book.render_scale.load(Ordering::Relaxed),
+                book.gpu_kind,
             )
         });
         let _ = tx.send(PrefetchRequest {
@@ -1006,25 +1015,9 @@ impl ComicBook {
             .take(MAX_PREFETCH_REACH * 2 + 4)
             .collect();
 
-        if let Some(epub) = epub {
-            let theme = epub.current_theme();
-            let scale = (scale100 as f32 / 100.0).max(epub_book::BASE_SCALE);
-            return blocking(move || {
-                let mut out = Vec::with_capacity(wanted.len());
-                for index in wanted {
-                    if let Ok(page) = epub.render_page(index as usize, scale, theme) {
-                        out.push(LoadedPage {
-                            index,
-                            path: page.path.to_string_lossy().into_owned(),
-                            width: page.width,
-                            height: page.height,
-                        });
-                    }
-                }
-                Ok(out)
-            })
-            .await
-            .map_err(|e| format!("Failed to warm EPUB pages: {e}"))?;
+        // GPU-rendered books rasterize on demand into the GPU page cache.
+        if !gpu_kind.is_empty() {
+            return Ok(Vec::new());
         }
 
         let count = archive.page_count() as u32;
@@ -1130,16 +1123,26 @@ impl ComicBook {
         if this.is_disposed() {
             return Err("Book is closed".to_owned());
         }
-        let (archive, book_cache, epub) = this.with(|book| {
+        let (archive, book_cache, epub, pdf) = this.with(|book| {
             (
                 book.current_archive(),
                 book.book_cache.clone(),
                 book.epub.clone(),
+                book.pdf.clone(),
             )
         });
-        let blocks = blocking(move || match epub {
-            Some(epub) => Ok(epub.page_lines(index as usize)),
-            None => page_text_blocks(&archive, &book_cache, index),
+        let blocks = blocking(move || match (epub, pdf) {
+            (Some(epub), _) => Ok(epub.page_lines(index as usize)),
+            // Read the PDF text layer directly so glyph boxes are never stale.
+            (None, Some(pdf)) => {
+                let blocks = pdf.page_text(index as usize);
+                if !blocks.is_empty() || !ocr::available() {
+                    Ok(blocks)
+                } else {
+                    page_text_blocks(&archive, &book_cache, index)
+                }
+            }
+            (None, None) => page_text_blocks(&archive, &book_cache, index),
         })
         .await
         .map_err(|e| format!("Text recognition failed: {e}"))??;
@@ -1358,6 +1361,54 @@ impl ComicBook {
             .map_err(|e| format!("Failed to read EPUB links: {e}"))
     }
 
+    /// Clickable links on PDF page `index` (normalized top-left rects; empty
+    /// for other formats).
+    pub async fn pdf_links(this: Instance<Self>, index: u32) -> Result<Vec<EpubLink>, String> {
+        let pdf = this.with(|book| book.pdf.clone());
+        let Some(pdf) = pdf else {
+            return Ok(Vec::new());
+        };
+        blocking(move || {
+            pdf.page_links(index as usize)
+                .into_iter()
+                .map(|l| EpubLink {
+                    x: l.x,
+                    y: l.y,
+                    width: l.width,
+                    height: l.height,
+                    kind: l.kind.to_owned(),
+                    target_page: l.target_page,
+                    text: String::new(),
+                    url: l.url,
+                })
+                .collect()
+        })
+        .await
+        .map_err(|e| format!("Failed to read PDF links: {e}"))
+    }
+
+    /// Document outline (PDF bookmarks or EPUB contents) flattened with depth
+    /// and resolved page indices; empty when the document has none.
+    pub async fn document_outline(this: Instance<Self>) -> Result<Vec<EpubTocItem>, String> {
+        let (epub, pdf) = this.with(|book| (book.epub.clone(), book.pdf.clone()));
+        blocking(move || match (epub, pdf) {
+            (Some(epub), _) => epub.toc(),
+            (None, Some(pdf)) => pdf
+                .outline()
+                .into_iter()
+                .map(|o| EpubTocItem {
+                    label: o.label,
+                    depth: o.depth,
+                    chapter: o.page,
+                    fragment: String::new(),
+                })
+                .collect(),
+            (None, None) => Vec::new(),
+        })
+        .await
+        .map_err(|e| format!("Failed to read document outline: {e}"))
+    }
+
     /// Anchor (`"block:offset"`) of rendered EPUB page `page` for progress saving.
     pub async fn epub_anchor(this: Instance<Self>, page: u32) -> Result<Option<String>, String> {
         let epub = this.with(|book| book.epub.clone());
@@ -1392,30 +1443,112 @@ impl ComicBook {
             .map_err(|e| format!("Failed to read chapter title: {e}"))
     }
 
-    /// Updates the in-memory EPUB reading theme (`"publisher"`, `"day"`,
-    /// `"sepia"`, `"night"`) used for subsequent page renders.
-    pub fn set_epub_theme(&self, theme: String) {
-        if let Some(epub) = &self.epub {
-            epub.set_theme(&theme);
-        }
+    /// Normalized boxes of pictures and colour emoji on EPUB page `index`
+    /// that the GPU page pass leaves untoned.
+    pub async fn epub_page_media(
+        this: Instance<Self>,
+        index: u32,
+    ) -> Result<Vec<MediaRect>, String> {
+        let epub = this.with(|book| book.epub.clone());
+        let Some(epub) = epub else {
+            return Ok(Vec::new());
+        };
+        blocking(move || {
+            epub.page_media(index as usize)
+                .into_iter()
+                .map(|[x, y, width, height]| MediaRect {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                    width: f64::from(width),
+                    height: f64::from(height),
+                })
+                .collect()
+        })
+        .await
+        .map_err(|e| format!("Failed to read EPUB media boxes: {e}"))
     }
 
-    /// Sets the EPUB render scale (1–4) so zoomed-in text re-renders sharply.
-    pub fn set_render_scale(&self, scale: f64) {
-        if self.epub.is_none() || !scale.is_finite() {
-            return;
-        }
-        let clamped = (scale.clamp(1.0, 4.0) * 100.0).round() as u64;
-        self.render_scale.store(clamped, Ordering::Relaxed);
+    /// Normalized stream band of every EPUB page, for gapless continuous scroll.
+    pub async fn epub_bands(this: Instance<Self>) -> Result<Vec<MediaRect>, String> {
+        let epub = this.with(|book| book.epub.clone());
+        let Some(epub) = epub else {
+            return Ok(Vec::new());
+        };
+        blocking(move || {
+            epub.bands()
+                .into_iter()
+                .map(|[x, y, width, height]| MediaRect {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                    width: f64::from(width),
+                    height: f64::from(height),
+                })
+                .collect()
+        })
+        .await
+        .map_err(|e| format!("Failed to read EPUB stream bands: {e}"))
     }
 
-    /// Re-typesets an EPUB for new preferences and page box (`width` × `height`
-    /// points), keeping `current_page`'s anchor.
+    /// Extracts the EPUB illustration under normalized point `(x, y)` on page
+    /// `index` to a cached PNG for the full-size image viewer, or `null` when
+    /// no picture sits there.
+    pub async fn epub_picture_at(
+        this: Instance<Self>,
+        index: u32,
+        x: f64,
+        y: f64,
+    ) -> Result<Option<LoadedPage>, String> {
+        let (epub, book_cache) = this.with(|book| (book.epub.clone(), book.book_cache.clone()));
+        let Some(epub) = epub else {
+            return Ok(None);
+        };
+        blocking(move || {
+            const MAX_SIDE: u32 = 2048;
+            let Some((width, height, rgba)) =
+                epub.picture_at(index as usize, x as f32, y as f32, MAX_SIDE)
+            else {
+                return Ok(None);
+            };
+            let dir = book_cache.join("pictures");
+            std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create folder: {e}"))?;
+            let dest = dir.join(format!("p{index:05}-{width}x{height}.png"));
+            if !dest.is_file() {
+                let mut buf = Vec::new();
+                let encoder = image::codecs::png::PngEncoder::new_with_quality(
+                    &mut buf,
+                    image::codecs::png::CompressionType::Fast,
+                    image::codecs::png::FilterType::Adaptive,
+                );
+                image::ImageEncoder::write_image(
+                    encoder,
+                    &rgba,
+                    width,
+                    height,
+                    image::ExtendedColorType::Rgba8,
+                )
+                .map_err(|e| format!("Could not encode picture: {e}"))?;
+                let tmp = dest.with_extension("png.tmp");
+                std::fs::write(&tmp, buf).map_err(|e| format!("Could not save picture: {e}"))?;
+                let _ = std::fs::rename(&tmp, &dest);
+            }
+            Ok(Some(LoadedPage {
+                index,
+                path: dest.to_string_lossy().into_owned(),
+                width,
+                height,
+            }))
+        })
+        .await
+        .map_err(|e| format!("Failed to read EPUB picture: {e}"))?
+    }
+
+    /// Re-typesets an EPUB for new typography preferences and spread gutter
+    /// (`book_layout`), keeping `current_page`'s reading anchor. Page geometry
+    /// is a fixed card, so viewport size never triggers re-typesetting.
     pub async fn retypeset_epub(
         this: Instance<Self>,
         prefs: AppPreferences,
-        width: f64,
-        height: f64,
+        book_layout: bool,
         current_page: u32,
     ) -> Result<EpubRelayout, String> {
         if this.is_disposed() {
@@ -1425,8 +1558,7 @@ impl ComicBook {
             .with(|book| book.epub.clone())
             .ok_or_else(|| "Not an EPUB book".to_owned())?;
         let ((page, count, sizes), generation) = blocking(move || {
-            let result =
-                epub.retypeset(&prefs, (width as f32, height as f32), current_page as usize);
+            let result = epub.retypeset(&prefs, book_layout, current_page as usize);
             (result, epub.generation())
         })
         .await
@@ -1750,12 +1882,40 @@ impl ComicBook {
         )?);
         archive.validate_access()?;
         let prefs: AppPreferences = store::preferences().into();
-        let epub = if archive.is_epub_reader() {
+        let saved = store::progress_for(&key);
+        let first_open = saved.is_none();
+        let is_epub = archive.is_epub_reader();
+        let mut settings: ReaderSettings = saved
+            .as_ref()
+            .map(|p| {
+                StoredSettings {
+                    direction: p.direction.clone(),
+                    layout: p.layout.clone(),
+                    fit: p.fit.clone(),
+                    cover_alone: p.cover_alone,
+                    rotation: p.rotation,
+                    spread_offset: p.spread_offset,
+                    hidden_pages: p.hidden_pages.clone(),
+                }
+                .into()
+            })
+            .unwrap_or_else(|| store::defaults().into());
+        // EPUB spreads pair from page 0 (`[0,1]`, `[2,3]`) like mareader, so the
+        // book-layout gutter sits at the spine rather than the outer edge.
+        if first_open && is_epub {
+            settings.cover_alone = false;
+        }
+        let book_layout = matches!(settings.layout, LayoutMode::Double | LayoutMode::Auto)
+            && !settings.cover_alone;
+        let epub = if is_epub {
+            let language = archive
+                .epub()
+                .and_then(|(pkg, _)| pkg.metadata.language.clone());
             Some(Arc::new(epub_book::EpubBook::open(
                 &path,
-                &book_cache,
                 &prefs,
-                epub_book::DEFAULT_SHEET,
+                language.as_deref(),
+                book_layout,
             )?))
         } else {
             None
@@ -1783,7 +1943,6 @@ impl ComicBook {
             .unwrap_or_else(|| display_title(&path));
         let format = archive.format().to_owned();
 
-        let saved = store::progress_for(&key);
         let saved_locator = saved.as_ref().and_then(|p| p.locator.clone());
         let initial_page = saved_locator
             .as_deref()
@@ -1795,42 +1954,39 @@ impl ComicBook {
             .as_ref()
             .and_then(|b| b.anchor(initial_page as usize))
             .or(saved_locator);
-        let first_open = saved.is_none();
-        let mut settings: ReaderSettings = saved
-            .map(|p| {
-                StoredSettings {
-                    direction: p.direction,
-                    layout: p.layout,
-                    fit: p.fit,
-                    cover_alone: p.cover_alone,
-                    rotation: p.rotation,
-                    spread_offset: p.spread_offset,
-                    hidden_pages: p.hidden_pages,
-                }
-                .into()
-            })
-            .unwrap_or_else(|| store::defaults().into());
-
-        let sizes: Vec<PageSize> = match &epub {
-            Some(book) => book
+        // PDFs rasterize on the GPU at any scale; sizes stay in PDF points so
+        // zoom re-rasterizes sharply instead of stretching a fixed bitmap.
+        let pdf = if archive.format() == "pdf" {
+            Some(Arc::new(archive::PdfDocument::open(
+                &path,
+                password.as_deref(),
+            )?))
+        } else {
+            None
+        };
+        let sizes: Vec<PageSize> = match (&epub, &pdf) {
+            (Some(book), _) => book
                 .sizes()
                 .into_iter()
                 .map(|(width, height)| PageSize { width, height })
                 .collect(),
-            None => initial_sizes(&archive, &book_cache, count),
+            (None, Some(doc)) => doc
+                .sizes()
+                .iter()
+                .map(|&(w, h)| PageSize {
+                    width: w.round().max(1.0) as u32,
+                    height: h.round().max(1.0) as u32,
+                })
+                .collect(),
+            (None, None) => initial_sizes(&archive, &book_cache, count),
         };
         let cover_path = match extract_epub_cover(&archive, &book_cache) {
             Some(path) => path,
-            None => match &epub {
-                Some(book) => book
-                    .render_page(0, 1.0, epub_book::EpubTheme::from_id(&prefs.epub_theme))
-                    .map(|p| p.path.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                None => match archive.extract_page(0) {
-                    Ok(p) => p.path.to_string_lossy().into_owned(),
-                    Err(e) if is_password_error(&e) => return Err(e),
-                    Err(_) => String::new(),
-                },
+            None if epub.is_some() => String::new(),
+            None => match archive.extract_page(0) {
+                Ok(p) => p.path.to_string_lossy().into_owned(),
+                Err(e) if is_password_error(&e) => return Err(e),
+                Err(_) => String::new(),
             },
         };
         // On first open, honor ComicInfo.xml / OPF reading direction (skipped
@@ -1890,44 +2046,29 @@ impl ComicBook {
         let prefetch_gen = Arc::new(AtomicU64::new(0));
         let content_epoch = Arc::new(AtomicU64::new(0));
         let (tx, rx) = channel::<PrefetchRequest>();
+        let (gpu_source_id, gpu_kind) = match (&epub, &pdf) {
+            (Some(book), _) => (
+                gpu_page::register_source(gpu_page::PageSource::Epub(book.clone())),
+                "epub",
+            ),
+            (None, Some(doc)) => (
+                gpu_page::register_source(gpu_page::PageSource::Pdf(doc.clone())),
+                "pdf",
+            ),
+            (None, None) => (0, ""),
+        };
         let worker_archive = Arc::new(std::sync::RwLock::new(archive.clone()));
         let worker_archive_handle = worker_archive.clone();
-        let worker_epub = epub.clone();
-        let worker_scale = Arc::new(AtomicU64::new(200));
-        let worker_scale_handle = worker_scale.clone();
         let worker_sizes = Arc::new(std::sync::Mutex::new(sizes.clone()));
         let worker_sizes_out = worker_sizes.clone();
         let worker_gen = prefetch_gen.clone();
         let worker_content = content_epoch.clone();
         std::thread::spawn(move || {
             let mut warmed: HashSet<(u64, usize)> = HashSet::new();
-            let mut warmed_epub: HashSet<(String, usize)> = HashSet::new();
             while let Ok(mut req) = rx.recv() {
                 // Coalesce queued requests to the latest one.
                 while let Ok(next) = rx.try_recv() {
                     req = next;
-                }
-                if let Some(epub) = &worker_epub {
-                    let theme = epub.current_theme();
-                    let scale = (worker_scale_handle.load(Ordering::Relaxed) as f32 / 100.0)
-                        .max(epub_book::BASE_SCALE);
-                    let key = format!(
-                        "{}:{}:{}",
-                        epub.generation(),
-                        theme.id,
-                        (scale * 100.0).round() as u32
-                    );
-                    let count = epub.page_count();
-                    for index in prefetch_order(req.center, count, req.before, req.after) {
-                        if worker_gen.load(Ordering::Relaxed) != req.epoch {
-                            break;
-                        }
-                        if !warmed_epub.insert((key.clone(), index)) {
-                            continue;
-                        }
-                        let _ = epub.render_page(index, scale, theme);
-                    }
-                    continue;
                 }
                 let archive = worker_archive_handle
                     .read()
@@ -1970,6 +2111,8 @@ impl ComicBook {
             sizes,
             epub: epub_manifest,
             initial_locator,
+            gpu_source_id,
+            gpu_kind: gpu_kind.to_owned(),
         };
         Ok(Self {
             info,
@@ -1979,7 +2122,9 @@ impl ComicBook {
             archive: worker_archive,
             sizes: worker_sizes_out,
             epub,
-            render_scale: worker_scale,
+            pdf,
+            gpu_source_id,
+            gpu_kind,
             prefetch_gen,
             prefetch_tx: tx,
             content_epoch,

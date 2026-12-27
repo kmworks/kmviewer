@@ -9,6 +9,7 @@ import { enterMotion } from "../ui/Motion";
 import { curves, motion } from "../ui/tokens";
 import { ContinuousViewport } from "./ContinuousViewport";
 import { EpubContentsSheet } from "./EpubContentsSheet";
+import { FootnoteBubble, ImageViewerOverlay, LinkPreviewCard } from "./EpubOverlays";
 import { FindBar } from "./FindBar";
 import { GoToPageDialog } from "./GoToPageDialog";
 import { PagedViewport } from "./PagedViewport";
@@ -32,8 +33,10 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     });
   });
 
-  // EPUB pages are typeset to the viewport: re-typeset (debounced, keeping the
-  // reading anchor) when the page box, layout or typography preferences change.
+  // EPUB pages use a fixed card: re-typeset (debounced, keeping the reading
+  // anchor) only when typography preferences or the spread gutter change.
+  // Window resizes, zoom and theme switches never re-typeset — themes are
+  // applied live by the GPU page shader.
   effect(() => {
     if (!r.isEpub()) return;
     const p = preferences();
@@ -42,25 +45,9 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     void p.epubLineHeight;
     void p.epubPageMargins;
     void p.epubTextAlign;
-    const layout = r.settings().layout;
-    const double = layout === "double" || layout === "auto";
-    const scrollPct = layout === "continuous" ? Math.min(100, Math.max(50, p.webtoonPageWidth)) / 100 : 1;
-    const { width, height } = size();
-    if (width > 0 && height > 0) {
-      r.scheduleEpubRetypeset({ width: Math.round((double ? width / 2 : width) * scrollPct), height });
-    }
-  });
-
-  // Theme switches only recolor rendered EPUB pages; no re-typesetting needed.
-  effect(() => {
-    const theme = preferences().epubTheme;
-    const book = r.currentBook();
-    if (!r.isEpub() || !book) return;
-    const id = setTimeout(() => {
-      book.setEpubTheme(theme);
-      r.refreshEpubRender();
-    }, 0);
-    return () => clearTimeout(id);
+    void r.settings().layout;
+    void r.settings().coverAlone;
+    r.scheduleEpubRetypeset();
   });
 
   // ⌘C copies the Live Text selection while one exists (menu Copy does the same).
@@ -137,8 +124,16 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         // selection, full screen, and only then closes the book.
         escape: () => {
           if (r.isGoToOpen() || r.isNotesOpen() || r.passwordPrompt() || isSettingsOpenFor(props.windowId)) return;
+          if (r.imageViewer()) {
+            r.closeImageViewer();
+            return;
+          }
           if (r.epubFootnote()) {
             r.setEpubFootnote(null);
+            return;
+          }
+          if (r.linkPreview()) {
+            r.showLinkPreview(null);
             return;
           }
           if (r.isDisplayOpen()) {
@@ -350,27 +345,9 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         </View>
       </If>
 
-      <If when={r.epubFootnote()}>
-        {(note) => (
-          <View
-            style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-            onPress={() => r.setEpubFootnote(null)}
-          >
-            <View
-              testID="epub-footnote"
-              style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "box-none" }}
-            >
-              <View
-                style={enterMotion("rise", { duration: motion.popover })}
-                class="max-w-[520px] flex-row items-start gap-2 rounded-(--radius) border border-border bg-popover px-4 py-3 shadow-lg"
-              >
-                <Text class="flex-1 text-xs leading-relaxed text-popover-foreground">{note()}</Text>
-                <IconButton icon="x" label="Close footnote" variant="ghost" class="size-6" onPress={() => r.setEpubFootnote(null)} />
-              </View>
-            </View>
-          </View>
-        )}
-      </If>
+      <FootnoteBubble />
+      <LinkPreviewCard />
+      <ImageViewerOverlay />
 
       <If when={r.isFindOpen()}>
         <FindBar />
@@ -410,7 +387,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       </If>
 
       <If when={r.isThumbnailsOpen()}>
-        {r.isEpub() ? <EpubContentsSheet /> : <ThumbnailGrid />}
+        {r.isEpub() || r.isPdf() ? <EpubContentsSheet /> : <ThumbnailGrid />}
       </If>
 
       <GoToPageDialog />

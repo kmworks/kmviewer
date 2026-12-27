@@ -119,6 +119,12 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           { label: "Close Book", onSelect: props.onClose },
         ]
       : [
+          ...(r.isPdf()
+            ? [
+                { label: "Add Bookmark", onSelect: r.addEpubBookmark },
+                { type: "separator" as const },
+              ]
+            : []),
           ...(r.currentSpread()?.pages ?? [r.currentPage()]).map((p, _i, all) => ({
             label: all.length > 1 ? `Export Page ${p + 1}…` : "Export Page…",
             onSelect: () => void r.exportPage(p),
@@ -280,6 +286,8 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           )}
           {isEpub() ? (
             <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={epub().onOpenToc} />
+          ) : r.isPdf() ? (
+            <IconButton icon="list" label="Contents (T)" tooltipPlacement="bottom" onPress={r.toggleThumbnails} />
           ) : (
             <IconButton icon="layoutGrid" label="Thumbnail overview (T)" tooltipPlacement="bottom" onPress={r.toggleThumbnails} />
           )}

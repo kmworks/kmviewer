@@ -1,11 +1,21 @@
-import { Image, resource, signal, Text, token, View } from "nsh";
+import { Image, pixelRatio, resource, signal, Text, token, View } from "nsh";
+import type { MediaRect } from "kmviewer-native";
+import { epubPalette, pdfPalette } from "../epub";
 import { useReader } from "../reader";
+import { preferences } from "../store";
+import type { NormRect } from "../text";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { motion } from "../ui/tokens";
+import { GpuPage } from "./GpuPage";
+import { PdfTiledPage } from "./PdfTiledPage";
 
-/** Loads one comic page through the native cache and draws it into its box.
- * The box is expected to have the page's aspect *after* `rotation`. */
+/** Largest single-texture raster side for EPUB pages (matches Rust). */
+const MAX_RASTER_SIDE = 4096;
+
+/** Loads one page for display: image comics through NSH's native `<Image>`
+ * cache, EPUB and PDF pages through the GPU page renderer. The box is
+ * expected to have the page's aspect *after* `rotation`. */
 export function PageImage(props: {
   index: number;
   fit?: "contain" | "cover" | "fill";
@@ -16,17 +26,67 @@ export function PageImage(props: {
   interactive?: boolean;
   /** Multiply-blend the page onto warm paper backgrounds (sepia). */
   multiply?: boolean;
+  /** Unzoomed displayed height in points, used to pick a crisp GPU raster scale. */
+  displayHeight?: number;
+  /** Current zoom factor applied to the page box. */
+  zoom?: number;
+  /** Visible portion of the page (`0..1`), used to cull PDF tiles while zoomed. */
+  visibleRect?: NormRect | null;
+  /** EPUB stream band (`0..1`) to render instead of the whole card. */
+  band?: MediaRect | null;
   class?: string;
 }) {
   const r = useReader();
   const box = signal({ width: 0, height: 0 });
   const rotation = () => (((props.rotation ?? 0) % 360) + 360) % 360;
   const quarterTurn = () => rotation() % 180 !== 0;
+  const gpuKind = () => r.bookInfo()?.gpuKind ?? "";
+  const isGpu = () => gpuKind() === "epub" || gpuKind() === "pdf";
+
+  // Round up to half-steps so small zoom changes reuse the cached raster and
+  // text is never softer than the screen. PDFs tile, so they scale past the
+  // single-texture limit.
+  const gpuScale = () => {
+    const size = r.pageSizes()[props.index];
+    const longest = Math.max(size?.width ?? 0, size?.height ?? 0, 1);
+    const cap =
+      gpuKind() === "pdf" ? 8 : Math.max(0.5, Math.min(6, MAX_RASTER_SIDE / longest));
+    if (!props.displayHeight || !size || size.height <= 0) return Math.min(1, cap);
+    // A stream band shows only part of the card, so scale against the full card.
+    const fullHeight = props.band && props.band.height > 0 ? props.displayHeight / props.band.height : props.displayHeight;
+    const target = (fullHeight * (props.zoom ?? r.zoom()) * Math.max(1, pixelRatio())) / size.height;
+    return Math.max(0.5, Math.min(cap, Math.ceil(target * 2) / 2));
+  };
+
+  /** Device-pixel raster region for an EPUB stream band (`""` = whole card). */
+  const gpuRegion = () => {
+    const band = props.band;
+    const size = r.pageSizes()[props.index];
+    if (!band || !size || size.width <= 0 || size.height <= 0) return "";
+    const s = gpuScale();
+    const fw = size.width * s;
+    const fh = size.height * s;
+    const x = Math.max(0, Math.round(band.x * fw));
+    const y = Math.max(0, Math.round(band.y * fh));
+    const w = Math.max(1, Math.min(Math.round(band.width * fw), Math.ceil(fw) - x));
+    const h = Math.max(1, Math.min(Math.round(band.height * fh), Math.ceil(fh) - y));
+    return `${x},${y},${w},${h}`;
+  };
+
+  const gpuColors = () => {
+    const p = preferences();
+    if (gpuKind() === "pdf") {
+      const { palette, themed } = pdfPalette(p.backgroundStyle);
+      return themed ? palette : { paper: token("reader-canvas-white"), ink: "#000000" };
+    }
+    return epubPalette(p.epubTheme);
+  };
 
   const page = resource(
     () => {
       const book = r.currentBook();
-      return book ? { book, index: props.index, epoch: r.reloadEpoch() } : null;
+      if (!book || isGpu()) return null;
+      return { book, index: props.index, epoch: r.reloadEpoch() };
     },
     async ({ book, index }, { signal: abort }) => {
       const cached = r.knownPagePath(index);
@@ -69,6 +129,53 @@ export function PageImage(props: {
     />
   );
 
+  const content = () => {
+    if (gpuKind() === "pdf") {
+      const colors = gpuColors();
+      const size = r.pageSizes()[props.index];
+      return (
+        <PdfTiledPage
+          index={props.index}
+          pageWidth={size?.width ?? 612}
+          pageHeight={size?.height ?? 792}
+          scale={gpuScale()}
+          visibleRect={props.visibleRect ?? null}
+          paper={colors.paper}
+          ink={colors.ink}
+          interactive={props.interactive}
+        />
+      );
+    }
+    if (isGpu()) {
+      const colors = gpuColors();
+      return (
+        <GpuPage
+          index={props.index}
+          mode="epub"
+          scale={gpuScale()}
+          region={gpuRegion()}
+          paper={colors.paper}
+          ink={colors.ink}
+          interactive={props.interactive}
+          class="size-full"
+        />
+      );
+    }
+    return (
+      <If
+        when={cached() ?? page()}
+        else={
+          <PagePlaceholder
+            error={page.error() ? String(page.error()) : null}
+            onRetry={props.interactive ? () => page.refetch() : undefined}
+          />
+        }
+      >
+        {(loaded) => image(loaded)}
+      </If>
+    );
+  };
+
   return (
     <View
       class={`items-center justify-center overflow-hidden ${props.class ?? ""}`}
@@ -79,36 +186,24 @@ export function PageImage(props: {
         if (cur.width !== width || cur.height !== height) box.set({ width, height });
       }}
     >
-      <If
-        when={cached() ?? page()}
-        else={
-          <PagePlaceholder
-            error={page.error() ? String(page.error()) : null}
-            onRetry={props.interactive ? () => page.refetch() : undefined}
-          />
-        }
-      >
-        {(loaded) =>
-          quarterTurn() ? (
-            <If when={box().width > 0 && box().height > 0}>
-              <View
-                style={{
-                  position: "absolute",
-                  width: box().height,
-                  height: box().width,
-                  left: (box().width - box().height) / 2,
-                  top: (box().height - box().width) / 2,
-                  transform: [{ rotate: `${rotation()}deg` }],
-                }}
-              >
-                {image(loaded)}
-              </View>
-            </If>
-          ) : (
-            image(loaded)
-          )
-        }
-      </If>
+      {quarterTurn() ? (
+        <If when={box().width > 0 && box().height > 0}>
+          <View
+            style={{
+              position: "absolute",
+              width: box().height,
+              height: box().width,
+              left: (box().width - box().height) / 2,
+              top: (box().height - box().width) / 2,
+              transform: [{ rotate: `${rotation()}deg` }],
+            }}
+          >
+            {content()}
+          </View>
+        </If>
+      ) : (
+        content()
+      )}
     </View>
   );
 }

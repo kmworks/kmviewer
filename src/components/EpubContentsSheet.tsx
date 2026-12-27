@@ -11,11 +11,13 @@ import { ThumbnailGrid } from "./ThumbnailGrid";
 
 type Tab = "contents" | "bookmarks" | "pages";
 
-/** EPUB overlay with the table of contents, bookmarks and page thumbnails. */
+/** Overlay with the document outline (EPUB contents or PDF bookmarks),
+ * EPUB reading bookmarks and page thumbnails. */
 export function EpubContentsSheet() {
   const r = useReader();
   const tab = signal<Tab>("contents");
   const selected = signal(0);
+  const isEpub = () => r.isEpub();
   const toc = () => r.epubToc();
   const bookmarks = () => r.epubBookmarks();
 
@@ -27,7 +29,8 @@ export function EpubContentsSheet() {
 
   effect(() => {
     if (!r.isThumbnailsOpen()) return;
-    void r.refreshEpubBookmarks();
+    r.refreshEpubBookmarks();
+    if (!r.isEpub()) r.refreshOutline();
   });
 
   effect(() => {
@@ -118,7 +121,9 @@ export function EpubContentsSheet() {
         {tab() === "contents" ? (
           <Scroll class="flex-1" contentStyle={{ gap: 2, paddingBottom: 16 }}>
             <If when={toc().length === 0}>
-              <Text class="py-8 text-center text-xs text-muted-foreground">This book has no table of contents.</Text>
+              <Text class="py-8 text-center text-xs text-muted-foreground">
+                {isEpub() ? "This book has no table of contents." : "This PDF has no outline."}
+              </Text>
             </If>
             <Each of={toc()} key={(item) => `${item.chapter}:${item.depth}:${item.label}`}>
               {(item, i) => {

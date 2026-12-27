@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 nsh-core = "0.10.1"
+nsh-gpu = "0.10.1"
 kmviewer-archive = { path = "../../crates/reader-archive" }
 kmviewer-core = { path = "../../crates/reader-core" }
 kmviewer-store = { path = "../../crates/reader-store" }

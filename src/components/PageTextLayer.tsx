@@ -1,15 +1,26 @@
 import { computed, effect, resource, View } from "nsh";
-import type { TextBlock } from "kmviewer-native";
+import type { MediaRect, TextBlock } from "kmviewer-native";
 import { useReader } from "../reader";
-import { rotateNormRect } from "../text";
+import { type NormRect, rotateNormRect } from "../text";
 import { curves, motion } from "../ui/tokens";
 
 const EMPTY: TextBlock[] = [];
 
 /** Draws Live Text selection and Find highlights over one page box. Pointer
  * gestures stay with the viewport, which hit-tests the registered blocks. */
-export function PageTextLayer(props: { index: number; rotation: number }) {
+export function PageTextLayer(props: { index: number; rotation: number; band?: MediaRect | null }) {
   const r = useReader();
+  /** Maps a page-space rect into the stream band's box when one is shown. */
+  const place = (rect: NormRect): NormRect => {
+    const b = props.band;
+    if (!b || b.width <= 0 || b.height <= 0) return rect;
+    return {
+      x: (rect.x - b.x) / b.width,
+      y: (rect.y - b.y) / b.height,
+      width: rect.width / b.width,
+      height: rect.height / b.height,
+    };
+  };
   const enabled = () => r.ocrEnabled();
   const blocksRes = resource(
     () => (enabled() ? { book: r.currentBook(), index: props.index, epoch: r.reloadEpoch() } : null),
@@ -27,20 +38,43 @@ export function PageTextLayer(props: { index: number; rotation: number }) {
   });
 
   const query = () => r.findQuery().toLowerCase();
-  const selectedSet = computed(() => {
-    const sel = r.textSelection();
-    return sel && sel.page === props.index ? new Set(sel.indices) : new Set<number>();
-  });
+
+  /** Union box of `chars[from..to)` rotated into display space. */
+  const spanRect = (block: TextBlock, from: number, to: number) => {
+    const slice = block.chars.slice(from, to);
+    if (slice.length === 0) return rotateNormRect(block, props.rotation);
+    let x0 = 1;
+    let y0 = 1;
+    let x1 = 0;
+    let y1 = 0;
+    for (const c of slice) {
+      const rc = rotateNormRect(c, props.rotation);
+      x0 = Math.min(x0, rc.x);
+      y0 = Math.min(y0, rc.y);
+      x1 = Math.max(x1, rc.x + rc.width);
+      y1 = Math.max(y1, rc.y + rc.height);
+    }
+    return { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) };
+  };
 
   const overlays = computed(() => {
     const q = query();
-    const sel = selectedSet();
-    const out: { key: number; rect: ReturnType<typeof rotateNormRect>; kind: "selected" | "match" }[] = [];
+    const sel = r.textSelection();
+    const active = sel && sel.page === props.index ? sel : null;
+    const selectedSet = new Set(active?.indices ?? []);
+    const out: { key: string; rect: ReturnType<typeof rotateNormRect>; kind: "selected" | "match" }[] = [];
     blocks().forEach((b, i) => {
-      const selected = sel.has(i);
+      const selected = selectedSet.has(i);
       const match = q.length > 0 && b.text.toLowerCase().includes(q);
-      if (selected || match) {
-        out.push({ key: i, rect: rotateNormRect(b, props.rotation), kind: selected ? "selected" : "match" });
+      if (selected) {
+        const span = active?.spans[i];
+        out.push({
+          key: `s${i}`,
+          rect: place(span ? spanRect(b, span[0], span[1]) : rotateNormRect(b, props.rotation)),
+          kind: "selected",
+        });
+      } else if (match) {
+        out.push({ key: `m${i}`, rect: place(rotateNormRect(b, props.rotation)), kind: "match" });
       }
     });
     return out;

@@ -1,10 +1,10 @@
 import { batch, cleanup, computed, createAnimatedValue, effect, pixelRatio, signal, untracked, View } from "nsh";
 import type { MouseEvent, PanEvent, PinchEvent, PressEvent, ViewStyle, WheelEvent } from "nsh";
-import type { PageTransitionStyle, ReadingDirection } from "kmviewer-native";
+import type { EpubLink, PageTransitionStyle, ReadingDirection } from "kmviewer-native";
 import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
 import { preferences } from "../store";
 import { rotatedAspect, rotatedSize, type Spread, visualOrder } from "../spread";
-import { normalizeRect } from "../text";
+import { type NormRect, normalizeRect, type TextPosition } from "../text";
 import { fullDragRatio, panSlotSpecs, transitionFrame } from "../transition";
 import { motion } from "../ui/tokens";
 import { PageImage } from "./PageImage";
@@ -69,7 +69,32 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   const turnDragX = createAnimatedValue(0);
 
   let drag: DragSession | null = null;
-  let textDrag: { page: number; nx: number; ny: number; moved: boolean } | null = null;
+  let textDrag: { page: number; nx: number; ny: number; moved: boolean; anchor: TextPosition | null } | null = null;
+  const overLink = signal(false);
+  let hoverLink: EpubLink | null = null;
+  let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearLinkHover = () => {
+    if (hoverTimer) clearTimeout(hoverTimer);
+    hoverTimer = null;
+    hoverLink = null;
+    if (untracked(r.linkPreview) !== null) r.showLinkPreview(null);
+  };
+
+  /** After a short rest on an internal link, preview where it goes. */
+  const updateLinkHover = (link: EpubLink | null, x: number, y: number) => {
+    if (link === hoverLink) return;
+    clearLinkHover();
+    hoverLink = link;
+    if (!link || link.kind !== "page" || link.targetPage < 0) return;
+    const target = link.targetPage;
+    hoverTimer = setTimeout(() => {
+      hoverTimer = null;
+      r.showLinkPreview({ targetPage: target, x, y });
+    }, 400);
+  };
+
+  cleanup(clearLinkHover);
   let suppressClick = false;
   let linkActivated = false;
   let gestureCommitting = false;
@@ -85,13 +110,6 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     if (frameTimer) clearTimeout(frameTimer);
     transitionTimer = null;
     frameTimer = null;
-  };
-
-  const reportEpubSheet = (width: number, height: number) => {
-    if (!r.isEpub() || width <= 0 || height <= 0) return;
-    const layout = untracked(r.settings).layout;
-    const dual = layout === "double" || layout === "auto";
-    r.scheduleEpubRetypeset({ width: dual ? width / 2 : width, height });
   };
 
   const liveTransition = () => {
@@ -360,6 +378,35 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     return null;
   };
 
+  /** Visible portion of `page` in normalized page space (padded slightly so
+   * PDF tiles just off-screen are ready while panning). `null` at 1× zoom,
+   * where the whole page is visible. */
+  const visibleRectFor = (page: number): NormRect | null => {
+    const g = geometry();
+    if (g.vw <= 0 || g.vh <= 0 || g.baseW <= 0 || g.baseH <= 0 || g.z <= 1.01) return null;
+    const p = pan();
+    const lx0 = (0 - g.vw / 2 - p.x) / g.z + g.baseW / 2;
+    const lx1 = (g.vw - g.vw / 2 - p.x) / g.z + g.baseW / 2;
+    const ly0 = (0 - g.vh / 2 - p.y) / g.z + g.baseH / 2;
+    const ly1 = (g.vh - g.vh / 2 - p.y) / g.z + g.baseH / 2;
+    let x = 0;
+    for (let i = 0; i < g.order.length; i++) {
+      const w = g.baseH * (g.aspects[i] ?? DEFAULT_ASPECT);
+      if (g.order[i] === page) {
+        const nx0 = Math.max(0, (lx0 - x) / w);
+        const nx1 = Math.min(1, (lx1 - x) / w);
+        const ny0 = Math.max(0, ly0 / g.baseH);
+        const ny1 = Math.min(1, ly1 / g.baseH);
+        if (nx1 <= nx0 || ny1 <= ny0) return { x: 0, y: 0, width: 0, height: 0 };
+        const padX = (nx1 - nx0) * 0.15;
+        const padY = (ny1 - ny0) * 0.15;
+        return normalizeRect(nx0 - padX, ny0 - padY, nx1 + padX, ny1 + padY);
+      }
+      x += w;
+    }
+    return null;
+  };
+
   const canPanTurn = () => {
     const g = geometry();
     return (
@@ -438,23 +485,53 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
 
   const onPressDown = (e: PressEvent) => {
     linkActivated = false;
-    if (r.isEpub() && e.clickCount <= 1) {
+    const rot = untracked(r.settings).rotation;
+    clearLinkHover();
+    if (r.isGpuBook() && e.clickCount <= 1) {
       const hit = pagePointAt(e.position.x, e.position.y);
       const link = hit ? r.epubLinkAt(hit.page, hit.nx, hit.ny) : null;
       if (link) {
         linkActivated = true;
-        r.activateEpubLink(link);
+        r.activateEpubLink(link, { x: e.pagePosition.x, y: e.pagePosition.y });
+        return;
+      }
+    }
+    // Clicking an EPUB illustration opens it full size.
+    if (r.isEpub() && e.clickCount <= 1 && untracked(r.zoom) <= 1.05) {
+      const hit = pagePointAt(e.position.x, e.position.y);
+      const onText = hit !== null && r.blockAtPoint(hit.page, untracked(r.settings).rotation, hit.nx, hit.ny) !== null;
+      if (hit && !onText) {
+        void r.openEpubPictureAt(hit.page, hit.nx, hit.ny).then((opened) => {
+          if (!opened) return;
+          linkActivated = true;
+        });
+      }
+    }
+    // Browser-like gestures on real text: double-click selects the word,
+    // triple-click the paragraph; both suppress double-click zoom.
+    if (r.ocrEnabled() && e.clickCount >= 2) {
+      const hit = pagePointAt(e.position.x, e.position.y);
+      const picked =
+        hit !== null &&
+        (e.clickCount >= 3
+          ? r.selectParagraphAt(hit.page, rot, hit.nx, hit.ny)
+          : r.selectWordAt(hit.page, rot, hit.nx, hit.ny));
+      if (picked) {
+        suppressClick = true;
+        setTimeout(() => {
+          suppressClick = false;
+        }, 50);
         return;
       }
     }
     if (r.ocrEnabled() && e.clickCount <= 1) {
       const hit = pagePointAt(e.position.x, e.position.y);
-      const rot = untracked(r.settings).rotation;
       const block = hit ? r.blockAtPoint(hit.page, rot, hit.nx, hit.ny) : null;
       if (hit && block !== null) {
-        textDrag = { page: hit.page, nx: hit.nx, ny: hit.ny, moved: false };
+        const anchor = r.caretAtPoint(hit.page, rot, hit.nx, hit.ny);
+        textDrag = { page: hit.page, nx: hit.nx, ny: hit.ny, moved: false, anchor };
         r.setTextDragging(true);
-        r.selectBlock(hit.page, block);
+        if (!anchor) r.selectBlock(hit.page, block);
         return;
       }
     }
@@ -477,9 +554,16 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
         textDrag.moved = true;
       }
       if (textDrag.moved) {
-        const rect = normalizeRect(textDrag.nx, textDrag.ny, hit.nx, hit.ny);
-        r.setTextMarquee({ page: textDrag.page, rect });
-        r.selectBlocksInRect(textDrag.page, untracked(r.settings).rotation, rect);
+        const rot = untracked(r.settings).rotation;
+        const focus = textDrag.anchor ? r.caretAtPoint(textDrag.page, rot, hit.nx, hit.ny) : null;
+        if (textDrag.anchor && focus) {
+          r.setTextMarquee(null);
+          r.selectTextRange(textDrag.page, textDrag.anchor, focus);
+        } else {
+          const rect = normalizeRect(textDrag.nx, textDrag.ny, hit.nx, hit.ny);
+          r.setTextMarquee({ page: textDrag.page, rect });
+          r.selectBlocksInRect(textDrag.page, rot, rect);
+        }
       }
       return;
     }
@@ -487,6 +571,12 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       const hit = pagePointAt(e.position.x, e.position.y);
       const next = hit !== null && r.blockAtPoint(hit.page, untracked(r.settings).rotation, hit.nx, hit.ny) !== null;
       if (next !== untracked(overText)) overText.set(next);
+    }
+    if (!drag && r.isGpuBook()) {
+      const hit = pagePointAt(e.position.x, e.position.y);
+      const link = hit ? r.epubLinkAt(hit.page, hit.nx, hit.ny) : null;
+      if ((link !== null) !== untracked(overLink)) overLink.set(link !== null);
+      updateLinkHover(link, e.pagePosition.x, e.pagePosition.y);
     }
     if (!drag || e.pressedButton !== "left") return;
     const dx = e.pagePosition.x - drag.x0;
@@ -619,6 +709,9 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
               fade={false}
               interactive={rowProps.zoomed}
               multiply={multiply()}
+              displayHeight={rowSize(geometryFor(rowProps.spreadIdx)).height}
+              zoom={rowProps.zoomed ? r.zoom() : 1}
+              visibleRect={rowProps.zoomed ? visibleRectFor(index()) : null}
               class="size-full"
             />
             {rowProps.withText ? <PageTextLayer index={index()} rotation={r.settings().rotation} /> : null}
@@ -841,6 +934,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
   const cursor = () => {
     const d = dragging();
     if (d === "pan") return "grabbing" as const;
+    if (overLink() && !d) return "pointer" as const;
     if (overText() && !d) return "text" as const;
     const g = geometry();
     if (!d && (g.maxX > 0.5 || g.maxY > 0.5)) return "grab" as const;
@@ -855,7 +949,6 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       onLayout={(e) => {
         const { width, height } = e.bounds.size;
         viewport.set({ width, height });
-        reportEpubSheet(width, height);
       }}
       onWheel={onWheel}
       onPinch={onPinch}
@@ -865,7 +958,10 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       onPanEnd={onPanEnd}
       onPressDown={onPressDown}
       onMouseMove={onMouseMove}
-      onMouseLeave={() => pointer.set(null)}
+      onMouseLeave={() => {
+        pointer.set(null);
+        clearLinkHover();
+      }}
       onPressUp={onPressUp}
       onPress={onPress}
       accessibilityLabel={`Page ${r.currentPage() + 1}`}

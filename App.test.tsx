@@ -401,7 +401,28 @@ test("searches a text PDF through its embedded text layer", async () => {
   await app.keyboard.press("enter");
   await app.waitFor("2 / 2");
 
+  // The PDF outline opens in the Contents sheet and jumps back to page 1.
   await app.keyboard.press("escape");
+  await app.keyboard.press("t");
+  await app.waitFor("id:epub-contents");
+  await app.waitFor("Second Chapter");
+  await app.press("Chapter One");
+  await app.waitUntil(() => !app.shows("id:epub-contents"));
+  await app.waitFor("1 / 2");
+
+  // PDF bookmarks persist alongside EPUB ones.
+  const bookmarkCount = () => {
+    const label = app.texts().find((t) => /^Bookmarks(?: \(\d+\))?$/.test(t)) ?? "Bookmarks";
+    const match = label.match(/\((\d+)\)/);
+    return match ? Number(match[1]) : 0;
+  };
+  await app.keyboard.press("t");
+  await app.waitFor("id:epub-contents");
+  const before = bookmarkCount();
+  await app.press("Add Bookmark");
+  await app.waitUntil(() => bookmarkCount() === before + 1);
+  await app.press("Done");
+
   await showHud(app);
   await app.press("Close book");
   await app.waitFor("Recent");

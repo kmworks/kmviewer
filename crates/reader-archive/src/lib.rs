@@ -5,7 +5,10 @@
 
 pub mod epub;
 mod natural;
+pub mod pdf_gpu;
 mod pdf_text;
+
+pub use pdf_gpu::{PdfDocument, PdfLink, PdfOutlineItem, PdfRaster};
 
 use crate::epub::{EpubKind, EpubPackage};
 use crate::natural::compare_natural;
@@ -862,7 +865,7 @@ impl ComicArchive {
         }
     }
 
-    /// Whether this book is read in the WebView book reader (text or rich fixed-layout EPUB).
+    /// Whether this book renders natively through `mareader-epub` (text or rich fixed-layout EPUB).
     pub fn is_epub_reader(&self) -> bool {
         matches!(
             self.epub(),
