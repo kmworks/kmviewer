@@ -518,6 +518,47 @@ test("reads a text EPUB natively with contents, find, bookmarks and themes", asy
   await app.waitFor("Recent");
 });
 
+test("More actions opens the in-app menu with submenu, Escape ladder and actions", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  await app.dropFiles("id:app-root", [sampleCbzUri()]);
+  await app.waitFor("id:reader-hud-tools");
+  await holdHud(app);
+
+  await app.press("More actions");
+  await app.waitFor("Copy Page Image");
+  expect(app.shows("Rotate Left")).toBe(true);
+  expect(app.shows("Filename Encoding")).toBe(true);
+  expect(app.shows("Settings…")).toBe(true);
+
+  // Cascading encoding submenu lists the detected/checked choice.
+  await app.press("Filename Encoding");
+  await app.waitFor("Automatic");
+  expect(app.shows("Japanese (Shift JIS)")).toBe(true);
+
+  // Escape unwinds one level at a time: submenu, then menu, before touching the book.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("Automatic"));
+  expect(app.shows("Copy Page Image")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("Copy Page Image"));
+  expect(app.shows("id:reader-hud-tools")).toBe(true);
+
+  // Choosing an item closes the menu and runs its action.
+  await app.wait(300);
+  await holdHud(app);
+  await app.press("More actions");
+  await app.waitFor("Book Info & Notes…");
+  await app.press("Book Info & Notes…");
+  await app.waitFor("Book Info & Notes");
+  await app.waitUntil(() => !app.shows("Copy Page Image"));
+  await app.press("Done");
+  await app.waitUntil(() => !app.shows("Book Info & Notes"));
+
+  await showHud(app);
+  await app.press("Close book");
+  await app.waitFor("Recent");
+});
+
 test("opens an LHA archive in natural page order", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("sample.lzh")]);

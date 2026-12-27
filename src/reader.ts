@@ -156,6 +156,7 @@ export function createReaderStore(host: ReaderHost) {
   const loupeActiveSignal = signal(false);
   const notesOpenSignal = signal(false);
   const displayOpenSignal = signal(false);
+  const moreOpenSignal = signal(false);
   const epubFootnoteSignal = signal<EpubFootnote | null>(null);
   const epubBandsSignal = signal<MediaRect[]>([]);
   const linkPreviewSignal = signal<LinkPreview | null>(null);
@@ -572,6 +573,7 @@ export function createReaderStore(host: ReaderHost) {
         thumbnailsOpenSignal.set(false);
         loupeActiveSignal.set(false);
         displayOpenSignal.set(false);
+        moreOpenSignal.set(false);
         epubFootnoteSignal.set(null);
         epubChapterSignal.set("");
         epubBookmarksSignal.set([]);
@@ -632,6 +634,7 @@ export function createReaderStore(host: ReaderHost) {
       loupeActiveSignal.set(false);
       notesOpenSignal.set(false);
       displayOpenSignal.set(false);
+      moreOpenSignal.set(false);
       epubFootnoteSignal.set(null);
       epubChapterSignal.set("");
       epubBookmarksSignal.set([]);
@@ -1032,8 +1035,22 @@ export function createReaderStore(host: ReaderHost) {
     isDisplayOpen: () => displayOpenSignal(),
     setDisplayOpen: (open: boolean) => {
       if (untracked(displayOpenSignal) !== open) animatePresence({ enter: motion.popover });
+      if (open && untracked(moreOpenSignal)) {
+        moreOpenSignal.set(false);
+        hud.hold("menu", false);
+      }
       displayOpenSignal.set(open);
       hud.hold("display", open);
+    },
+    isMoreOpen: () => moreOpenSignal(),
+    setMoreOpen: (open: boolean) => {
+      if (open && untracked(displayOpenSignal)) {
+        animatePresence({ enter: motion.popover });
+        displayOpenSignal.set(false);
+        hud.hold("display", false);
+      }
+      moreOpenSignal.set(open);
+      hud.hold("menu", open);
     },
     passwordPrompt: () => passwordPromptSignal(),
     notice: () => noticeSignal(),

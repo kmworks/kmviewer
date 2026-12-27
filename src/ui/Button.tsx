@@ -67,7 +67,8 @@ export function Button(props: {
   size?: ButtonSize;
   disabled?: boolean;
   selected?: boolean;
-  onPress: () => void;
+  /** Omit when an enclosing overlay (e.g. `ActionMenu`) owns the trigger press. */
+  onPress?: () => void;
   class?: string;
 }) {
   const variant = () => props.variant ?? "secondary";
@@ -93,9 +94,12 @@ export function IconButton(props: {
   label: string;
   variant?: ButtonVariant;
   tooltipPlacement?: "top" | "bottom";
+  /** Suppresses the tooltip while an attached popover or menu is open. */
+  tooltipDisabled?: boolean;
   disabled?: boolean;
   selected?: boolean;
-  onPress: () => void;
+  /** Omit when an enclosing overlay (e.g. `ActionMenu`) owns the trigger press. */
+  onPress?: () => void;
   class?: string;
 }) {
   const variant = () => props.variant ?? "hud";
@@ -106,15 +110,17 @@ export function IconButton(props: {
       selected={props.selected}
       accessibilityLabel={props.label}
       tooltip={
-        <Tooltip
-          placement={props.tooltipPlacement ?? "top"}
-          offset={6}
-          class="rounded-(--radius) border border-reader-hud-border bg-popover px-2 py-1 shadow-md transition-[opacity,transform] duration-100 ease-out"
-          startingClass="opacity-0 scale-95"
-          endingClass="opacity-0 scale-95"
-        >
-          <Text class="text-xs text-popover-foreground">{props.label}</Text>
-        </Tooltip>
+        props.tooltipDisabled ? undefined : (
+          <Tooltip
+            placement={props.tooltipPlacement ?? "top"}
+            offset={6}
+            class="rounded-(--radius) border border-reader-hud-border bg-popover px-2 py-1 shadow-md transition-[opacity,transform] duration-100 ease-out"
+            startingClass="opacity-0 scale-95"
+            endingClass="opacity-0 scale-95"
+          >
+            <Text class="text-xs text-popover-foreground">{props.label}</Text>
+          </Tooltip>
+        )
       }
       class={`size-7 items-center justify-center ${pressClass} ${containerClasses[variant()]} ${props.class ?? ""}`}
       style={transition}

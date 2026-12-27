@@ -1,10 +1,11 @@
 import { Scroll, signal, Text, View } from "nsh";
-import { Menu, windowState } from "nsh/desktop";
+import { windowState } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
 import { preferences, setSettingsOpen } from "../store";
 import { IconButton } from "../ui/Button";
+import { ActionMenu, type MenuEntry } from "../ui/Menu";
 import { animatePresence, enterMotion } from "../ui/Motion";
 import { Slider } from "../ui/Slider";
 import { HudPill } from "../ui/Surface";
@@ -104,62 +105,75 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
     return { page, centerX };
   };
 
-  const openMoreMenu = () => {
-    r.hud.hold("menu", true);
+  const moreOpen = () => r.isMoreOpen();
+
+  const moreItems = (): MenuEntry[] => {
     const bookInfo = info();
     const canReencode = bookInfo !== null && !["folder", "pdf", "epub"].includes(bookInfo.format);
-    const items = isEpub()
-      ? [
-          { label: "Add Bookmark", onSelect: epub().onAddBookmark },
-          { type: "separator" as const },
-          { label: "Book Info & Notes…", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
-          { label: "Show in File Manager", onSelect: r.revealCurrentBook },
-          { type: "separator" as const },
-          { label: "Settings…", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
-          { label: "Close Book", onSelect: props.onClose },
-        ]
-      : [
-          ...(r.isPdf()
-            ? [
-                { label: "Add Bookmark", onSelect: r.addEpubBookmark },
-                { type: "separator" as const },
-              ]
-            : []),
-          ...(r.currentSpread()?.pages ?? [r.currentPage()]).map((p, _i, all) => ({
-            label: all.length > 1 ? `Export Page ${p + 1}…` : "Export Page…",
-            onSelect: () => void r.exportPage(p),
-          })),
-          {
-            label: "Copy Page Image",
-            onSelect: () => void r.copyPageImage(r.currentSpread()?.pages[0] ?? r.currentPage()),
-          },
-          { label: "Hide Page", onSelect: r.hideCurrentPage },
-          ...(r.hiddenPageSet().size > 0
-            ? [{ label: `Unhide All Pages (${r.hiddenPageSet().size})`, onSelect: r.unhideAllPages }]
-            : []),
-          { type: "separator" as const },
-          { label: "Rotate Left", onSelect: r.rotateLeft },
-          { label: "Rotate Right", onSelect: r.rotateRight },
-          ...(canReencode
-            ? [
-                {
-                  label: "Filename Encoding",
-                  submenu: Comic.supportedEncodings().map((enc) => ({
-                    label: enc.label,
-                    checked: bookInfo.encoding === enc.id,
-                    onSelect: () => void r.setEncoding(enc.id),
-                  })),
-                },
-              ]
-            : []),
-          { type: "separator" as const },
-          { label: "Book Info & Notes…", onSelect: () => r.setNotesOpen(true) },
-          { label: "Show in File Manager", onSelect: r.revealCurrentBook },
-          { type: "separator" as const },
-          { label: "Settings…", onSelect: () => setSettingsOpen(true) },
-          { label: "Close Book", onSelect: props.onClose },
-        ];
-    void Menu.popup(items).then(() => r.hud.hold("menu", false));
+    const spreadPages = r.currentSpread()?.pages ?? [r.currentPage()];
+    if (isEpub()) {
+      return [
+        { label: "Add Bookmark", icon: "bookmark", onSelect: epub().onAddBookmark },
+        { type: "separator" },
+        { label: "Book Info & Notes…", icon: "info", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
+        { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
+        { type: "separator" },
+        { label: "Settings…", icon: "settings", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
+        { label: "Close Book", icon: "x", onSelect: props.onClose },
+      ];
+    }
+    return [
+      ...(r.isPdf()
+        ? ([
+            { label: "Add Bookmark", icon: "bookmark", onSelect: r.addEpubBookmark },
+            { type: "separator" },
+          ] satisfies MenuEntry[])
+        : []),
+      ...spreadPages.map(
+        (p, _i, all): MenuEntry => ({
+          label: all.length > 1 ? `Export Page ${p + 1}…` : "Export Page…",
+          icon: "camera",
+          shortcut: all.length > 1 ? undefined : "mod+s",
+          onSelect: () => void r.exportPage(p),
+        }),
+      ),
+      {
+        label: "Copy Page Image",
+        icon: "copy",
+        shortcut: "mod+shift+c",
+        onSelect: () => void r.copyPageImage(spreadPages[0] ?? r.currentPage()),
+      },
+      { label: "Hide Page", icon: "eyeOff", shortcut: "mod+backspace", onSelect: r.hideCurrentPage },
+      ...(r.hiddenPageSet().size > 0
+        ? ([
+            { label: `Unhide All Pages (${r.hiddenPageSet().size})`, icon: "eye", onSelect: r.unhideAllPages },
+          ] satisfies MenuEntry[])
+        : []),
+      { type: "separator" },
+      { label: "Rotate Left", icon: "rotateCcw", shortcut: "mod+l", onSelect: r.rotateLeft },
+      { label: "Rotate Right", icon: "rotateCw", shortcut: "mod+r", onSelect: r.rotateRight },
+      ...(canReencode
+        ? ([
+            {
+              label: "Filename Encoding",
+              icon: "fileText",
+              items: Comic.supportedEncodings().map(
+                (enc): MenuEntry => ({
+                  label: enc.label,
+                  checked: bookInfo.encoding === enc.id,
+                  onSelect: () => void r.setEncoding(enc.id),
+                }),
+              ),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      { type: "separator" },
+      { label: "Book Info & Notes…", icon: "info", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
+      { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
+      { type: "separator" },
+      { label: "Settings…", icon: "settings", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
+      { label: "Close Book", icon: "x", onSelect: props.onClose },
+    ];
   };
 
   const stepPrev = () => (isEpub() ? epub().onPrev() : r.stepReading(-1));
@@ -295,6 +309,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             icon={isEpub() ? "type" : "sliders"}
             label="Display options"
             tooltipPlacement="bottom"
+            tooltipDisabled={displayOpen()}
             variant={displayOpen() ? "hudActive" : "hud"}
             selected={displayOpen()}
             onPress={() => r.setDisplayOpen(!displayOpen())}
@@ -310,7 +325,24 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             />
           </If>
           <View class="mx-0.5 h-4 w-px bg-reader-hud-border" />
-          <IconButton icon="moreHorizontal" label="More actions" tooltipPlacement="bottom" onPress={openMoreMenu} />
+          <ActionMenu
+            testID="reader-more-menu"
+            open={moreOpen()}
+            onOpenChange={(open) => r.setMoreOpen(open)}
+            align="end"
+            placement="bottom"
+            items={moreItems}
+            trigger={
+              <IconButton
+                icon="moreHorizontal"
+                label="More actions"
+                tooltipPlacement="bottom"
+                tooltipDisabled={moreOpen()}
+                variant={moreOpen() ? "hudActive" : "hud"}
+                selected={moreOpen()}
+              />
+            }
+          />
           <IconButton
             icon={isFullScreen() ? "minimize" : "maximize"}
             label={isFullScreen() ? "Exit full screen" : "Enter full screen"}

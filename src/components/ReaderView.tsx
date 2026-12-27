@@ -140,6 +140,10 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
             r.setDisplayOpen(false);
             return;
           }
+          if (r.isMoreOpen()) {
+            r.setMoreOpen(false);
+            return;
+          }
           if (r.isThumbnailsOpen() || r.isFindOpen()) return;
           if (r.textSelection()) {
             r.clearTextSelection();
