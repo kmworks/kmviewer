@@ -432,6 +432,9 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
     return null;
   };
 
+  // Never arm the native horizontal page-turn pan while the pointer rests on
+  // selectable text: it would claim the drag past its 8pt slop and cancel the
+  // mouse stream mid-selection. Dragging from the margins still turns pages.
   const canPanTurn = () => {
     const g = geometry();
     return (
@@ -441,6 +444,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       g.maxX <= 0.5 &&
       g.maxY <= 0.5 &&
       !r.isTextDragging() &&
+      !overText() &&
       spreads().length > 1
     );
   };
@@ -581,7 +585,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       }
       if (textDrag.moved) {
         const rot = untracked(r.settings).rotation;
-        const focus = textDrag.anchor ? r.caretAtPoint(textDrag.page, rot, hit.nx, hit.ny) : null;
+        const focus = textDrag.anchor ? r.caretAtPoint(textDrag.page, rot, hit.nx, hit.ny, true) : null;
         if (textDrag.anchor && focus) {
           r.setTextMarquee(null);
           r.selectTextRange(textDrag.page, textDrag.anchor, focus);
@@ -984,9 +988,9 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       onWheel={onWheel}
       onPinch={onPinch}
       pan={canPanTurn() ? { x: turnDragX } : undefined}
-      panActivation={{ activeOffsetX: 8, failOffsetY: 16 }}
-      onPanStart={onPanStart}
-      onPanEnd={onPanEnd}
+      panActivation={canPanTurn() ? { activeOffsetX: 8, failOffsetY: 16 } : undefined}
+      onPanStart={canPanTurn() ? onPanStart : undefined}
+      onPanEnd={canPanTurn() ? onPanEnd : undefined}
       onPressDown={onPressDown}
       onMouseMove={onMouseMove}
       onMouseLeave={() => {

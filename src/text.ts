@@ -60,8 +60,20 @@ export function comparePositions(a: TextPosition, b: TextPosition): number {
  */
 export function caretInLine(chars: readonly PositionedChar[], line: number, nx: number, ny: number): TextPosition | null {
   if (chars.length === 0) return null;
-  // Vertical lines (tall, narrow boxes) advance along y; horizontal along x.
-  const vertical = chars[0].height > chars[0].width * 1.5;
+  // Judge writing direction by the whole line's box, never a single glyph:
+  // narrow letters (i, l, 1) are taller than wide even in horizontal text,
+  // especially in normalized portrait-page coordinates.
+  let x0 = 1;
+  let y0 = 1;
+  let x1 = 0;
+  let y1 = 0;
+  for (const c of chars) {
+    x0 = Math.min(x0, c.x);
+    y0 = Math.min(y0, c.y);
+    x1 = Math.max(x1, c.x + c.width);
+    y1 = Math.max(y1, c.y + c.height);
+  }
+  const vertical = chars.length > 1 && y1 - y0 > x1 - x0;
   let best = 0;
   let bestDist = Number.POSITIVE_INFINITY;
   chars.forEach((c, i) => {

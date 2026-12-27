@@ -37,6 +37,16 @@ test("caretInLine picks the nearest character boundary", () => {
   expect(caretInLine(chars, 3, 0.14, 0.21)).toEqual({ line: 3, offset: 1 });
   expect(caretInLine(chars, 3, 0.29, 0.21)).toEqual({ line: 3, offset: 3 });
   expect(caretInLine([], 0, 0.5, 0.5)).toBe(null);
+
+  // Horizontal lines of narrow glyphs (taller than 1.5× their width, as Latin
+  // letters are in normalized portrait-page space) still track x, not y.
+  const narrow = ["l", "i", "t", "e"].map((ch, i) => ({ ch, x: 0.1 + i * 0.02, y: 0.4, width: 0.01, height: 0.03 }));
+  expect(caretInLine(narrow, 0, 0.13, 0.401)).toEqual({ line: 0, offset: 2 });
+  expect(caretInLine(narrow, 0, 0.17, 0.401)).toEqual({ line: 0, offset: 4 });
+
+  // Vertical lines advance along y.
+  const vert = ["縦", "書", "き"].map((ch, i) => ({ ch, x: 0.5, y: 0.1 + i * 0.04, width: 0.03, height: 0.03 }));
+  expect(caretInLine(vert, 1, 0.51, 0.15)).toEqual({ line: 1, offset: 1 });
 });
 
 test("wordRangeAt expands Latin words and isolates single CJK glyphs", () => {

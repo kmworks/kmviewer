@@ -876,11 +876,30 @@ export function createReaderStore(host: ReaderHost) {
   }
 
   /** Nearest character caret on `page`, or `null` when the page has no
-   * character boxes (OCR comics). */
-  function caretAtPoint(page: number, rotation: number, nx: number, ny: number): TextPosition | null {
+   * character boxes (OCR comics). With `snap`, points in a line gap or past a
+   * line's end snap to the closest line so a drag stays in character mode. */
+  function caretAtPoint(
+    page: number,
+    rotation: number,
+    nx: number,
+    ny: number,
+    snap = false,
+  ): TextPosition | null {
     const blocks = mountedBlocks.get(page);
-    if (!blocks || blocks.length === 0 || blocks[0].chars.length === 0) return null;
-    const line = blockAtPoint(page, rotation, nx, ny, 0.012);
+    if (!blocks || !blocks.some((b) => b.chars.length > 0)) return null;
+    let line = blockAtPoint(page, rotation, nx, ny, 0.012);
+    if (line === null && snap) {
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < blocks.length; i++) {
+        if (blocks[i].chars.length === 0) continue;
+        const r = rotateNormRect(blocks[i], rotation);
+        const dy = ny < r.y ? r.y - ny : ny > r.y + r.height ? ny - (r.y + r.height) : 0;
+        if (dy < bestDist) {
+          bestDist = dy;
+          line = i;
+        }
+      }
+    }
     if (line === null) return null;
     return caretInLine(lineChars(page, line, rotation), line, nx, ny);
   }

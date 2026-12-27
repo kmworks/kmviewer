@@ -353,7 +353,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         <FindBar />
       </If>
 
-      <If when={r.textSelection() && !r.isFindOpen()}>
+      <If when={r.textSelection() && !r.isTextDragging() && !r.isFindOpen()}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "box-none" }}>
           <View
             style={[
