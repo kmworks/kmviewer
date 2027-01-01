@@ -1,8 +1,8 @@
 {
   "name": "KMViewer",
   "id": "date.kmworks.kmviewer",
-  "version": "0.8.0",
-  "build": 9,
+  "version": "0.9.0",
+  "build": 10,
   "icon": "assets/icon.png",
   "singleInstance": true,
   "theme": "theme.json",
