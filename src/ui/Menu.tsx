@@ -156,8 +156,10 @@ export function ActionMenu(props: {
       offset={8}
       margin={12}
       trigger={props.trigger}
-      popupClass="min-w-[216px] rounded-(--radius) border border-border bg-popover p-1 shadow-lg"
+      popupClass="min-w-[216px] rounded-(--radius) border border-border bg-popover/75 p-1 shadow-lg"
       popupStyle={{
+        glassEffect: "regular",
+        backdropFilter: "blur(24px)",
         transitionProperty: "opacity, transform",
         transitionDuration: motion.popover,
         transitionTimingFunction: curves.out,

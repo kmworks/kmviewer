@@ -203,31 +203,6 @@ impl PageTransitionStyle {
     }
 }
 
-/// Action of the Space bar while reading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum SpaceKeyAction {
-    /// Advance to the next page in reading order.
-    NextPage,
-    /// Show or hide the reader controls.
-    ToggleControls,
-}
-
-impl SpaceKeyAction {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::NextPage => "nextPage",
-            Self::ToggleControls => "toggleControls",
-        }
-    }
-
-    fn parse(s: &str) -> Self {
-        match s {
-            "toggleControls" => Self::ToggleControls,
-            _ => Self::NextPage,
-        }
-    }
-}
-
 /// How aggressively nearby pages are extracted and decoded ahead of turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum PreloadProfile {
@@ -343,7 +318,7 @@ pub struct AppPreferences {
     pub page_transition: PageTransitionStyle,
     /// Animate click and keyboard page turns.
     pub animate_page_turns: bool,
-    /// Show a quiet page counter while controls are hidden.
+    /// Show a quiet page number badge on pages (or a footer for text EPUBs).
     pub show_page_number: bool,
     /// Draw a soft shadow around pages and under sliding cover pages.
     pub show_page_shadow: bool,
@@ -351,8 +326,6 @@ pub struct AppPreferences {
     pub show_progress_bar: bool,
     /// Draw a soft dark gradient behind the top and bottom reader controls.
     pub controls_gradient: bool,
-    /// What the Space bar does while reading.
-    pub space_key_action: SpaceKeyAction,
     /// Image preloading window profile.
     pub preload_profile: PreloadProfile,
     /// Page column width in continuous scroll, as a percentage of the viewport (50–100).
@@ -409,7 +382,6 @@ impl From<StoredPreferences> for AppPreferences {
             show_page_shadow: p.show_page_shadow,
             show_progress_bar: p.show_progress_bar,
             controls_gradient: p.controls_gradient,
-            space_key_action: SpaceKeyAction::parse(&p.space_key_action),
             preload_profile: PreloadProfile::parse(&p.preload_profile),
             webtoon_page_width: finite_or(p.webtoon_page_width, 50.0, 100.0, 100.0),
             webtoon_page_gap: finite_or(p.webtoon_page_gap, 0.0, 32.0, 0.0),
@@ -451,7 +423,6 @@ impl From<AppPreferences> for StoredPreferences {
             show_page_shadow: p.show_page_shadow,
             show_progress_bar: p.show_progress_bar,
             controls_gradient: p.controls_gradient,
-            space_key_action: p.space_key_action.as_str().to_owned(),
             preload_profile: p.preload_profile.as_str().to_owned(),
             webtoon_page_width: p.webtoon_page_width,
             webtoon_page_gap: p.webtoon_page_gap,
@@ -480,7 +451,6 @@ impl From<AppPreferences> for StoredPreferences {
             show_page_shadow: clamped.show_page_shadow,
             show_progress_bar: clamped.show_progress_bar,
             controls_gradient: clamped.controls_gradient,
-            space_key_action: clamped.space_key_action.as_str().to_owned(),
             preload_profile: clamped.preload_profile.as_str().to_owned(),
             webtoon_page_width: clamped.webtoon_page_width,
             webtoon_page_gap: clamped.webtoon_page_gap,

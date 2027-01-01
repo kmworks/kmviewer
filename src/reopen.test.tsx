@@ -32,7 +32,7 @@ test("reopening a window after closing all windows keeps the reader live", async
   await app.waitFor("1 / 6");
   await app.keyboard.press("space");
   await app.waitFor("2 / 6");
-  await app.press("Close book");
+  await app.keyboard.press("escape");
   await app.waitFor("Recent");
 
   await app.window("main").pressClose();
@@ -45,5 +45,5 @@ test("reopening a window after closing all windows keeps the reader live", async
   expect(app.shows("– / 6")).toBe(false);
   await app.keyboard.press("space");
   await app.waitFor("3 / 6");
-  await app.press("Close book");
+  await app.keyboard.press("escape");
 });

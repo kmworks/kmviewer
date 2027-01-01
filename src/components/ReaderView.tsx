@@ -1,8 +1,7 @@
-import { cleanup, effect, keymap, signal, Text, token, View } from "nsh";
+import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
-import { spreadLabel } from "../spread";
 import { isSettingsOpenFor, preferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
 import { enterMotion } from "../ui/Motion";
@@ -63,10 +62,16 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     const idle = (fn: () => void) => () => {
       if (!r.isThumbnailsOpen()) fn();
     };
-    const forwardKey = idle(() => r.stepReading(1));
-    const backwardKey = idle(() => r.stepReading(-1));
-    const leftKey = idle(() => r.stepReading(r.settings().direction === "rtl" ? 1 : -1));
-    const rightKey = idle(() => r.stepReading(r.settings().direction === "rtl" ? -1 : 1));
+    // Apple Books model: keyboard navigation hides the floating controls at once.
+    const nav = (fn: () => void) =>
+      idle(() => {
+        r.hud.hideForKeyboard();
+        fn();
+      });
+    const forwardKey = nav(() => r.stepReading(1));
+    const backwardKey = nav(() => r.stepReading(-1));
+    const leftKey = nav(() => r.stepReading(r.settings().direction === "rtl" ? 1 : -1));
+    const rightKey = nav(() => r.stepReading(r.settings().direction === "rtl" ? -1 : 1));
     const opts = { when: "notEditing" as const, overFocused: "pointer" as const };
     keymap.bind(
       {
@@ -74,23 +79,20 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         right: rightKey,
         a: leftKey,
         d: rightKey,
-        "shift+left": idle(() => r.shiftVisual("left")),
-        "shift+right": idle(() => r.shiftVisual("right")),
-        "mod+left": idle(() => r.shiftVisual("left")),
-        "mod+right": idle(() => r.shiftVisual("right")),
+        "shift+left": nav(() => r.shiftVisual("left")),
+        "shift+right": nav(() => r.shiftVisual("right")),
+        "mod+left": nav(() => r.shiftVisual("left")),
+        "mod+right": nav(() => r.shiftVisual("right")),
         up: backwardKey,
         down: forwardKey,
         k: backwardKey,
         j: forwardKey,
         pageup: backwardKey,
         pagedown: forwardKey,
-        space: idle(() => {
-          if (preferences().spaceKeyAction === "toggleControls") r.hud.toggle();
-          else r.stepReading(1);
-        }),
+        space: forwardKey,
         "shift+space": backwardKey,
-        home: idle(r.firstPage),
-        end: idle(r.lastPage),
+        home: nav(r.firstPage),
+        end: nav(r.lastPage),
         "1": idle(() => r.updateSettings({ layout: "single" })),
         "2": idle(() => r.updateSettings({ layout: "double" })),
         "3": idle(() => r.updateSettings({ layout: "continuous" })),
@@ -105,8 +107,6 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         "[": idle(r.rotateLeft),
         "]": idle(r.rotateRight),
         "\\": idle(r.resetRotation),
-        h: idle(r.hud.toggle),
-        tab: idle(r.hud.toggle),
         "mod+g": idle(() => r.setGoToOpen(true)),
         "mod+s": idle(() => void r.exportPage(r.currentSpread()?.pages[0] ?? r.currentPage())),
         "mod+shift+c": idle(() => void r.copyPageImage(r.currentSpread()?.pages[0] ?? r.currentPage())),
@@ -319,18 +319,15 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       accessibilityLabel={pageRange()}
       onLayout={(e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
       onContextMenu={(e) => void Menu.popup(contextMenu(), e.pagePosition)}
-      onMouseMove={(e) => r.hud.pointerMove(e.position.y, size().height)}
+      onMouseMove={(e) => r.hud.pointerMove(e.position.x, e.position.y, size().width, size().height)}
+      onMouseLeave={() => r.hud.pointerLeave()}
     >
       <ReaderBackdrop />
 
-      {r.settings().layout === "continuous" ? (
-        <ContinuousViewport onToggleHud={r.hud.toggle} />
-      ) : (
-        <PagedViewport onToggleHud={r.hud.toggle} />
-      )}
+      {r.settings().layout === "continuous" ? <ContinuousViewport /> : <PagedViewport />}
 
       <If when={!r.isThumbnailsOpen()}>
-        <ReaderHud onClose={r.closeBook} onToggleFullScreen={props.onToggleFullScreen} epub={r.isEpub() ? epubHud : undefined} />
+        <ReaderHud onClose={r.closeBook} epub={r.isEpub() ? epubHud : undefined} />
       </If>
 
       {/* Quiet reading indicators shown only while controls are hidden. */}
@@ -339,11 +336,11 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       {/* Quiet shortcut hint shown only on the first page while HUD is visible. */}
       <If when={r.hud.visible() && !r.isThumbnailsOpen() && r.currentPage() === 0 && r.settings().layout !== "continuous"}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
-          <View class="rounded-full bg-reader-hud/70 px-3 py-1" style={enterMotion("rise")}>
-            <Text class="text-[11px] text-reader-muted">
+          <View class="rounded-full border border-border/50 bg-popover/60 px-3 py-1" style={enterMotion("rise")}>
+            <Text class="text-[11px] text-muted-foreground">
               {r.settings().direction === "rtl"
-                ? "Right-to-left · ← next · Space next · click center for controls"
-                : "Left-to-right · → next · Space next · click center for controls"}
+                ? "Right-to-left · ← next · Space next · move pointer to edges for controls"
+                : "Left-to-right · → next · Space next · move pointer to edges for controls"}
             </Text>
           </View>
         </View>
@@ -365,12 +362,11 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
                 borderRadius: 9999,
                 borderCurve: "continuous",
                 glassEffect: "regular",
-                glassTintColor: token("reader-hud"),
                 backdropFilter: "blur(20px)",
               },
               enterMotion("bubble"),
             ]}
-            class="flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/90 p-1 shadow-lg"
+            class="flex-row items-center gap-1 border border-border/60 bg-popover/60 p-1 shadow-lg"
           >
             <Button label="Copy" icon="copy" variant="hud" size="sm" onPress={() => void r.copySelectedText()} />
             <Button label="Speak" icon="volume" variant="hud" size="sm" onPress={r.speakSelectedText} />
@@ -383,9 +379,9 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
           <View
             style={enterMotion("rise")}
-            class="rounded-full border border-reader-hud-border bg-reader-hud/90 px-3.5 py-1.5 shadow-lg"
+            class="rounded-full border border-border/60 bg-popover/75 px-3.5 py-1.5 shadow-lg"
           >
-            <Text class="text-xs text-reader-foreground">{r.notice()}</Text>
+            <Text class="text-xs text-popover-foreground">{r.notice()}</Text>
           </View>
         </View>
       </If>
@@ -399,19 +395,14 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
   );
 }
 
-/** Quiet page counter, zoom reset pill and bottom progress bar shown while the
- * floating HUD is hidden (controlled by Appearance preferences). */
+/** Quiet zoom reset pill and bottom progress bar shown while the floating HUD
+ * is hidden (controlled by Appearance preferences). Page numbers live on the
+ * pages themselves (`PageBadge`) or as the EPUB footer in `ReaderHud`. */
 function ReadingIndicators() {
   const r = useReader();
   const quiet = () => !r.hud.visible() && !r.isThumbnailsOpen() && !r.isFindOpen();
   const rtl = () => r.settings().direction === "rtl";
   const total = () => r.bookInfo()?.pageCount ?? 0;
-  const pageText = () => {
-    const count = total();
-    if (count <= 0) return "";
-    if (r.settings().layout === "continuous") return `${r.currentPage() + 1} / ${count}`;
-    return `${spreadLabel(r.currentSpread())} / ${count}`;
-  };
   const progress = () => {
     const count = total();
     if (count <= 1) return 1;
@@ -425,24 +416,10 @@ function ReadingIndicators() {
 
   return (
     <>
-      <If when={quiet() && preferences().showPageNumber && total() > 0}>
-        <View
-          testID="reader-page-indicator"
-          style={[{ position: "absolute", pointerEvents: "none" }, enterMotion("rise")]}
-          class={`rounded-full bg-reader-hud/65 px-2.5 py-0.5 ${
-            preferences().showProgressBar ? "bottom-3" : "bottom-2.5"
-          } ${rtl() ? "left-4" : "right-4"}`}
-        >
-          <Text class="text-[11px] font-medium text-reader-muted" style={{ fontVariant: ["tabular-nums"] }}>
-            {pageText()}
-          </Text>
-        </View>
-      </If>
-
       <If when={quiet() && zoomed()}>
         <View
           style={[{ position: "absolute" }, enterMotion("rise")]}
-          class={`${preferences().showProgressBar ? "bottom-3" : "bottom-2.5"} ${rtl() ? "right-4" : "left-4"}`}
+          class={`${preferences().showProgressBar ? "bottom-3" : "bottom-2.5"} ${rtl() ? "left-4" : "right-4"}`}
         >
           <View
             testID="reader-zoom-indicator"
@@ -455,9 +432,9 @@ function ReadingIndicators() {
               transitionDuration: motion.press,
               transitionTimingFunction: curves.standard,
             }}
-            class="rounded-full border border-reader-hud-border bg-reader-hud/80 px-2.5 py-0.5 hover:bg-reader-hud-hover active:scale-95"
+            class="rounded-full border border-border/60 bg-popover/70 px-2.5 py-0.5 hover:bg-accent active:scale-95"
           >
-            <Text class="text-[11px] font-medium text-reader-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            <Text class="text-[11px] font-medium text-popover-foreground" style={{ fontVariant: ["tabular-nums"] }}>
               {`${Math.round(r.zoom() * 100)}% · Reset`}
             </Text>
           </View>

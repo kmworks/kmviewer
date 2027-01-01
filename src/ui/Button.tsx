@@ -1,5 +1,4 @@
-import { Text, token } from "nsh";
-import { Button as BaseButton, Tooltip } from "nsh/base";
+import { Text, token } from "nsh";import { Button as BaseButton, Tooltip } from "nsh/base";
 import { Icon } from "./Icon";
 import { curves, type IconName, motion, sizes } from "./tokens";
 
@@ -13,9 +12,10 @@ const containerClasses: Record<ButtonVariant, string> = {
     "flex-row items-center justify-center gap-1.5 rounded-(--radius) border border-border bg-secondary hover:bg-accent active:opacity-80 disabled:opacity-40",
   ghost:
     "flex-row items-center justify-center gap-1.5 rounded-(--radius) hover:bg-accent active:opacity-80 disabled:opacity-40",
-  // Capsule highlights match the fully rounded HUD pills they sit inside.
+  // Capsule highlights match the fully rounded glass pills they sit inside,
+  // and follow the system appearance like the glass itself.
   hud:
-    "flex-row items-center justify-center gap-1.5 rounded-full hover:bg-reader-hud-hover active:bg-reader-hud-active disabled:opacity-40",
+    "flex-row items-center justify-center gap-1.5 rounded-full hover:bg-accent active:bg-accent/80 disabled:opacity-40",
   hudActive:
     "flex-row items-center justify-center gap-1.5 rounded-full bg-primary hover:opacity-90 active:opacity-80 disabled:opacity-40",
 };
@@ -41,7 +41,7 @@ function labelClass(variant: ButtonVariant): string {
     case "hudActive":
       return "text-xs font-medium text-primary-foreground";
     case "hud":
-      return "text-xs font-medium text-reader-foreground";
+      return "text-xs font-medium text-popover-foreground";
     default:
       return "text-xs font-medium text-foreground";
   }
@@ -53,7 +53,7 @@ function iconTint(variant: ButtonVariant): string {
     case "hudActive":
       return token("primary-foreground");
     case "hud":
-      return token("reader-foreground");
+      return token("popover-foreground");
     default:
       return token("foreground");
   }
@@ -93,6 +93,9 @@ export function IconButton(props: {
   icon: IconName;
   label: string;
   variant?: ButtonVariant;
+  iconSize?: number;
+  /** Overrides the default 28×28 hit box (e.g. taller edge paging chevrons). */
+  boxClass?: string;
   tooltipPlacement?: "top" | "bottom";
   /** Suppresses the tooltip while an attached popover or menu is open. */
   tooltipDisabled?: boolean;
@@ -100,6 +103,8 @@ export function IconButton(props: {
   selected?: boolean;
   /** Omit when an enclosing overlay (e.g. `ActionMenu`) owns the trigger press. */
   onPress?: () => void;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
   class?: string;
 }) {
   const variant = () => props.variant ?? "hud";
@@ -109,6 +114,8 @@ export function IconButton(props: {
       disabled={props.disabled}
       selected={props.selected}
       accessibilityLabel={props.label}
+      onMouseEnter={props.onMouseEnter}
+      onMouseLeave={props.onMouseLeave}
       tooltip={
         props.tooltipDisabled ? undefined : (
           <Tooltip
@@ -122,10 +129,10 @@ export function IconButton(props: {
           </Tooltip>
         )
       }
-      class={`size-7 items-center justify-center ${pressClass} ${containerClasses[variant()]} ${props.class ?? ""}`}
+      class={`${props.boxClass ?? "size-7"} items-center justify-center ${pressClass} ${containerClasses[variant()]} ${props.class ?? ""}`}
       style={transition}
     >
-      <Icon name={props.icon} size={sizes.iconSm} tint={iconTint(variant())} />
+      <Icon name={props.icon} size={props.iconSize ?? sizes.iconSm} tint={iconTint(variant())} />
     </BaseButton>
   );
 }

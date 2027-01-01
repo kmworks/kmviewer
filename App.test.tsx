@@ -14,13 +14,23 @@ function sampleCbzUri(): string {
   return fixtureUri("sample.cbz");
 }
 
-/** Reveals the auto-hiding reader controls when they are currently hidden. */
+/** Reveals the auto-hiding reader controls by moving the pointer to the top edge
+ * and waits for the native slide-in transition to settle before clicking. */
 async function showHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
-  const id = scope ? `${scope} >> id:reader-hud-tools` : "id:reader-hud-tools";
-  if (app.viewStyle(id)?.opacity === 0) {
-    await app.keyboard.press("h");
+  const p = scope ? `${scope} >> ` : "";
+  const id = `${p}id:reader-hud-tools`;
+  if (app.viewStyle(id)?.opacity !== 1) {
+    await app.hover(`${p}id:reader-title`);
     await app.waitUntil(() => app.viewStyle(id)?.opacity === 1);
   }
+  await app.wait(220);
+}
+
+/** Moves the pointer to the page center so edge-revealed controls fade out. */
+async function hideHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
+  const p = scope ? `${scope} >> ` : "";
+  await app.hover(`${p}id:app-root`);
+  await app.waitUntil(() => app.viewStyle(`${p}id:reader-hud-tools`)?.opacity === 0);
 }
 
 /** Reveals the controls and rests the pointer on a HUD pill so auto-hide holds. */
@@ -41,7 +51,7 @@ async function chooseDisplay(app: Awaited<ReturnType<typeof open>>, label: strin
       break;
     } catch {
       // The controls may have faded out right before the press; reveal and retry.
-      await app.keyboard.press("h");
+      await showHud(app, scope);
     }
   }
   await app.waitFor(`${p}id:display-popover`);
@@ -57,7 +67,7 @@ const setLayout = (app: Awaited<ReturnType<typeof open>>, mode: "Single" | "Doub
 const setDirection = (app: Awaited<ReturnType<typeof open>>, dir: "ltr" | "rtl") =>
   chooseDisplay(app, dir === "rtl" ? "Right to Left" : "Left to Right");
 
-test("page transitions, quiet indicators and desktop zoom controls", async () => {
+test("page transitions, drag turns and keyboard-hidden controls", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   try {
     // Start from default preferences and no open book regardless of earlier runs.
@@ -77,8 +87,9 @@ test("page transitions, quiet indicators and desktop zoom controls", async () =>
     await app.keyboard.press("home");
     await app.waitFor("1 / 6");
 
-    // Each transition style turns adjacent pages cleanly and keeps neighbors mounted.
-    for (const label of ["Cover transition", "Scroll transition", "Refresh transition", "Fade transition", "No transition"]) {
+    // Representative transition styles turn adjacent pages cleanly and keep
+    // neighbors mounted (Scroll and None are covered by transition.test.tsx).
+    for (const label of ["Cover transition", "Refresh transition", "Fade transition"]) {
       await chooseDisplay(app, label);
       await app.keyboard.press("space");
       await app.waitFor("2 / 6");
@@ -93,13 +104,41 @@ test("page transitions, quiet indicators and desktop zoom controls", async () =>
     await app.keyboard.press("home");
     await app.waitFor("1 / 6");
 
-    // Quiet page counter appears when controls hide; zoom indicator resets zoom.
+    // Keyboard paging hides controls; the page badge stays visible.
     await showHud(app);
-    await app.hover("id:app-root");
-    await app.keyboard.press("h");
-    await app.waitUntil(() => app.viewStyle("id:reader-hud-tools")?.opacity === 0);
+    await app.keyboard.press("space");
+    await app.waitFor("2 / 6");
+    expect(app.viewStyle("id:reader-hud-tools")?.opacity).toBe(0);
     await app.waitFor("id:reader-page-indicator");
     expect(app.shows("id:reader-progress-bar")).toBe(false);
+  } finally {
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Reset to Defaults");
+    await app.press("Done");
+    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
+    await app.wait(400);
+  }
+});
+
+test("quiet zoom indicator and bottom progress bar while controls are hidden", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    await app.waitFor("id:app-root");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Reset to Defaults");
+    await app.press("Done");
+    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
+
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
+    await app.keyboard.press("home");
+    await app.waitFor("id:reader-page-indicator");
+
+    // Zoom indicator appears while controls are hidden and resets zoom.
+    await hideHud(app);
 
     await app.keyboard.press("mod+plus");
     await app.waitFor("id:reader-zoom-indicator");
@@ -112,10 +151,7 @@ test("page transitions, quiet indicators and desktop zoom controls", async () =>
     await app.press("Comics & PDF");
     await app.press("Show progress bar while reading");
     await app.press("Done");
-    if (app.viewStyle("id:reader-hud-tools")?.opacity !== 0) {
-      await app.keyboard.press("h");
-    }
-    await app.waitUntil(() => app.viewStyle("id:reader-hud-tools")?.opacity === 0);
+    await hideHud(app);
     await app.waitFor("id:reader-progress-bar");
   } finally {
     await app.keyboard.press("mod+,");
@@ -181,7 +217,7 @@ test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
 
   // Close returns to the welcome screen with the book in Recent.
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
   await app.waitFor("Recent");
   await app.waitFor("Page 5 of 5");
 });
@@ -237,7 +273,7 @@ test("thumbnail overview, scrubber preview and rotation", async () => {
   await app.waitFor("2–3 / 5");
 
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
 });
 
 test("shift one page realigns double-page spreads", async () => {
@@ -261,7 +297,7 @@ test("shift one page realigns double-page spreads", async () => {
   await app.waitFor("2–3 / 6");
 
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
 });
 
 test("encrypted archive prompts for a password and retries on a wrong one", async () => {
@@ -279,7 +315,7 @@ test("encrypted archive prompts for a password and retries on a wrong one", asyn
   await app.waitFor("1 / 1");
 
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
 });
 
 test("hide page skips it in reading order and unhide all restores it", async () => {
@@ -314,7 +350,7 @@ test("hide page skips it in reading order and unhide all restores it", async () 
   await app.waitFor("1 / 6");
 
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
 });
 
 test("multiple windows keep independent reading sessions", async () => {
@@ -383,7 +419,7 @@ test("RTL mirrors scrubber paging buttons", async () => {
   await app.waitFor("1 / 6");
   await app.hover("id:app-root");
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
   await app.waitFor("Recent");
 });
 
@@ -424,7 +460,7 @@ test("searches a text PDF through its embedded text layer", async () => {
   await app.press("Done");
 
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
   await app.waitFor("Recent");
 });
 
@@ -446,7 +482,7 @@ test("opens a comic EPUB in the paged image reader with OPF metadata", async () 
   await app.waitFor("Fixture Artist");
   await app.press("Done");
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
   await app.waitFor("Recent");
 });
 
@@ -514,7 +550,7 @@ test("reads a text EPUB natively with contents, find, bookmarks and themes", asy
   await app.press("Done");
 
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
   await app.waitFor("Recent");
 });
 
@@ -555,7 +591,7 @@ test("More actions opens the in-app menu with submenu, Escape ladder and actions
   await app.waitUntil(() => !app.shows("Book Info & Notes"));
 
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
   await app.waitFor("Recent");
 });
 
@@ -569,7 +605,7 @@ test("opens an LHA archive in natural page order", async () => {
   await app.keyboard.press("end");
   await app.waitFor("2 / 2");
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
   await app.wait(400);
 });
 
@@ -604,7 +640,7 @@ test("reopens books from the previous session on launch", async () => {
   }
 });
 
-test("center click toggles controls cleanly; Escape closes and Welcome keyboard reopens", async () => {
+test("edge hover reveals controls, keyboard hides them; Escape closes and Welcome keyboard reopens", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
   await app.waitFor("id:reader-hud-tools");
@@ -619,24 +655,28 @@ test("center click toggles controls cleanly; Escape closes and Welcome keyboard 
   await showHud(app);
   expect(hudOpacity()).toBe(1);
 
-  // Center click hides the controls without flashing them first.
-  await app.hover("id:app-root");
-  await app.press("Page 1");
-  await app.waitUntil(() => hudOpacity() === 0);
+  // Moving the pointer into the page hides the controls after the leave grace.
+  await hideHud(app);
 
-  // Turning pages by keyboard or side-zone click leaves hidden controls hidden.
-  await app.keyboard.press("space");
-  await app.waitFor("2 / 6");
-  expect(hudOpacity()).toBe(0);
-  await app.press("Page 2", { position: { x: 1000, y: 400 } });
+  // Center clicks never toggle controls; side-zone clicks still turn pages quietly.
+  await app.press("Page 1");
   await app.wait(250);
   expect(hudOpacity()).toBe(0);
+  await app.press("Page 1", { position: { x: 1000, y: 400 } });
+  await app.waitFor("2 / 6");
+  expect(hudOpacity()).toBe(0);
 
-  // Center click shows them again and H hides them.
-  await app.press("Page 3");
-  await app.waitUntil(() => hudOpacity() === 1);
-  await app.keyboard.press("h");
+  // Edge hover reveals them again; keyboard paging hides them immediately.
+  await showHud(app);
+  expect(hudOpacity()).toBe(1);
+  await app.keyboard.press("space");
+  await app.waitFor("3 / 6");
   await app.waitUntil(() => hudOpacity() === 0);
+
+  // Edge chevron turns pages while controls are revealed.
+  await showHud(app);
+  await app.press("Previous page");
+  await app.waitFor("2 / 6");
 
   // A single Escape in windowed mode closes the book even after HUD changes.
   await app.keyboard.press("escape");
@@ -648,6 +688,6 @@ test("center click toggles controls cleanly; Escape closes and Welcome keyboard 
   await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
   await showHud(app);
-  await app.press("Close book");
+  await closeBookFromKeyboard(app);
   await app.waitFor("Recent");
 });

@@ -281,7 +281,6 @@ function Root() {
           { type: "separator" },
           { label: "Thumbnail Overview", shortcut: "mod+t", disabled: !open, onSelect: r.toggleThumbnails },
           { label: "Image Loupe", shortcut: "mod+u", checked: open && r.isLoupeActive(), disabled: !open, onSelect: r.toggleLoupe },
-          { label: "Toggle Controls", shortcut: "h", disabled: !open, onSelect: r.hud.toggle },
           { type: "separator" },
           { role: "toggleFullScreen" },
         ],
@@ -370,7 +369,9 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
       minSize={{ width: 560, height: 420 }}
       restoreBounds={isMain}
       defaultPosition={isMain ? undefined : "center"}
-      titleBar={{ style: "default" }}
+      // Hidden title bar with the traffic lights inset equally from the top and
+      // left edges (21pt), centering them at y=28 on the 36pt capsules (top: 10).
+      titleBar={{ style: "hidden", height: 56, controlsOffset: { x: 21, y: 21 } }}
     >
       <ReaderContext.Provider value={store}>
         <App windowId={props.id} />

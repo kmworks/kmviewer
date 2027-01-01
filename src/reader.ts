@@ -1375,7 +1375,6 @@ const FALLBACK_PREFERENCES: AppPreferences = {
   showPageShadow: true,
   showProgressBar: false,
   controlsGradient: false,
-  spaceKeyAction: "nextPage",
   preloadProfile: "balanced",
   webtoonPageWidth: 100,
   webtoonPageGap: 0,

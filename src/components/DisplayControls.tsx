@@ -7,7 +7,6 @@ import type {
   PageTransitionStyle,
   PreloadProfile,
   ReadingDirection,
-  SpaceKeyAction,
 } from "kmviewer-native";
 import { EPUB_THEMES, epubFontLabel, epubThemeView } from "../epub";
 import { useReader } from "../reader";
@@ -65,11 +64,6 @@ const PRELOAD_PROFILES: readonly SegmentOption<PreloadProfile>[] = [
   { value: "lowMemory", label: "Low Memory" },
   { value: "balanced", label: "Balanced" },
   { value: "fastTurns", label: "Fast Turns" },
-];
-
-const SPACE_ACTIONS: readonly SegmentOption<SpaceKeyAction>[] = [
-  { value: "nextPage", label: "Next Page" },
-  { value: "toggleControls", label: "Toggle Controls" },
 ];
 
 const FLOWS: readonly SegmentOption<"paged" | "scroll">[] = [
@@ -229,20 +223,6 @@ export function PreloadControls() {
   );
 }
 
-export function SpaceKeyControl() {
-  return (
-    <SettingRow label="Space bar">
-      <SegmentedControl
-        accessibilityLabel="Space bar action"
-        value={preferences().spaceKeyAction}
-        options={SPACE_ACTIONS}
-        fullWidth={true}
-        onChange={(spaceKeyAction) => updatePreferences({ spaceKeyAction })}
-      />
-    </SettingRow>
-  );
-}
-
 function Stepper(props: {
   label: string;
   value: string;
@@ -343,6 +323,11 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
       </SettingRow>
       <If when={isBook()}>
         <ZoomControl />
+        <SwitchRow
+          label="Show page number"
+          checked={preferences().showPageNumber}
+          onChange={(showPageNumber) => updatePreferences({ showPageNumber })}
+        />
       </If>
       <SwitchRow
         label="Cover stands alone"
