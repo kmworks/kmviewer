@@ -67,7 +67,7 @@ const setLayout = (app: Awaited<ReturnType<typeof open>>, mode: "Single" | "Doub
 const setDirection = (app: Awaited<ReturnType<typeof open>>, dir: "ltr" | "rtl") =>
   chooseDisplay(app, dir === "rtl" ? "Right to Left" : "Left to Right");
 
-test("page transitions, drag turns and keyboard-hidden controls", async () => {
+test("page transitions and keyboard-hidden controls", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   try {
     // Start from default preferences and no open book regardless of earlier runs.
@@ -98,10 +98,12 @@ test("page transitions, drag turns and keyboard-hidden controls", async () => {
     }
     await chooseDisplay(app, "Cover transition");
 
-    // Dragging horizontally at 1× pulls the next page in and commits the turn.
+    // Dragging or clicking the page never turns pages or toggles controls.
     await app.drag("id:reader-viewport", { x: -280, y: 0 });
-    await app.waitFor("2 / 6");
-    await app.keyboard.press("home");
+    await app.wait(250);
+    await app.waitFor("1 / 6");
+    await app.press("Page 1", { position: { x: 1000, y: 400 } });
+    await app.wait(250);
     await app.waitFor("1 / 6");
 
     // Keyboard paging hides controls; the page badge stays visible.
@@ -658,25 +660,26 @@ test("edge hover reveals controls, keyboard hides them; Escape closes and Welcom
   // Moving the pointer into the page hides the controls after the leave grace.
   await hideHud(app);
 
-  // Center clicks never toggle controls; side-zone clicks still turn pages quietly.
+  // Page clicks (center or edges) neither toggle controls nor turn pages.
   await app.press("Page 1");
   await app.wait(250);
   expect(hudOpacity()).toBe(0);
   await app.press("Page 1", { position: { x: 1000, y: 400 } });
-  await app.waitFor("2 / 6");
+  await app.wait(250);
+  await app.waitFor("1 / 6");
   expect(hudOpacity()).toBe(0);
 
   // Edge hover reveals them again; keyboard paging hides them immediately.
   await showHud(app);
   expect(hudOpacity()).toBe(1);
   await app.keyboard.press("space");
-  await app.waitFor("3 / 6");
+  await app.waitFor("2 / 6");
   await app.waitUntil(() => hudOpacity() === 0);
 
-  // Edge chevron turns pages while controls are revealed.
+  // Edge tab turns pages while controls are revealed.
   await showHud(app);
   await app.press("Previous page");
-  await app.waitFor("2 / 6");
+  await app.waitFor("1 / 6");
 
   // Opening Pages from a hovered capsule and returning with the pointer in the
   // page must not leave the controls stuck visible.

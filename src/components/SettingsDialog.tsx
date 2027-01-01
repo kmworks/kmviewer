@@ -132,14 +132,8 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
               <SettingSection title="Page Turn">
                 <PageTransitionControls showToggle={true} />
                 <SwitchRow
-                  label="Click page edges to turn pages"
-                  description="Click the left or right quarter of the page to turn."
-                  checked={prefs().edgeClickPaging}
-                  onChange={(edgeClickPaging) => updatePreferences({ edgeClickPaging })}
-                />
-                <SwitchRow
                   label="Two-finger swipe to turn pages"
-                  description="Swipe horizontally on a trackpad when the whole page fits."
+                  description="Swipe horizontally with two fingers on a trackpad when the whole page fits."
                   checked={prefs().swipePaging}
                   onChange={(swipePaging) => updatePreferences({ swipePaging })}
                 />

@@ -73,10 +73,11 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
     if (r.settings().layout === "continuous") return `${r.currentPage() + 1} / ${count()}`;
     return `${spreadLabel(r.currentSpread())} / ${count()}`;
   };
+  // Top shows book + chapter; the page label lives in the bottom footer (while
+  // controls are hidden) or the scrubber pill (while shown), never both.
   const subtitle = () => {
     if (!isEpub()) return pageText();
-    const chapter = epub().chapterTitle();
-    return chapter ? `${chapter} · ${pageText()}` : pageText();
+    return epub().chapterTitle() || pageText();
   };
 
   const atStart = () => {

@@ -4,7 +4,6 @@ import {
   deckSlotSpread,
   exitDirection,
   nextCenterSlot,
-  panSlotSpecs,
   refreshSweepMask,
   transitionFrame,
 } from "./transition";
@@ -64,29 +63,6 @@ test("refresh sweep mask keeps a constant stop count for native mask-image trans
   // Fully hidden at 0, fully opaque at 1.
   expect(a.includes("transparent 0%")).toBe(true);
   expect(c.includes("#000 100%")).toBe(true);
-});
-
-test("pan slot bindings track drag direction and rubber-band at boundaries", () => {
-  // LTR Cover: dragging left moves front off-screen; dragging right pulls prev in.
-  const cover = panSlotSpecs("cover", "ltr", 1000, 160, true, true);
-  expect(cover.front.x).toEqual([-1000, 0, 0]);
-  expect(cover.next.x).toEqual([0, 0, 0]);
-  expect(cover.prev.x).toEqual([-1000, -1000, 0]);
-
-  // At the last page (no next), forward drag rubber-bands at 0.2×.
-  const lastPage = panSlotSpecs("cover", "ltr", 1000, 160, true, false);
-  expect(lastPage.front.x).toEqual([-200, 0, 0]);
-
-  // RTL Scroll: next enters from the left, prev from the right.
-  const scroll = panSlotSpecs("scroll", "rtl", 1000, 160, true, true);
-  expect(scroll.next.x).toEqual([-2000, -1000, 0]);
-  expect(scroll.prev.x).toEqual([0, 1000, 2000]);
-
-  // Refresh wrappers sit off-screen at rest and reach 0 at full drag.
-  const refresh = panSlotSpecs("refresh", "ltr", 1000, 160, true, true);
-  expect(refresh.next.x).toEqual([0, 1160, 1160]);
-  expect(refresh.prev.x).toEqual([-1160, -1160, 0]);
-  expect(refresh.next.refresh?.anchor).toBe("right");
 });
 
 test("committed turns promote the incoming slot in place without remounting it", () => {

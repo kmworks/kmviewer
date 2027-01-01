@@ -126,7 +126,7 @@ export function ContinuousViewport() {
 
   const onPress = (e: PressEvent) => {
     if (e.clickCount < 2) return;
-    if (!untracked(preferences).doubleClickZoom) return;
+    if (!untracked(preferences).doubleClickZoom || untracked(r.isEpub)) return;
     const next = untracked(zoomScale) > 1.05 ? 1 : DOUBLE_CLICK_ZOOM;
     scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: true });
   };
@@ -148,7 +148,7 @@ export function ContinuousViewport() {
         ref={(ref) => (scrollRef = ref)}
         class="flex-1"
         minimumZoomScale={1}
-        maximumZoomScale={4}
+        maximumZoomScale={r.isEpub() ? 1 : 4}
         centerContent={true}
         scrollEventThrottle={32}
         contentStyle={{ alignItems: "center" }}

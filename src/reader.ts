@@ -1171,8 +1171,9 @@ export function createReaderStore(host: ReaderHost) {
     /** Whether the open book renders on the GPU (EPUB or PDF) rather than `<Image>`. */
     isGpuBook: () => Boolean(infoSignal()?.gpuKind),
 
-    // Zoom
+    // Zoom (image comics and PDFs; reflowable text EPUBs resize via font size)
     setZoom: (next: number) => {
+      if (untracked(infoSignal)?.gpuKind === "epub") return;
       zoomSignal.set(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)));
     },
     zoomIn: () => store.setZoom(zoomSignal() * 1.25),
@@ -1360,7 +1361,6 @@ export type ReaderStore = ReturnType<typeof createReaderStore>;
 const FALLBACK_PREFERENCES: AppPreferences = {
   constrainUpscale: false,
   swipePaging: true,
-  edgeClickPaging: true,
   doubleClickZoom: true,
   hideCursorFullscreen: true,
   alwaysShowHudFullscreen: false,

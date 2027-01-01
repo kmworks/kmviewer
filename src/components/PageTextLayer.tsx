@@ -90,6 +90,7 @@ export function PageTextLayer(props: { index: number; rotation: number; band?: M
       <Each of={overlays()} key={(o) => o.key}>
         {(o) => (
           <View
+            testID={o().kind === "selected" ? "text-selection-highlight" : "text-find-highlight"}
             style={{
               position: "absolute",
               left: `${o().rect.x * 100}%`,

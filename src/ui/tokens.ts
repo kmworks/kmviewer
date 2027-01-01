@@ -11,8 +11,6 @@ export const motion = {
   pageTurn: 260,
   /** Fade / refresh tap or key page turn (ms). */
   pageBlend: 240,
-  /** Interactive drag commit / cancel settle (ms). */
-  pageGesture: 200,
   /** Tap zone hint overlay fade (ms). */
   tapZoneHint: 300,
   /** Zoom settle transition (ms). */
