@@ -1,0 +1,6 @@
+# Share one target directory across the root workspace (crates/* +
+# ext/kmviewer-native) and NSH's generated describe/runner workspaces
+# (.nsh/rust-describe, .nsh/rust) so shared dependencies compile only once.
+# Override with CARGO_TARGET_DIR when an isolated build directory is needed.
+[build]
+target-dir = "target"

@@ -13,7 +13,9 @@ All builds and checks go through the `Makefile` (wrapping `nsh` from `~/.nsh/bin
 ```bash
 make check          # cargo check + TypeScript check against generated .nsh/types
 make build          # bundle TSX into .nsh/out
-make test           # Rust unit tests + headless TSX tests
+make lint           # cargo fmt + clippy (non-vendored crates) + make check
+make test           # workspace Rust unit tests + headless TSX tests
+make test-core      # workspace Rust unit tests only (no NSH headless runner)
 make test-macos     # regenerate fixtures and run App.test.tsx on the macOS AppKit backend
 make run            # run on macOS
 make package-macos  # local ad-hoc .app, DMG and update archive in dist/

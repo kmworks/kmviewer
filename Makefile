@@ -1,6 +1,6 @@
 export PATH := $(HOME)/.nsh/bin:$(PATH)
 
-.PHONY: check build test test-macos run package-macos fixtures bump minor major
+.PHONY: check build lint lint-core test test-core test-macos run package-macos fixtures bump minor major
 
 check:
 	nsh check
@@ -8,7 +8,22 @@ check:
 build:
 	nsh build
 
-test:
+lint:
+	$(MAKE) lint-core
+	$(MAKE) check
+
+lint-core:
+	cargo fmt --all -- --check
+	# Vendored crates under crates/mareader-* keep upstream style and lints.
+	cargo clippy --workspace --exclude mareader-epub --exclude mareader-reflow --all-targets --locked -- -D warnings
+
+# Rust unit tests for our own crates (crates/reader-* + ext/kmviewer-native),
+# without building NSH's headless runner.
+test-core:
+	cargo test --workspace --exclude mareader-epub --exclude mareader-reflow --locked
+
+test: test-core
+	python3 scripts/make_fixtures.py
 	nsh test
 
 test-macos:
