@@ -1,11 +1,11 @@
-import { batch, cleanup, computed, createAnimatedValue, effect, pixelRatio, signal, untracked, View } from "nsh";
-import type { MouseEvent, PanEvent, PinchEvent, PressEvent, ViewStyle, WheelEvent } from "nsh";
+import { batch, cleanup, computed, effect, pixelRatio, signal, untracked, View } from "nsh";
+import type { MouseEvent, PinchEvent, PressEvent, ViewStyle, WheelEvent } from "nsh";
 import type { EpubLink, PageTransitionStyle, ReadingDirection } from "kmviewer-native";
 import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
 import { preferences } from "../store";
 import { rotatedAspect, rotatedSize, type Spread, visualOrder } from "../spread";
 import { type NormRect, normalizeRect, type TextPosition } from "../text";
-import { deckSlotRole, deckSlotSpread, fullDragRatio, nextCenterSlot, panSlotSpecs, transitionFrame } from "../transition";
+import { deckSlotRole, deckSlotSpread, nextCenterSlot, transitionFrame } from "../transition";
 import { motion } from "../ui/tokens";
 import { PageBadge } from "./PageBadge";
 import { PageImage } from "./PageImage";
@@ -15,9 +15,8 @@ import { readerCanvasClass } from "./ReaderBackdrop";
 const DEFAULT_ASPECT = 2 / 3;
 const DRAG_SLOP = 5;
 const SWIPE_THRESHOLD = 60;
+const SWIPE_QUIET_MS = 220;
 const EDGE_TURN_THRESHOLD = 90;
-const COMMIT_DISTANCE_RATIO = 0.18;
-const COMMIT_VELOCITY = 500;
 
 interface ActiveTransition {
   from: number;
@@ -64,16 +63,14 @@ export function PagedViewport() {
   const panOwner = signal("");
   const animate = signal(false);
   const pointer = signal<{ x: number; y: number } | null>(null);
-  const dragging = signal<"pan" | "turn" | null>(null);
+  /** True while the pointer drags a zoomed / overflowing page to pan it. */
+  const panDragging = signal(false);
   const overText = signal(false);
   const transition = signal<ActiveTransition | null>(null);
-  const panning = signal(false);
   // Physical slot (0–2) holding the front spread. Rotating it when a turn
   // commits promotes the already-drawn incoming slot in place instead of
   // shifting every slot to a new spread, which would remount its page view.
   const centerSlot = signal(0);
-  // Driven on the UI thread by NSH's horizontal pan gesture (`pan={{ x }}`).
-  const turnDragX = createAnimatedValue(0);
 
   let drag: DragSession | null = null;
   let textDrag: { page: number; nx: number; ny: number; moved: boolean; anchor: TextPosition | null } | null = null;
@@ -104,13 +101,20 @@ export function PagedViewport() {
   cleanup(clearLinkHover);
   let suppressClick = false;
   let linkActivated = false;
-  let gestureCommitting = false;
   let transitionTimer: ReturnType<typeof setTimeout> | null = null;
   let frameTimer: ReturnType<typeof setTimeout> | null = null;
   let wheelAccum = 0;
   let edgeAccum = 0;
   let lastWheelAt = 0;
   let lastTurnAt = 0;
+  // Trackpad swipes stream momentum events after the fingers lift and carry no
+  // phase info, so lock after a turn until the stream goes quiet or reverses.
+  let swipeLocked = false;
+  let swipeQuietTimer: ReturnType<typeof setTimeout> | null = null;
+
+  cleanup(() => {
+    if (swipeQuietTimer) clearTimeout(swipeQuietTimer);
+  });
 
   const clearTimers = () => {
     if (transitionTimer) clearTimeout(transitionTimer);
@@ -207,9 +211,7 @@ export function PagedViewport() {
     batch(() => {
       if (cur?.committed) centerSlot.update((s) => nextCenterSlot(s, cur.delta));
       transition.set(null);
-      panning.set(false);
     });
-    turnDragX.set(0);
   };
 
   const runTransitionTo = (targetProgress: 0 | 1, duration: number, onDone: () => void) => {
@@ -233,7 +235,6 @@ export function PagedViewport() {
   };
 
   const startProgrammaticTurn = (from: number, to: number) => {
-    if (gestureCommitting) return;
     clearTimers();
     const prefs = untracked(preferences);
     const style = prefs.pageTransition;
@@ -251,9 +252,7 @@ export function PagedViewport() {
       batch(() => {
         centerSlot.set(nextCenterSlot(settled, delta));
         transition.set(null);
-        panning.set(false);
       });
-      turnDragX.set(0);
       return;
     }
     batch(() => {
@@ -316,6 +315,7 @@ export function PagedViewport() {
     if (g.vw <= 0) return;
     // Desktop convention: Ctrl (or ⌘) + wheel / trackpad scroll zooms at pointer.
     if (e.modifiers.control || e.modifiers.platform) {
+      if (untracked(r.isEpub)) return;
       const speed = e.deltaMode === "lines" ? 0.15 : 0.008;
       zoomAround(g.z * Math.exp(-e.delta.y * speed), e.position.x, e.position.y, false);
       return;
@@ -355,13 +355,34 @@ export function PagedViewport() {
       return;
     }
 
-    // At 1× Fit Page: horizontal two-finger swipe or vertical wheel turns pages.
+    // At 1× Fit Page: a horizontal two-finger trackpad swipe turns exactly one
+    // page per gesture; a notched mouse wheel turns one page per notch.
     if (Math.abs(dx) > Math.abs(dy) * 1.2) {
       if (!untracked(preferences).swipePaging) return;
+      if (swipeLocked) {
+        if (Math.sign(dx) === -Math.sign(wheelAccum) && Math.abs(dx) > 2) {
+          swipeLocked = false;
+          wheelAccum = 0;
+        } else {
+          if (swipeQuietTimer) clearTimeout(swipeQuietTimer);
+          swipeQuietTimer = setTimeout(() => {
+            swipeQuietTimer = null;
+            swipeLocked = false;
+            wheelAccum = 0;
+          }, SWIPE_QUIET_MS);
+          return;
+        }
+      }
       wheelAccum += dx;
       if (Math.abs(wheelAccum) >= SWIPE_THRESHOLD) {
         const swipedLeft = wheelAccum < 0;
-        wheelAccum = 0;
+        swipeLocked = true;
+        if (swipeQuietTimer) clearTimeout(swipeQuietTimer);
+        swipeQuietTimer = setTimeout(() => {
+          swipeQuietTimer = null;
+          swipeLocked = false;
+          wheelAccum = 0;
+        }, SWIPE_QUIET_MS);
         const rtl = untracked(r.settings).direction === "rtl";
         const forward = rtl ? !swipedLeft : swipedLeft;
         turnByWheel(forward ? 1 : -1);
@@ -370,17 +391,11 @@ export function PagedViewport() {
     }
     if (e.deltaMode === "lines" && Math.abs(dy) > 0) {
       turnByWheel(dy > 0 ? 1 : -1);
-    } else {
-      wheelAccum += dy;
-      if (Math.abs(wheelAccum) >= SWIPE_THRESHOLD * 2.5) {
-        const forward = wheelAccum > 0;
-        wheelAccum = 0;
-        turnByWheel(forward ? 1 : -1);
-      }
     }
   };
 
   const onPinch = (e: PinchEvent) => {
+    if (untracked(r.isEpub)) return;
     const g = untracked(geometry);
     zoomAround(g.z * (1 + e.delta), e.position.x, e.position.y, false);
   };
@@ -431,87 +446,6 @@ export function PagedViewport() {
       x += w;
     }
     return null;
-  };
-
-  // Never arm the native horizontal page-turn pan while the pointer rests on
-  // selectable text: it would claim the drag past its 8pt slop and cancel the
-  // mouse stream mid-selection. Dragging from the margins still turns pages.
-  const canPanTurn = () => {
-    const g = geometry();
-    return (
-      g.vw > 0 &&
-      !liveTransition() &&
-      g.z <= 1.01 &&
-      g.maxX <= 0.5 &&
-      g.maxY <= 0.5 &&
-      !r.isTextDragging() &&
-      !overText() &&
-      spreads().length > 1
-    );
-  };
-
-  const onPanStart = () => {
-    if (!untracked(canPanTurn)) return;
-    clearTimers();
-    turnDragX.set(0);
-    panning.set(true);
-  };
-
-  const onPanEnd = (e: PanEvent) => {
-    if (!untracked(panning)) return;
-    const dx = e.translation.x;
-    const vx = e.velocity.x;
-    const idx = untracked(frontIndex);
-    const list = untracked(spreads);
-    const rtl = untracked(r.settings).direction === "rtl";
-    const prefs = untracked(preferences);
-    const style = prefs.pageTransition === "none" ? "cover" : prefs.pageTransition;
-    const delta: 1 | -1 = (dx < 0) !== rtl ? 1 : -1;
-    const target = idx + delta;
-    const hasTarget = Math.abs(dx) > 4 && list[target] !== undefined;
-    const g = untracked(geometry);
-    const sameDir = Math.sign(vx) === Math.sign(dx);
-    const commit =
-      !e.cancelled &&
-      hasTarget &&
-      (Math.abs(dx) > g.vw * COMMIT_DISTANCE_RATIO || (sameDir && Math.abs(vx) > COMMIT_VELOCITY && Math.abs(dx) > 12));
-
-    if (!hasTarget) {
-      finishTransition();
-      return;
-    }
-    const progress = clamp(Math.abs(dx) / Math.max(0.2, g.vw * fullDragRatio(style)), 0, 1);
-    const remaining = commit ? 1 - progress : progress;
-    const duration = clamp(Math.round(motion.pageGesture * (0.4 + remaining * 0.6)), 90, motion.pageGesture);
-    // Hand off from the UI-thread drag value to the CSS settle transition in
-    // one commit so there is no frame jump at release.
-    batch(() => {
-      transition.set({
-        from: idx,
-        to: target,
-        delta,
-        progress,
-        animated: false,
-        duration: 0,
-        style,
-        direction: untracked(r.settings).direction,
-        epoch: untracked(r.reloadEpoch),
-        committed: commit,
-      });
-      panning.set(false);
-    });
-    turnDragX.set(0);
-    if (commit) {
-      gestureCommitting = true;
-      try {
-        r.goToSpread(target, delta);
-      } finally {
-        gestureCommitting = false;
-      }
-      runTransitionTo(1, duration, finishTransition);
-    } else {
-      runTransitionTo(0, duration, finishTransition);
-    }
   };
 
   const onPressDown = (e: PressEvent) => {
@@ -576,9 +510,37 @@ export function PagedViewport() {
     };
   };
 
+  const endTextDrag = () => {
+    if (!textDrag) return;
+    textDrag = null;
+    r.setTextMarquee(null);
+    suppressClick = true;
+    setTimeout(() => {
+      suppressClick = false;
+      r.setTextDragging(false);
+    }, 50);
+  };
+
+  const endPanDrag = () => {
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    panDragging.set(false);
+    if (!moved) return;
+    suppressClick = true;
+    setTimeout(() => {
+      suppressClick = false;
+    }, 50);
+  };
+
   const onMouseMove = (e: MouseEvent) => {
-    pointer.set({ x: e.position.x, y: e.position.y });
+    if (!textDrag) pointer.set({ x: e.position.x, y: e.position.y });
     if (textDrag) {
+      // Released outside the viewport: `onMouseUp` never arrives, so end here.
+      if (e.pressedButton === null) {
+        endTextDrag();
+        return;
+      }
       const hit = pagePointAt(e.position.x, e.position.y, textDrag.page);
       if (!hit) return;
       if (!textDrag.moved && Math.hypot(hit.nx - textDrag.nx, hit.ny - textDrag.ny) > 0.006) {
@@ -609,6 +571,10 @@ export function PagedViewport() {
       if ((link !== null) !== untracked(overLink)) overLink.set(link !== null);
       updateLinkHover(link, e.pagePosition.x, e.pagePosition.y);
     }
+    if (drag && e.pressedButton === null) {
+      endPanDrag();
+      return;
+    }
     if (!drag || e.pressedButton !== "left") return;
     const dx = e.pagePosition.x - drag.x0;
     const dy = e.pagePosition.y - drag.y0;
@@ -616,7 +582,7 @@ export function PagedViewport() {
     if (!drag.moved) {
       if (Math.hypot(dx, dy) <= DRAG_SLOP) return;
       drag.moved = true;
-      if (g.maxX > 0.5 || g.maxY > 0.5) dragging.set("pan");
+      if (g.maxX > 0.5 || g.maxY > 0.5) panDragging.set(true);
     }
     if (g.maxX > 0.5 || g.maxY > 0.5) {
       animate.set(false);
@@ -624,26 +590,19 @@ export function PagedViewport() {
     }
   };
 
+  // The mouse button actually came up: always finish any active drag.
+  const onMouseUp = (e: MouseEvent) => {
+    if (e.button !== null && e.button !== "left") return;
+    endTextDrag();
+    endPanDrag();
+  };
+
+  // On desktop backends the tap recognizer ends a press (`onPressUp`) as soon
+  // as the pointer drags past its slop, while the button is still down. Only
+  // finish here for stationary presses; real drags end on `onMouseUp`.
   const onPressUp = () => {
-    if (textDrag) {
-      textDrag = null;
-      r.setTextMarquee(null);
-      suppressClick = true;
-      setTimeout(() => {
-        suppressClick = false;
-        r.setTextDragging(false);
-      }, 50);
-      return;
-    }
-    if (!drag) return;
-    const moved = drag.moved;
-    drag = null;
-    dragging.set(null);
-    if (!moved) return;
-    suppressClick = true;
-    setTimeout(() => {
-      suppressClick = false;
-    }, 50);
+    if (textDrag && !textDrag.moved) endTextDrag();
+    if (drag && !drag.moved) endPanDrag();
   };
 
   const onPress = (e: PressEvent) => {
@@ -660,7 +619,7 @@ export function PagedViewport() {
     const prefs = untracked(preferences);
     // Desktop double-click toggles between Fit and 2× zoom centered on the pointer.
     if (e.clickCount >= 2) {
-      if (!prefs.doubleClickZoom) return;
+      if (!prefs.doubleClickZoom || r.isEpub()) return;
       if (Math.abs(g.z - 1) > 0.05) {
         batch(() => {
           animate.set(true);
@@ -677,17 +636,8 @@ export function PagedViewport() {
       }
       return;
     }
-    if (g.vw <= 0) return;
-    // While zoomed in, a click should not unexpectedly flip pages. Controls are
-    // revealed by hovering the window edges, never by clicking the page.
-    if (!prefs.edgeClickPaging || g.z > 1.05) return;
-    const ratio = e.position.x / g.vw;
-    const rtl = untracked(r.settings).direction === "rtl";
-    if (ratio < 0.25) {
-      r.stepReading(rtl ? 1 : -1);
-    } else if (ratio > 0.75) {
-      r.stepReading(rtl ? -1 : 1);
-    }
+    // Single clicks never turn pages or toggle controls: paging lives on the
+    // edge tabs, keyboard, trackpad swipe, mouse wheel and scrubber.
   };
 
   const rowSize = (g: ReturnType<typeof geometry>) => ({
@@ -778,7 +728,6 @@ export function PagedViewport() {
 
     const deck = () => {
       const t = liveTransition();
-      const isPanning = panning();
       const center = centerSlot();
       const role = deckSlotRole(slot, center);
       const idx = frontIndex();
@@ -787,46 +736,17 @@ export function PagedViewport() {
       const { width: vw, height: vh } = viewport();
       const extent = Math.max(1, vw);
       const band = Math.max(extent * 0.16, 48);
-      const prefs = preferences();
       return {
         t,
-        isPanning,
         role,
-        idx,
-        list,
         spreadIdx,
         exists: list[spreadIdx] !== undefined,
         vh,
         extent,
-        band,
         bandPercent: clamp((band / extent) * 100, 4, 40),
-        prefs,
-        panStyle: (prefs.pageTransition === "none" ? "cover" : prefs.pageTransition) as PageTransitionStyle,
+        prefs: preferences(),
       };
     };
-
-    // UI-thread drag bindings, built once when a drag starts (deck signals hold still mid-drag).
-    const drag = computed(() => {
-      const d = deck();
-      if (!d.isPanning || d.t) return null;
-      const spec = panSlotSpecs(
-        d.panStyle,
-        r.settings().direction,
-        d.extent,
-        d.band,
-        d.idx > 0,
-        d.idx < d.list.length - 1,
-      )[d.role];
-      return {
-        spec,
-        x: turnDragX.interpolate({ inputRange: [-spec.range, 0, spec.range], outputRange: spec.x, extrapolate: "clamp" }),
-        opacity: turnDragX.interpolate({
-          inputRange: [-spec.range, 0, spec.range],
-          outputRange: spec.opacity,
-          extrapolate: "clamp",
-        }),
-      };
-    });
 
     const pose = () => {
       const d = deck();
@@ -863,31 +783,13 @@ export function PagedViewport() {
 
     const slotClass = () => {
       const d = deck();
-      const dr = drag();
       const p = pose();
-      const opaque = dr
-        ? (dr.spec.elevated || d.panStyle === "scroll" || d.panStyle === "cover") && d.role === "front" && !r.isEpub()
-        : p.elevated && p.t?.style === "cover" && !r.isEpub();
+      const opaque = p.elevated && p.t?.style === "cover" && !r.isEpub();
       return `items-center justify-center overflow-hidden ${opaque ? readerCanvasClass(d.prefs.backgroundStyle) : "bg-transparent"}`;
     };
 
     const slotStyle = (): ViewStyle => {
       const d = deck();
-      const dr = drag();
-      if (dr) {
-        return {
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: dr.spec.zIndex,
-          opacity: d.exists ? dr.opacity : 0,
-          pointerEvents: "none",
-          transform: [{ translateX: dr.x }],
-          transitionProperty: "none",
-        };
-      }
       const p = pose();
       const active = p.animating ? p.t : null;
       return {
@@ -913,50 +815,20 @@ export function PagedViewport() {
       };
     };
 
-    // Refresh drags reveal a neighbor through a masked wrapper pinned to one
-    // edge. Keeping both wrappers mounted and only restyling them avoids
-    // remounting the neighbor's page when the drag hands off to the settle.
-    const refreshWrap = () => drag()?.spec.refresh ?? null;
-
-    const outerWrapStyle = (): ViewStyle => {
-      const rw = refreshWrap();
-      if (!rw) return { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
-      return {
-        position: "absolute",
-        top: 0,
-        bottom: 0,
-        ...(rw.anchor === "right" ? { right: 0 } : { left: 0 }),
-        width: rw.width,
-        maskImage: rw.mask,
-      };
-    };
-
-    const innerWrapStyle = (): ViewStyle => {
-      const rw = refreshWrap();
-      if (!rw) return { width: "100%", height: "100%" };
-      return {
-        position: "absolute",
-        top: 0,
-        bottom: 0,
-        ...(rw.anchor === "right" ? { right: 0 } : { left: 0 }),
-        width: deck().extent,
-      };
-    };
-
     return (
       <View
         testID={`deck-slot-${deck().role}`}
-        accessibilityElementsHidden={drag() ? deck().role !== "front" : !pose().active}
+        accessibilityElementsHidden={!pose().active}
         class={slotClass()}
         style={slotStyle()}
       >
         <If when={deck().exists && deck().vh > 0}>
-          <View style={outerWrapStyle()} class="overflow-hidden">
-            <View class="items-center justify-center" style={innerWrapStyle()}>
+          <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} class="overflow-hidden">
+            <View class="items-center justify-center" style={{ width: "100%", height: "100%" }}>
               <SpreadRow
                 spreadIdx={deck().spreadIdx}
-                zoomed={deck().role === "front" && !deck().t && !drag()}
-                elevated={drag() ? drag()!.spec.elevated : pose().elevated}
+                zoomed={deck().role === "front" && !deck().t}
+                elevated={pose().elevated}
                 withText={deck().role === "front"}
                 withBadge={true}
               />
@@ -971,7 +843,7 @@ export function PagedViewport() {
   // scaled by `loupeZoom` around the page point under the cursor.
   const loupe = () => {
     const pt = pointer();
-    if (!r.isLoupeActive() || !pt || dragging() || panning() || liveTransition()) return null;
+    if (!r.isLoupeActive() || !pt || panDragging() || liveTransition()) return null;
     const g = geometry();
     if (g.vw <= 0 || g.vh <= 0) return null;
     const d = preferences().loupeDiameter;
@@ -987,12 +859,11 @@ export function PagedViewport() {
   };
 
   const cursor = () => {
-    const d = dragging();
-    if (d === "pan") return "grabbing" as const;
-    if (overLink() && !d) return "pointer" as const;
-    if (overText() && !d) return "text" as const;
+    if (panDragging()) return "grabbing" as const;
+    if (overLink()) return "pointer" as const;
+    if (overText()) return "text" as const;
     const g = geometry();
-    if (!d && (g.maxX > 0.5 || g.maxY > 0.5)) return "grab" as const;
+    if (g.maxX > 0.5 || g.maxY > 0.5) return "grab" as const;
     return undefined;
   };
 
@@ -1007,10 +878,6 @@ export function PagedViewport() {
       }}
       onWheel={onWheel}
       onPinch={onPinch}
-      pan={canPanTurn() ? { x: turnDragX } : undefined}
-      panActivation={canPanTurn() ? { activeOffsetX: 8, failOffsetY: 16 } : undefined}
-      onPanStart={canPanTurn() ? onPanStart : undefined}
-      onPanEnd={canPanTurn() ? onPanEnd : undefined}
       onPressDown={onPressDown}
       onMouseMove={onMouseMove}
       onMouseLeave={() => {
@@ -1018,6 +885,7 @@ export function PagedViewport() {
         clearLinkHover();
       }}
       onPressUp={onPressUp}
+      onMouseUp={onMouseUp}
       onPress={onPress}
       accessibilityLabel={`Page ${r.currentPage() + 1}`}
     >

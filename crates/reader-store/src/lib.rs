@@ -45,7 +45,6 @@ impl Default for StoredSettings {
 pub struct StoredPreferences {
     pub constrain_upscale: bool,
     pub swipe_paging: bool,
-    pub edge_click_paging: bool,
     pub double_click_zoom: bool,
     pub hide_cursor_fullscreen: bool,
     pub always_show_hud_fullscreen: bool,
@@ -76,7 +75,6 @@ impl Default for StoredPreferences {
         Self {
             constrain_upscale: false,
             swipe_paging: true,
-            edge_click_paging: true,
             double_click_zoom: true,
             hide_cursor_fullscreen: true,
             always_show_hud_fullscreen: false,

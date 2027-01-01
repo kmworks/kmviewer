@@ -296,8 +296,6 @@ pub struct AppPreferences {
     pub constrain_upscale: bool,
     /// Turn pages with a two-finger horizontal trackpad swipe.
     pub swipe_paging: bool,
-    /// Click the left/right edges of the page to turn pages; center click toggles controls.
-    pub edge_click_paging: bool,
     /// Double-click a page to toggle between fit and zoomed-in at the pointer.
     pub double_click_zoom: bool,
     /// Hide the mouse pointer in full screen while controls are hidden.
@@ -367,7 +365,6 @@ impl From<StoredPreferences> for AppPreferences {
         Self {
             constrain_upscale: p.constrain_upscale,
             swipe_paging: p.swipe_paging,
-            edge_click_paging: p.edge_click_paging,
             double_click_zoom: p.double_click_zoom,
             hide_cursor_fullscreen: p.hide_cursor_fullscreen,
             always_show_hud_fullscreen: p.always_show_hud_fullscreen,
@@ -408,7 +405,6 @@ impl From<AppPreferences> for StoredPreferences {
         let clamped = AppPreferences::from(StoredPreferences {
             constrain_upscale: p.constrain_upscale,
             swipe_paging: p.swipe_paging,
-            edge_click_paging: p.edge_click_paging,
             double_click_zoom: p.double_click_zoom,
             hide_cursor_fullscreen: p.hide_cursor_fullscreen,
             always_show_hud_fullscreen: p.always_show_hud_fullscreen,
@@ -436,7 +432,6 @@ impl From<AppPreferences> for StoredPreferences {
         Self {
             constrain_upscale: clamped.constrain_upscale,
             swipe_paging: clamped.swipe_paging,
-            edge_click_paging: clamped.edge_click_paging,
             double_click_zoom: clamped.double_click_zoom,
             hide_cursor_fullscreen: clamped.hide_cursor_fullscreen,
             always_show_hud_fullscreen: clamped.always_show_hud_fullscreen,

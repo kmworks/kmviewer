@@ -5,6 +5,10 @@ import * as path from "path";
 
 test("reopens the main window from the Dock after it was closed", async () => {
   const app = await open("../App.tsx", { width: 1120, height: 840, platform: "macos" });
+  // Parallel test files share the on-disk store, so a book left open by an
+  // earlier run may be restored here; close it before asserting Welcome.
+  await app.waitFor("id:app-root");
+  if (app.shows("id:reader-hud-tools")) await app.keyboard.press("escape");
   await app.waitFor("Open a comic to start reading");
 
   await app.window("main").pressClose();

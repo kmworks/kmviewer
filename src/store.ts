@@ -9,7 +9,6 @@ import { createReaderStore, DEFAULT_SETTINGS, type ReaderStore } from "./reader"
 export const DEFAULT_PREFERENCES: AppPreferences = {
   constrainUpscale: false,
   swipePaging: true,
-  edgeClickPaging: true,
   doubleClickZoom: true,
   hideCursorFullscreen: true,
   alwaysShowHudFullscreen: false,
