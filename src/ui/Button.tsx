@@ -121,7 +121,7 @@ export function IconButton(props: {
           <Tooltip
             placement={props.tooltipPlacement ?? "top"}
             offset={6}
-            class="rounded-(--radius) border border-reader-hud-border bg-popover px-2 py-1 shadow-md transition-[opacity,transform] duration-100 ease-out"
+            class="rounded-(--radius) border border-border bg-popover px-2 py-1 shadow-md transition-[opacity,transform] duration-100 ease-out"
             startingClass="opacity-0 scale-95"
             endingClass="opacity-0 scale-95"
           >

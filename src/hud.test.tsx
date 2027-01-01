@@ -73,6 +73,26 @@ test("HUD: leaving the edge hides after the grace period unless held", async () 
   hud.pointerLeave();
   await wait(HUD_LEAVE_GRACE_MS + 120);
   expect(hud.visible()).toBe(false);
+
+  // Unmounting the HUD under a sheet clears holds so controls cannot stick.
+  hud.hold("nav", true);
+  hud.pointerMove(500, 10, W, H);
+  hud.pointerMove(500, 400, W, H);
+  expect(hud.visible()).toBe(true);
+  hud.clearHolds();
+  await wait(HUD_LEAVE_GRACE_MS + 120);
+  expect(hud.visible()).toBe(false);
+
+  // Hysteresis: once revealed, drifting just past the enter threshold keeps it
+  // visible; only moving beyond the wider leave threshold hides it.
+  hud.hideForKeyboard();
+  hud.pointerMove(500, 12, W, H);
+  expect(hud.visible()).toBe(true);
+  hud.pointerMove(500, 80, W, H);
+  expect(hud.visible()).toBe(true);
+  hud.pointerMove(500, 120, W, H);
+  await wait(HUD_LEAVE_GRACE_MS + 120);
+  expect(hud.visible()).toBe(false);
   hud.dispose();
 });
 

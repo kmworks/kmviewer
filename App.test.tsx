@@ -678,6 +678,17 @@ test("edge hover reveals controls, keyboard hides them; Escape closes and Welcom
   await app.press("Previous page");
   await app.waitFor("2 / 6");
 
+  // Opening Pages from a hovered capsule and returning with the pointer in the
+  // page must not leave the controls stuck visible.
+  await showHud(app);
+  await app.hover("Thumbnail overview (T)");
+  await app.press("Thumbnail overview (T)");
+  await app.waitFor("id:thumbnail-overview");
+  await app.hover("id:app-root");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:thumbnail-overview"));
+  await app.waitUntil(() => hudOpacity() === 0);
+
   // A single Escape in windowed mode closes the book even after HUD changes.
   await app.keyboard.press("escape");
   await app.waitFor("Open a comic to start reading");

@@ -4,11 +4,17 @@ import { batch, signal } from "nsh";
 import type { AppPreferences } from "kmviewer-native";
 
 export const HUD_OPEN_REVEAL_MS = 2200;
-export const HUD_LEAVE_GRACE_MS = 450;
+export const HUD_LEAVE_GRACE_MS = 750;
 export const POINTER_IDLE_MS = 2000;
+// Enter thresholds are tight so casual page movement never reveals controls;
+// wider leave thresholds (hysteresis) keep them steady while the pointer
+// moves around the revealed controls.
 export const HUD_TOP_EDGE_PX = 64;
 export const HUD_BOTTOM_EDGE_PX = 96;
 export const HUD_SIDE_EDGE_PX = 48;
+export const HUD_TOP_LEAVE_PX = 96;
+export const HUD_BOTTOM_LEAVE_PX = 128;
+export const HUD_SIDE_LEAVE_PX = 72;
 
 export interface HudEnvironment {
   isFullScreen: () => boolean;
@@ -92,11 +98,15 @@ export function createHudController(env: HudEnvironment) {
     pointerMove(x: number, y: number, width: number, height: number) {
       if (pointerIdle()) pointerIdle.set(false);
       schedulePointerIdle();
+      const shown = revealed();
+      const top = shown ? HUD_TOP_LEAVE_PX : HUD_TOP_EDGE_PX;
+      const bottom = shown ? HUD_BOTTOM_LEAVE_PX : HUD_BOTTOM_EDGE_PX;
+      const side = shown ? HUD_SIDE_LEAVE_PX : HUD_SIDE_EDGE_PX;
       const edge =
-        y <= HUD_TOP_EDGE_PX ||
-        (height > 0 && y >= height - HUD_BOTTOM_EDGE_PX) ||
-        x <= HUD_SIDE_EDGE_PX ||
-        (width > 0 && x >= width - HUD_SIDE_EDGE_PX);
+        y <= top ||
+        (height > 0 && y >= height - bottom) ||
+        x <= side ||
+        (width > 0 && x >= width - side);
       if (edge) {
         inEdgeZone = true;
         clearHideTimer();
@@ -122,6 +132,14 @@ export function createHudController(env: HudEnvironment) {
       holds.set(active ? [...current, key] : current.filter((k) => k !== key));
       if (active) clearHideTimer();
       else if (holds().length === 0 && revealed() && !inEdgeZone) scheduleHide(HUD_LEAVE_GRACE_MS);
+    },
+
+    /** Drops every hold. Called when the HUD unmounts under a full-window sheet,
+     * where a hovered control's `onMouseLeave` never fires. */
+    clearHolds() {
+      if (holds().length === 0) return;
+      holds.set([]);
+      if (revealed() && !inEdgeZone) scheduleHide(HUD_LEAVE_GRACE_MS);
     },
 
     /** Re-reads the window mode; call from the window's `modeChange` event. */

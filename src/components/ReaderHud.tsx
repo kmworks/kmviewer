@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { cleanup, Scroll, signal, Text, View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
@@ -42,6 +42,9 @@ export interface EpubHudController {
  * chevrons, a slim bottom scrubber, and a persistent quiet title / page number. */
 export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController }) {
   const r = useReader();
+  // Unmounting under the thumbnail / contents sheet skips `onMouseLeave`, so
+  // drop hover holds here or they would pin the controls visible on return.
+  cleanup(() => r.hud.clearHolds());
   const scrub = signal<number | null>(null);
   const hover = signal<{ pageX: number; trackLeft: number } | null>(null);
   const trackWidth = signal(0);
@@ -216,15 +219,16 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
         <HudGlassButton
           visible={visible()}
           from={side}
-          class="h-20 w-8 p-1"
+          class="h-14 w-7 p-0.5"
           onMouseEnter={() => r.hud.hold(`edge-${side}`, true)}
           onMouseLeave={() => r.hud.hold(`edge-${side}`, false)}
         >
           <IconButton
             icon={side === "left" ? "chevronLeft" : "chevronRight"}
             label={forward ? "Next page" : "Previous page"}
-            iconSize={18}
-            boxClass="size-6"
+            iconSize={16}
+            boxClass="h-full w-full"
+            tooltipDisabled={true}
             disabled={disabled()}
             onPress={forward ? stepNext : stepPrev}
           />
@@ -289,7 +293,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
           >
             <View
               style={enterMotion("bubble")}
-              class="items-center gap-1 rounded-(--radius) border border-reader-hud-border bg-popover p-1.5 shadow-lg"
+              class="items-center gap-1 rounded-(--radius) border border-border bg-popover p-1.5 shadow-lg"
             >
               <View style={{ width: PREVIEW_W - 12, height: PREVIEW_H }} class="overflow-hidden rounded-[4px] bg-reader-canvas">
                 <PageImage index={p().page} rotation={r.settings().rotation} fade={false} class="size-full" />
@@ -331,6 +335,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
           system's window controls, centered on the same line. */}
       <View style={{ position: "absolute", top: 10, left: titleBar().left + 10, pointerEvents: "box-none" }}>
         <HudPill visible={visible()} edge="top" {...pillHold("nav")} class="p-1">
+          <IconButton icon="x" label="Close book" tooltipPlacement="bottom" onPress={props.onClose} />
           {isEpub() ? (
             <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={openContents} />
           ) : r.isPdf() ? (

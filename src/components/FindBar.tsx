@@ -1,5 +1,6 @@
 import { effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { titleBar } from "nsh/desktop";
 import { useReader } from "../reader";
 import { IconButton } from "../ui/Button";
 import { enterMotion } from "../ui/Motion";
@@ -51,9 +52,11 @@ export function FindBar() {
       testID="find-bar"
       style={{
         position: "absolute",
-        top: 12,
+        top: 10,
         left: 0,
         right: 0,
+        paddingLeft: titleBar().left + 10,
+        paddingRight: titleBar().right + 10,
         alignItems: "center",
         pointerEvents: "box-none",
       }}
@@ -69,7 +72,7 @@ export function FindBar() {
           },
           enterMotion("popover"),
         ]}
-        class="w-[440px] max-w-[90%] flex-row items-center gap-1 border border-border/60 bg-popover/60 p-1 shadow-lg"
+        class="w-full max-w-[440px] flex-row items-center gap-1 border border-border/60 bg-popover/60 p-1 shadow-lg"
       >
         <Input
           defaultValue=""

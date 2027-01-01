@@ -1,4 +1,5 @@
 import { effect, keymap, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { titleBar } from "nsh/desktop";
 import type { EpubBookmark } from "kmviewer-native";
 import { useReader } from "../reader";
 import { Button } from "../ui/Button";
@@ -104,10 +105,21 @@ export function EpubContentsSheet() {
       testID="epub-contents"
       accessibilityLabel="Contents and bookmarks"
       style={[
-        { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backdropFilter: "blur(24px)" },
+        {
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backdropFilter: "blur(24px)",
+          paddingTop: Math.max(20, titleBar().height),
+          paddingBottom: 20,
+          paddingLeft: Math.max(24, titleBar().left + 12),
+          paddingRight: Math.max(24, titleBar().right + 12),
+        },
         enterMotion("sheet"),
       ]}
-      class="items-center bg-background/95 px-6 py-5"
+      class="items-center bg-background/95"
     >
       <View class="w-full max-w-[640px] flex-1 gap-4">
         <View class="flex-row items-center justify-between gap-3">
