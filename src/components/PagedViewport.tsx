@@ -7,6 +7,7 @@ import { rotatedAspect, rotatedSize, type Spread, visualOrder } from "../spread"
 import { type NormRect, normalizeRect, type TextPosition } from "../text";
 import { deckSlotRole, deckSlotSpread, fullDragRatio, nextCenterSlot, panSlotSpecs, transitionFrame } from "../transition";
 import { motion } from "../ui/tokens";
+import { PageBadge } from "./PageBadge";
 import { PageImage } from "./PageImage";
 import { PageTextLayer } from "./PageTextLayer";
 import { readerCanvasClass } from "./ReaderBackdrop";
@@ -56,7 +57,7 @@ function tapDuration(style: PageTransitionStyle): number {
  * (Cover / Scroll / Refresh / Fade / None transitions), interactive drag turns,
  * desktop-standard pinch / modifier-wheel / double-click zoom around the
  * pointer, grab-to-pan when zoomed, and direction-aware edge click paging. */
-export function PagedViewport(props: { onToggleHud: () => void }) {
+export function PagedViewport() {
   const r = useReader();
   const viewport = signal({ width: 0, height: 0 });
   const rawPan = signal({ x: 0, y: 0 });
@@ -677,19 +678,15 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
       return;
     }
     if (g.vw <= 0) return;
-    // While zoomed in, a click should not unexpectedly flip pages; center toggles HUD.
-    if (!prefs.edgeClickPaging || g.z > 1.05) {
-      props.onToggleHud();
-      return;
-    }
+    // While zoomed in, a click should not unexpectedly flip pages. Controls are
+    // revealed by hovering the window edges, never by clicking the page.
+    if (!prefs.edgeClickPaging || g.z > 1.05) return;
     const ratio = e.position.x / g.vw;
     const rtl = untracked(r.settings).direction === "rtl";
     if (ratio < 0.25) {
       r.stepReading(rtl ? 1 : -1);
     } else if (ratio > 0.75) {
       r.stepReading(rtl ? -1 : 1);
-    } else {
-      props.onToggleHud();
     }
   };
 
@@ -703,7 +700,13 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
 
   /** One spread's page row. A component (not a render helper) so deck slots
    * and the loupe update its props in place instead of remounting images. */
-  const SpreadRow = (rowProps: { spreadIdx: number; zoomed: boolean; elevated: boolean; withText: boolean }) => (
+  const SpreadRow = (rowProps: {
+    spreadIdx: number;
+    zoomed: boolean;
+    elevated: boolean;
+    withText: boolean;
+    withBadge: boolean;
+  }) => (
     <View
       class="flex-row items-stretch justify-center"
       testID={rowProps.zoomed ? "reader-spread" : undefined}
@@ -724,6 +727,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
         {(index, i) => (
           <View
             style={{
+              position: "relative",
               width: Math.max(
                 1,
                 rowSize(geometryFor(rowProps.spreadIdx)).height *
@@ -745,6 +749,21 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
               class="size-full"
             />
             {rowProps.withText ? <PageTextLayer index={index()} rotation={r.settings().rotation} /> : null}
+            {rowProps.withBadge && preferences().showPageNumber && !r.isEpub() ? (
+              <PageBadge
+                page={index() + 1}
+                side={
+                  geometryFor(rowProps.spreadIdx).order.length > 1
+                    ? i() === 0
+                      ? "left"
+                      : "right"
+                    : r.settings().direction === "rtl"
+                      ? "left"
+                      : "right"
+                }
+                testID={rowProps.zoomed && i() === 0 ? "reader-page-indicator" : undefined}
+              />
+            ) : null}
           </View>
         )}
       </Each>
@@ -939,6 +958,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
                 zoomed={deck().role === "front" && !deck().t && !drag()}
                 elevated={drag() ? drag()!.spec.elevated : pose().elevated}
                 withText={deck().role === "front"}
+                withBadge={true}
               />
             </View>
           </View>
@@ -1036,7 +1056,7 @@ export function PagedViewport(props: { onToggleHud: () => void }) {
                 transform: [{ translateX: -l().lx * l().scale }, { translateY: -l().ly * l().scale }, { scale: l().scale }],
               }}
             >
-              <SpreadRow spreadIdx={l().idx} zoomed={false} elevated={false} withText={false} />
+              <SpreadRow spreadIdx={l().idx} zoomed={false} elevated={false} withText={false} withBadge={false} />
             </View>
           </View>
         )}

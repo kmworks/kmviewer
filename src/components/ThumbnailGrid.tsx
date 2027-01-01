@@ -1,5 +1,5 @@
 import { computed, effect, keymap, linkedSignal, Scroll, type ScrollRef, signal, Text, token, untracked, View } from "nsh";
-import { Menu } from "nsh/desktop";
+import { Menu, titleBar } from "nsh/desktop";
 import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -128,11 +128,20 @@ export function ThumbnailGrid() {
         enterMotion("sheet"),
       ]}
       class="bg-background/95"
-      onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: Math.max(0, e.bounds.size.height - HEADER_H) })}
+      onLayout={(e) =>
+        viewport.set({
+          width: e.bounds.size.width,
+          height: Math.max(0, e.bounds.size.height - Math.max(HEADER_H, titleBar().height)),
+        })
+      }
     >
       <View
-        style={{ height: HEADER_H }}
-        class="flex-row items-center justify-between border-b border-border px-4"
+        style={{
+          height: Math.max(HEADER_H, titleBar().height),
+          paddingLeft: Math.max(16, titleBar().left + 12),
+          paddingRight: Math.max(16, titleBar().right + 16),
+        }}
+        class="flex-row items-center justify-between border-b border-border"
       >
         <View class="flex-row items-baseline gap-2">
           <Text role="header" class="text-sm font-semibold text-foreground">

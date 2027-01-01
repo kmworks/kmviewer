@@ -1,5 +1,6 @@
-import { effect, keymap, signal, Text, token, View } from "nsh";
+import { effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { titleBar } from "nsh/desktop";
 import { useReader } from "../reader";
 import { IconButton } from "../ui/Button";
 import { enterMotion } from "../ui/Motion";
@@ -51,9 +52,11 @@ export function FindBar() {
       testID="find-bar"
       style={{
         position: "absolute",
-        top: 12,
+        top: 10,
         left: 0,
         right: 0,
+        paddingLeft: titleBar().left + 10,
+        paddingRight: titleBar().right + 10,
         alignItems: "center",
         pointerEvents: "box-none",
       }}
@@ -64,13 +67,12 @@ export function FindBar() {
             borderRadius: 9999,
             borderCurve: "continuous",
             glassEffect: "regular",
-            glassTintColor: token("reader-hud"),
             backdropFilter: "blur(20px)",
             transformOrigin: "50% 0%",
           },
           enterMotion("popover"),
         ]}
-        class="w-[440px] max-w-[90%] flex-row items-center gap-1 border border-reader-hud-border bg-reader-hud/90 p-1 shadow-lg"
+        class="w-full max-w-[440px] flex-row items-center gap-1 border border-border/60 bg-popover/60 p-1 shadow-lg"
       >
         <Input
           defaultValue=""
@@ -80,9 +82,9 @@ export function FindBar() {
           placeholder="Find in book…"
           accessibilityLabel="Find in book"
           returnKeyType="search"
-          class="h-7 flex-1 rounded-full bg-reader-hud-hover px-3 text-xs text-reader-foreground"
+          class="h-7 flex-1 rounded-full bg-secondary px-3 text-xs text-foreground"
         />
-        <Text class="min-w-[72px] text-right text-[11px] text-reader-muted" style={{ fontVariant: ["tabular-nums"] }}>
+        <Text class="min-w-[72px] text-right text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {status()}
         </Text>
         <IconButton

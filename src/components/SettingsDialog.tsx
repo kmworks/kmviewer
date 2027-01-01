@@ -15,7 +15,6 @@ import {
   PreloadControls,
   SettingRow,
   SettingSection,
-  SpaceKeyControl,
 } from "./DisplayControls";
 
 type Tab = "general" | "comics" | "books";
@@ -132,10 +131,9 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
               </SettingSection>
               <SettingSection title="Page Turn">
                 <PageTransitionControls showToggle={true} />
-                <SpaceKeyControl />
                 <SwitchRow
                   label="Click page edges to turn pages"
-                  description="Click the left or right quarter of the page to turn; click the center to toggle controls."
+                  description="Click the left or right quarter of the page to turn."
                   checked={prefs().edgeClickPaging}
                   onChange={(edgeClickPaging) => updatePreferences({ edgeClickPaging })}
                 />
@@ -149,7 +147,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
               <SettingSection title="Appearance">
                 <SwitchRow
                   label="Show page number while reading"
-                  description="Displays a quiet page counter in the corner while controls are hidden."
+                  description="Displays a quiet page number badge at the bottom outer corner of each page."
                   checked={prefs().showPageNumber}
                   onChange={(showPageNumber) => updatePreferences({ showPageNumber })}
                 />

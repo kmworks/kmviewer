@@ -1,4 +1,5 @@
 import { Image, Overlay, resource, Text, View } from "nsh";
+import { titleBar } from "nsh/desktop";
 import { epubPalette } from "../epub";
 import { useReader } from "../reader";
 import { preferences } from "../store";
@@ -151,7 +152,7 @@ export function ImageViewerOverlay() {
             class="items-center justify-center bg-reader-canvas/90 p-8"
           >
             <Image src={p().path} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-            <View style={{ position: "absolute", top: 16, right: 16 }}>
+            <View style={{ position: "absolute", top: 10, right: titleBar().right + 10 }}>
               <IconButton icon="x" label="Close image" variant="hud" onPress={r.closeImageViewer} />
             </View>
           </View>

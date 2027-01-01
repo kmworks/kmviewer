@@ -3,11 +3,18 @@
 import { batch, signal } from "nsh";
 import type { AppPreferences } from "kmviewer-native";
 
-export const HUD_IDLE_MS = 2600;
-export const HUD_LEAVE_GRACE_MS = 600;
+export const HUD_OPEN_REVEAL_MS = 2200;
+export const HUD_LEAVE_GRACE_MS = 750;
 export const POINTER_IDLE_MS = 2000;
-export const HUD_TOP_EDGE_PX = 56;
+// Enter thresholds are tight so casual page movement never reveals controls;
+// wider leave thresholds (hysteresis) keep them steady while the pointer
+// moves around the revealed controls.
+export const HUD_TOP_EDGE_PX = 64;
 export const HUD_BOTTOM_EDGE_PX = 96;
+export const HUD_SIDE_EDGE_PX = 48;
+export const HUD_TOP_LEAVE_PX = 96;
+export const HUD_BOTTOM_LEAVE_PX = 128;
+export const HUD_SIDE_LEAVE_PX = 72;
 
 export interface HudEnvironment {
   isFullScreen: () => boolean;
@@ -15,17 +22,18 @@ export interface HudEnvironment {
 }
 
 /**
- * Single owner of reader controls visibility.
+ * Single owner of reader controls visibility (Apple Books model).
  *
- * - Edge hover (top / bottom strips) reveals the controls until the pointer
- *   goes idle; moving across the page itself never pops them up.
- * - Center click, `H` / `Tab` and the View menu toggle them explicitly.
- * - Hovering a pill, dragging the scrubber or an open HUD menu holds them.
- * - Page turns, panning, zooming and keyboard navigation never change them.
+ * - Moving the pointer into the top, bottom or side edge strips reveals the
+ *   controls for as long as it stays there; leaving the strips hides them
+ *   after a short grace period. Moving across the page itself never reveals.
+ * - Keyboard navigation hides the controls immediately; they stay hidden
+ *   until the pointer next enters an edge strip.
+ * - Hovering a control, dragging the scrubber or an open HUD menu holds them.
+ * - Page turns by pointer, panning and zooming never change them.
  * - In full screen the pointer hides once idle while the controls are hidden.
  */
 export function createHudController(env: HudEnvironment) {
-  const sticky = signal(false);
   const revealed = signal(false);
   const holds = signal<readonly string[]>([]);
   const pointerIdle = signal(false);
@@ -33,6 +41,7 @@ export function createHudController(env: HudEnvironment) {
 
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let pointerTimer: ReturnType<typeof setTimeout> | null = null;
+  let inEdgeZone = false;
 
   const fullScreen = () => {
     modeEpoch();
@@ -42,7 +51,7 @@ export function createHudController(env: HudEnvironment) {
 
   // Plain accessors, not `computed`: stores may be created under a transient
   // effect/component owner that would dispose memos while the store lives on.
-  const visible = () => alwaysShow() || sticky() || revealed() || holds().length > 0;
+  const visible = () => alwaysShow() || revealed() || holds().length > 0;
   const cursorHidden = () =>
     fullScreen() && env.preferences().hideCursorFullscreen && pointerIdle() && !visible();
 
@@ -51,12 +60,12 @@ export function createHudController(env: HudEnvironment) {
     hideTimer = null;
   }
 
-  function scheduleHide(delay = HUD_IDLE_MS) {
+  function scheduleHide(delay: number) {
     clearHideTimer();
     if (alwaysShow()) return;
     hideTimer = setTimeout(() => {
       hideTimer = null;
-      if (!alwaysShow() && !sticky() && holds().length === 0) revealed.set(false);
+      if (!alwaysShow() && holds().length === 0) revealed.set(false);
     }, delay);
   }
 
@@ -72,40 +81,65 @@ export function createHudController(env: HudEnvironment) {
     visible,
     cursorHidden,
 
-    /** Shows the controls until the idle timeout (edge hover, book open). */
+    /** Shows the controls briefly (newly opened book). */
     reveal() {
       revealed.set(true);
-      scheduleHide();
+      scheduleHide(HUD_OPEN_REVEAL_MS);
     },
 
-    /** Explicit toggle (center click, `H` / `Tab`, View menu). */
-    toggle() {
+    /** Hides edge-revealed controls at once (keyboard navigation). */
+    hideForKeyboard() {
       clearHideTimer();
-      const show = !visible();
-      batch(() => {
-        sticky.set(show);
-        revealed.set(false);
-      });
+      inEdgeZone = false;
+      revealed.set(false);
     },
 
-    /** Tracks pointer movement over the reader; only the edge strips reveal controls. */
-    pointerMove(y: number, height: number) {
+    /** Tracks the pointer over the reader; only the edge strips reveal controls. */
+    pointerMove(x: number, y: number, width: number, height: number) {
       if (pointerIdle()) pointerIdle.set(false);
       schedulePointerIdle();
-      if (y <= HUD_TOP_EDGE_PX || (height > 0 && y >= height - HUD_BOTTOM_EDGE_PX)) {
-        revealed.set(true);
-        scheduleHide();
+      const shown = revealed();
+      const top = shown ? HUD_TOP_LEAVE_PX : HUD_TOP_EDGE_PX;
+      const bottom = shown ? HUD_BOTTOM_LEAVE_PX : HUD_BOTTOM_EDGE_PX;
+      const side = shown ? HUD_SIDE_LEAVE_PX : HUD_SIDE_EDGE_PX;
+      const edge =
+        y <= top ||
+        (height > 0 && y >= height - bottom) ||
+        x <= side ||
+        (width > 0 && x >= width - side);
+      if (edge) {
+        inEdgeZone = true;
+        clearHideTimer();
+        if (!revealed()) revealed.set(true);
+      } else if (inEdgeZone) {
+        inEdgeZone = false;
+        if (revealed() && holds().length === 0) scheduleHide(HUD_LEAVE_GRACE_MS);
       }
     },
 
-    /** Keeps the controls visible while `key` is active (pill hover, menu, scrub). */
+    /** The pointer left the reader surface altogether. */
+    pointerLeave() {
+      if (!inEdgeZone) return;
+      inEdgeZone = false;
+      if (revealed() && holds().length === 0) scheduleHide(HUD_LEAVE_GRACE_MS);
+    },
+
+    /** Keeps the controls visible while `key` is active (control hover, menu, scrub). */
     hold(key: string, active: boolean) {
       const current = holds();
       const has = current.includes(key);
       if (active === has) return;
       holds.set(active ? [...current, key] : current.filter((k) => k !== key));
       if (active) clearHideTimer();
-      else if (holds().length === 0 && revealed() && !sticky()) scheduleHide(HUD_LEAVE_GRACE_MS);
+      else if (holds().length === 0 && revealed() && !inEdgeZone) scheduleHide(HUD_LEAVE_GRACE_MS);
+    },
+
+    /** Drops every hold. Called when the HUD unmounts under a full-window sheet,
+     * where a hovered control's `onMouseLeave` never fires. */
+    clearHolds() {
+      if (holds().length === 0) return;
+      holds.set([]);
+      if (revealed() && !inEdgeZone) scheduleHide(HUD_LEAVE_GRACE_MS);
     },
 
     /** Re-reads the window mode; call from the window's `modeChange` event. */
@@ -113,18 +147,18 @@ export function createHudController(env: HudEnvironment) {
       modeEpoch.update((n) => n + 1);
       schedulePointerIdle();
       if (alwaysShow()) clearHideTimer();
-      else if (revealed()) scheduleHide();
+      else if (revealed() && !inEdgeZone) scheduleHide(HUD_LEAVE_GRACE_MS);
     },
 
-    /** Resets for a newly opened book: shown briefly, not sticky. */
+    /** Resets for a newly opened book: shown briefly, then hidden. */
     reset() {
       batch(() => {
-        sticky.set(false);
         holds.set([]);
         revealed.set(true);
         modeEpoch.update((n) => n + 1);
       });
-      scheduleHide();
+      inEdgeZone = false;
+      scheduleHide(HUD_OPEN_REVEAL_MS);
       schedulePointerIdle();
     },
 

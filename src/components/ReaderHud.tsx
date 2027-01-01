@@ -1,5 +1,5 @@
-import { Scroll, signal, Text, View } from "nsh";
-import { windowState } from "nsh/desktop";
+import { cleanup, Scroll, signal, Text, View } from "nsh";
+import { titleBar } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
@@ -8,7 +8,7 @@ import { IconButton } from "../ui/Button";
 import { ActionMenu, type MenuEntry } from "../ui/Menu";
 import { animatePresence, enterMotion } from "../ui/Motion";
 import { Slider } from "../ui/Slider";
-import { HudPill } from "../ui/Surface";
+import { HudGlassButton, HudPill } from "../ui/Surface";
 import { curves, motion } from "../ui/tokens";
 import { ComicDisplayControls, EpubDisplayControls } from "./DisplayControls";
 import { PageImage } from "./PageImage";
@@ -37,9 +37,14 @@ export interface EpubHudController {
   onAddBookmark: () => void;
 }
 
-/** Floating top and bottom reader controls shared by the image and EPUB readers. */
-export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () => void; epub?: EpubHudController }) {
+/** Floating reader controls shared by the image, PDF and EPUB readers,
+ * arranged after Apple Books: top-left and top-right capsules, bare edge
+ * chevrons, a slim bottom scrubber, and a persistent quiet title / page number. */
+export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController }) {
   const r = useReader();
+  // Unmounting under the thumbnail / contents sheet skips `onMouseLeave`, so
+  // drop hover holds here or they would pin the controls visible on return.
+  cleanup(() => r.hud.clearHolds());
   const scrub = signal<number | null>(null);
   const hover = signal<{ pageX: number; trackLeft: number } | null>(null);
   const trackWidth = signal(0);
@@ -50,8 +55,16 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
   const count = () => (isEpub() ? epub().totalPositions() : (info()?.pageCount ?? 0));
   const currentValue = () => (isEpub() ? epub().position() : r.currentPage());
   const rtl = () => (isEpub() ? epub().rtl() : r.settings().direction === "rtl");
-  const isFullScreen = () => windowState()?.mode === "fullScreen";
   const displayOpen = () => r.isDisplayOpen();
+  const paged = () => r.settings().layout !== "continuous";
+  // The persistent title and EPUB footer sit directly on the reading backdrop
+  // (not on glass), so their ink follows the backdrop's lightness.
+  const lightBackdrop = () =>
+    isEpub()
+      ? preferences().epubTheme !== "night"
+      : preferences().backgroundStyle === "white" || preferences().backgroundStyle === "sepia";
+  const titleInk = () => (lightBackdrop() ? "text-foreground/80" : "text-reader-foreground/80");
+  const subtitleInk = () => (lightBackdrop() ? "text-muted-foreground" : "text-reader-muted");
 
   const pageText = () => {
     const s = scrub();
@@ -113,8 +126,6 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
     const spreadPages = r.currentSpread()?.pages ?? [r.currentPage()];
     if (isEpub()) {
       return [
-        { label: "Add Bookmark", icon: "bookmark", onSelect: epub().onAddBookmark },
-        { type: "separator" },
         { label: "Book Info & Notes…", icon: "info", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
         { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
         { type: "separator" },
@@ -123,12 +134,6 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
       ];
     }
     return [
-      ...(r.isPdf()
-        ? ([
-            { label: "Add Bookmark", icon: "bookmark", onSelect: r.addEpubBookmark },
-            { type: "separator" },
-          ] satisfies MenuEntry[])
-        : []),
       ...spreadPages.map(
         (p, _i, all): MenuEntry => ({
           label: all.length > 1 ? `Export Page ${p + 1}…` : "Export Page…",
@@ -192,6 +197,46 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
     else r.goToPage(v);
   };
 
+  const canFind = () => isEpub() || r.ocrEnabled();
+  const openFind = () => (isEpub() ? epub().onOpenFind() : r.setFindOpen(true));
+  const openContents = () => (isEpub() ? epub().onOpenToc() : r.toggleThumbnails());
+
+  const edgeChevron = (side: "left" | "right") => {
+    // In RTL the left side advances in reading order, matching ← = next.
+    const forward = side === "left" ? rtl() : !rtl();
+    const disabled = () => (forward ? atEnd() : atStart());
+    return (
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          ...(side === "left" ? { left: 10 } : { right: 10 }),
+          justifyContent: "center",
+          pointerEvents: "box-none",
+        }}
+      >
+        <HudGlassButton
+          visible={visible()}
+          from={side}
+          class="h-14 w-7 p-0.5"
+          onMouseEnter={() => r.hud.hold(`edge-${side}`, true)}
+          onMouseLeave={() => r.hud.hold(`edge-${side}`, false)}
+        >
+          <IconButton
+            icon={side === "left" ? "chevronLeft" : "chevronRight"}
+            label={forward ? "Next page" : "Previous page"}
+            iconSize={16}
+            boxClass="h-full w-full"
+            tooltipDisabled={true}
+            disabled={disabled()}
+            onPress={forward ? stepNext : stepPrev}
+          />
+        </HudGlassButton>
+      </View>
+    );
+  };
+
   return (
     <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "box-none" }}>
       {/* Optional soft scrims behind the floating controls for bright pages. */}
@@ -248,7 +293,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
           >
             <View
               style={enterMotion("bubble")}
-              class="items-center gap-1 rounded-(--radius) border border-reader-hud-border bg-popover p-1.5 shadow-lg"
+              class="items-center gap-1 rounded-(--radius) border border-border bg-popover p-1.5 shadow-lg"
             >
               <View style={{ width: PREVIEW_W - 12, height: PREVIEW_H }} class="overflow-hidden rounded-[4px] bg-reader-canvas">
                 <PageImage index={p().page} rotation={r.settings().rotation} fade={false} class="size-full" />
@@ -261,49 +306,42 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         )}
       </If>
 
-      {/* Top bar: sits inside the content area below the system title bar. */}
+      {/* Persistent quiet title, centered below the system title bar: stays
+          visible when the interactive controls hide (Apple Books style). */}
       <View
+        testID="reader-title"
         style={{
           position: "absolute",
           top: 0,
           left: 0,
           right: 0,
           paddingTop: 12,
-          paddingLeft: 16,
-          paddingRight: 16,
-          paddingBottom: 8,
-          flexDirection: "row",
           alignItems: "center",
-          gap: 8,
-          pointerEvents: "box-none",
+          pointerEvents: "none",
         }}
       >
-        <HudPill visible={visible()} edge="top" {...pillHold("title")} class="max-w-[55%] p-1">
+        <View class="max-w-[38%] items-center gap-0.5">
+          <Text class={`line-clamp-1 text-center text-xs font-medium ${titleInk()}`}>{info()?.title ?? ""}</Text>
+          <Text
+            class={`line-clamp-1 text-center text-[11px] ${subtitleInk()}`}
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
+            {subtitle()}
+          </Text>
+        </View>
+      </View>
+
+      {/* Top-left capsule: contents / thumbnails and display. Sits beside the
+          system's window controls, centered on the same line. */}
+      <View style={{ position: "absolute", top: 10, left: titleBar().left + 10, pointerEvents: "box-none" }}>
+        <HudPill visible={visible()} edge="top" {...pillHold("nav")} class="p-1">
           <IconButton icon="x" label="Close book" tooltipPlacement="bottom" onPress={props.onClose} />
-          <View class="min-w-0 shrink px-1.5 gap-0.5">
-            <Text class="line-clamp-1 text-xs font-semibold text-reader-foreground">{info()?.title ?? ""}</Text>
-            <Text class="line-clamp-1 text-[11px] text-reader-muted" style={{ fontVariant: ["tabular-nums"] }}>
-              {subtitle()}
-            </Text>
-          </View>
-        </HudPill>
-
-        <View style={{ flex: 1, pointerEvents: "none" }} />
-
-        <HudPill visible={visible()} edge="top" testID="reader-hud-tools" {...pillHold("tools")} class="p-1">
           {isEpub() ? (
-            <IconButton icon="search" label="Find in book (⌘F)" tooltipPlacement="bottom" onPress={epub().onOpenFind} />
-          ) : (
-            <If when={r.ocrEnabled()}>
-              <IconButton icon="search" label="Find in book (⌘F)" tooltipPlacement="bottom" onPress={() => r.setFindOpen(true)} />
-            </If>
-          )}
-          {isEpub() ? (
-            <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={epub().onOpenToc} />
+            <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={openContents} />
           ) : r.isPdf() ? (
-            <IconButton icon="list" label="Contents (T)" tooltipPlacement="bottom" onPress={r.toggleThumbnails} />
+            <IconButton icon="list" label="Contents (T)" tooltipPlacement="bottom" onPress={openContents} />
           ) : (
-            <IconButton icon="layoutGrid" label="Thumbnail overview (T)" tooltipPlacement="bottom" onPress={r.toggleThumbnails} />
+            <IconButton icon="layoutGrid" label="Thumbnail overview (T)" tooltipPlacement="bottom" onPress={openContents} />
           )}
           <IconButton
             icon={isEpub() ? "type" : "sliders"}
@@ -314,7 +352,26 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
             selected={displayOpen()}
             onPress={() => r.setDisplayOpen(!displayOpen())}
           />
-          <If when={!isEpub()}>
+        </HudPill>
+      </View>
+
+      {/* Top-right capsule (find, loupe, more) + standalone bookmark circle for books. */}
+      <View
+        style={{
+          position: "absolute",
+          top: 10,
+          right: titleBar().right + 10,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          pointerEvents: "box-none",
+        }}
+      >
+        <HudPill visible={visible()} edge="top" testID="reader-hud-tools" {...pillHold("tools")} class="p-1">
+          <If when={canFind()}>
+            <IconButton icon="search" label="Find in book (⌘F)" tooltipPlacement="bottom" onPress={openFind} />
+          </If>
+          <If when={!isEpub() && !r.isPdf()}>
             <IconButton
               icon="zoomIn"
               label="Image loupe (U)"
@@ -324,7 +381,6 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               onPress={r.toggleLoupe}
             />
           </If>
-          <View class="mx-0.5 h-4 w-px bg-reader-hud-border" />
           <ActionMenu
             testID="reader-more-menu"
             open={moreOpen()}
@@ -343,38 +399,43 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               />
             }
           />
-          <IconButton
-            icon={isFullScreen() ? "minimize" : "maximize"}
-            label={isFullScreen() ? "Exit full screen" : "Enter full screen"}
-            tooltipPlacement="bottom"
-            onPress={props.onToggleFullScreen}
-          />
         </HudPill>
+        <If when={isEpub() || r.isPdf()}>
+          <HudGlassButton visible={visible()} from="top" class="size-9 p-1" {...pillHold("bookmark")}>
+            <IconButton
+              icon="bookmark"
+              label="Add Bookmark"
+              tooltipPlacement="bottom"
+              onPress={() => (isEpub() ? epub().onAddBookmark() : r.addEpubBookmark())}
+            />
+          </HudGlassButton>
+        </If>
       </View>
 
-      {/* Bottom bar: scrubber and paging buttons (mirrored in RTL). */}
+      {/* Bare edge chevrons for single-step paging (mirrored in RTL). */}
+      <If when={paged()}>
+        {edgeChevron("left")}
+        {edgeChevron("right")}
+      </If>
+
+      {/* Bottom-center slim scrubber: jump to ends / chapters, track, page label. */}
       <View
         style={{
           position: "absolute",
-          left: 16,
-          right: 16,
-          bottom: 16,
+          left: 10,
+          right: 10,
+          bottom: 10,
           alignItems: "center",
           pointerEvents: "box-none",
         }}
       >
-        <HudPill visible={visible()} edge="bottom" {...pillHold("scrubber")} class="w-[560px] max-w-full p-1.5">
-          {rtl() ? (
-            <>
-              <IconButton icon="chevronsLeft" label={endLabel()} disabled={endDisabled()} onPress={jumpEnd} />
-              <IconButton icon="chevronLeft" label="Next page" disabled={atEnd()} onPress={stepNext} />
-            </>
-          ) : (
-            <>
-              <IconButton icon="chevronsLeft" label={startLabel()} disabled={startDisabled()} onPress={jumpStart} />
-              <IconButton icon="chevronLeft" label="Previous page" disabled={atStart()} onPress={stepPrev} />
-            </>
-          )}
+        <HudPill visible={visible()} edge="bottom" {...pillHold("scrubber")} class="w-[480px] max-w-full p-1.5">
+          <IconButton
+            icon="chevronsLeft"
+            label={rtl() ? endLabel() : startLabel()}
+            disabled={rtl() ? endDisabled() : startDisabled()}
+            onPress={rtl() ? jumpEnd : jumpStart}
+          />
           <View
             class="flex-1 mx-1"
             style={{ direction: rtl() ? "rtl" : "ltr" }}
@@ -395,6 +456,7 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               max={Math.max(0, count() - 1)}
               value={scrub() ?? currentValue()}
               disabled={count() <= 1}
+              tone="surface"
               accessibilityLabel="Page"
               onChange={(v) => {
                 scrub.set(v);
@@ -403,17 +465,12 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               onChangeEnd={commitScrub}
             />
           </View>
-          {rtl() ? (
-            <>
-              <IconButton icon="chevronRight" label="Previous page" disabled={atStart()} onPress={stepPrev} />
-              <IconButton icon="chevronsRight" label={startLabel()} disabled={startDisabled()} onPress={jumpStart} />
-            </>
-          ) : (
-            <>
-              <IconButton icon="chevronRight" label="Next page" disabled={atEnd()} onPress={stepNext} />
-              <IconButton icon="chevronsRight" label={endLabel()} disabled={endDisabled()} onPress={jumpEnd} />
-            </>
-          )}
+          <IconButton
+            icon="chevronsRight"
+            label={rtl() ? startLabel() : endLabel()}
+            disabled={rtl() ? startDisabled() : endDisabled()}
+            onPress={rtl() ? jumpStart : jumpEnd}
+          />
           <View
             role="button"
             accessibilityLabel={isEpub() ? "Open contents" : "Go to page"}
@@ -424,14 +481,26 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
               transitionDuration: motion.press,
               transitionTimingFunction: curves.standard,
             }}
-            class="h-7 min-w-[68px] items-center justify-center rounded-full px-2.5 hover:bg-reader-hud-hover active:scale-95 active:bg-reader-hud-active"
+            class="h-7 min-w-[64px] items-center justify-center rounded-full px-2.5 hover:bg-accent active:scale-95 active:bg-accent/80"
           >
-            <Text class="text-xs font-medium text-reader-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            <Text class="text-xs font-medium text-popover-foreground" style={{ fontVariant: ["tabular-nums"] }}>
               {pageText()}
             </Text>
           </View>
         </HudPill>
       </View>
+
+      {/* Persistent quiet page footer for text EPUBs while controls are hidden. */}
+      <If when={isEpub() && !visible() && preferences().showPageNumber}>
+        <View
+          testID="reader-page-indicator"
+          style={{ position: "absolute", left: 0, right: 0, bottom: 12, alignItems: "center", pointerEvents: "none" }}
+        >
+          <Text class={`text-[11px] font-medium ${subtitleInk()}`} style={{ fontVariant: ["tabular-nums"] }}>
+            {epub().pageLabel()}
+          </Text>
+        </View>
+      </If>
 
       {/* Display popover: layout / fit for comics, typography for EPUB. */}
       <If when={displayOpen()}>
@@ -442,10 +511,18 @@ export function ReaderHud(props: { onClose: () => void; onToggleFullScreen: () =
         >
           <View
             style={[
-              { position: "absolute", top: 56, right: 16, width: 332, transformOrigin: "100% 0%" },
+              {
+                position: "absolute",
+                top: 52,
+                left: titleBar().left + 10,
+                width: 332,
+                transformOrigin: "0% 0%",
+                glassEffect: "regular",
+                backdropFilter: "blur(24px)",
+              },
               enterMotion("popover"),
             ]}
-            class="rounded-(--radius) border border-border bg-popover shadow-lg"
+            class="rounded-(--radius) border border-border bg-popover/80 shadow-lg"
             onPress={() => {}}
           >
             <Scroll style={{ maxHeight: 620 }} contentStyle={{ padding: 16, gap: 12 }}>

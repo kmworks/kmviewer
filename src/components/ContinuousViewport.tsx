@@ -3,6 +3,7 @@ import type { PressEvent } from "nsh";
 import { DOUBLE_CLICK_ZOOM, useReader } from "../reader";
 import { preferences } from "../store";
 import { rotatedAspect } from "../spread";
+import { PageBadge } from "./PageBadge";
 import { PageImage } from "./PageImage";
 import { PageTextLayer } from "./PageTextLayer";
 
@@ -12,7 +13,7 @@ const OVERSCAN_VIEWPORTS = 2.5;
 /** Vertical continuous scroll reader: native zoomable scroll view with
  * windowed page rendering, configurable column width and page gap for wide
  * desktop windows. */
-export function ContinuousViewport(props: { onToggleHud: () => void }) {
+export function ContinuousViewport() {
   const r = useReader();
   let scrollRef: ScrollRef | undefined;
   const viewport = signal({ width: 0, height: 0 });
@@ -124,13 +125,10 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
   };
 
   const onPress = (e: PressEvent) => {
-    if (e.clickCount >= 2) {
-      if (!untracked(preferences).doubleClickZoom) return;
-      const next = untracked(zoomScale) > 1.05 ? 1 : DOUBLE_CLICK_ZOOM;
-      scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: true });
-      return;
-    }
-    props.onToggleHud();
+    if (e.clickCount < 2) return;
+    if (!untracked(preferences).doubleClickZoom) return;
+    const next = untracked(zoomScale) > 1.05 ? 1 : DOUBLE_CLICK_ZOOM;
+    scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: true });
   };
 
   const multiply = () => !r.isEpub() && preferences().backgroundStyle === "sepia";
@@ -179,6 +177,7 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
             return (
               <View
                 style={{
+                  position: "relative",
                   width: rowWidth(),
                   height: Math.max(1, metrics().heights[pos()] ?? 1),
                   marginBottom: isLast() ? 0 : pageGap(),
@@ -198,6 +197,12 @@ export function ContinuousViewport(props: { onToggleHud: () => void }) {
                   class="size-full"
                 />
                 <PageTextLayer index={index()} rotation={r.settings().rotation} band={bandFor(index())} />
+                <If when={preferences().showPageNumber && !r.isEpub()}>
+                  <PageBadge
+                    page={index() + 1}
+                    side={r.settings().direction === "rtl" ? "left" : "right"}
+                  />
+                </If>
               </View>
             );
           }}

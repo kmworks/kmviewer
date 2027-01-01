@@ -1,5 +1,5 @@
 import { effect, Image, keymap, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { Menu } from "nsh/desktop";
+import { Menu, titleBar } from "nsh/desktop";
 import { Comic, type RecentBook } from "kmviewer-native";
 import { useReader } from "../reader";
 import {
@@ -18,8 +18,8 @@ import { curves, motion, sizes } from "../ui/tokens";
 const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "EPUB", "Folders"];
 const CARD_STEP = 124 + 16;
 
-/** Landing screen: drop zone, file/folder pickers and recent books. Sits
- * below the system title bar and stays fully keyboard-operable. */
+/** Landing screen: drop zone, file/folder pickers and recent books. Clears the
+ * hidden title bar's window controls and stays fully keyboard-operable. */
 export function WelcomeView(props: { windowId: string }) {
   const r = useReader();
   const recents = () => recentBooks();
@@ -77,7 +77,14 @@ export function WelcomeView(props: { windowId: string }) {
     <View class="flex-1 bg-background">
       <Scroll
         class="flex-1"
-        contentStyle={{ flexGrow: 1, justifyContent: "center", padding: 32, gap: 32, alignItems: "center" }}
+        contentStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          padding: 32,
+          paddingTop: 32 + titleBar().height,
+          gap: 32,
+          alignItems: "center",
+        }}
       >
         <View class="w-full max-w-[760px] gap-8">
           <If when={r.loadError()}>
