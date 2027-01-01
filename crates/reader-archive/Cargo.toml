@@ -6,11 +6,11 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-kmviewer-core = { path = "../reader-core" }
+kmviewer-core.workspace = true
 delharc = { version = "0.8", features = ["lhx"] }
 encoding_rs = "0.8"
-hayro = "0.10"
-imagesize = "0.15"
+hayro.workspace = true
+imagesize.workspace = true
 roxmltree = "0.21"
 sevenz-rust2 = "0.30"
 tar = "0.4"
