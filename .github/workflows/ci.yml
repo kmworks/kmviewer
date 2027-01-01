@@ -1,8 +1,10 @@
 name: CI
 
-# Fast verification for code changes: formatting, lints, types, headless tests
-# and per-desktop compile checks (plus the macOS AppKit test). Docs-only
-# changes skip the build legs. Packaging and publishing live in release.yml.
+# Fast verification for code changes. Every code change runs a lightweight Rust
+# job (`core`) and the headless desktop checks on Ubuntu; pushes to main and
+# manual dispatches also verify macOS (including AppKit backend tests) and
+# Windows. Docs-only changes skip the build legs. Packaging and publishing live
+# in release.yml.
 on:
   push:
     branches: [main]
@@ -20,8 +22,15 @@ concurrency:
 env:
   NSH_VERSION: v0.10.1
   CARGO_INCREMENTAL: "0"
+  # Keep file/line backtraces while shrinking debug rlibs, which speeds up
+  # linking and sccache transfers.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
   RUSTC_WRAPPER: sccache
   SCCACHE_GHA_ENABLED: "true"
+  # Normalize C/C++ paths against each compile's git root so entries hit across
+  # workspaces and runner checkout paths (also set by setup-nsh for release.yml).
+  SCCACHE_BASEDIRS_GIT_ROOT: "true"
 
 jobs:
   changes:
@@ -42,47 +51,57 @@ jobs:
               - '!**.md'
               - '!LICENSE'
 
-  test:
+  # Fast Rust feedback: no GTK, libclang or NSH toolchain needed.
+  core:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Install Linux build dependencies
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo registry
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: kmviewer-cargo
+          cache-targets: "false"
+          cache-bin: "false"
+          workspaces: .
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Format, lint and test Rust crates
         run: |
-          (grep -rls packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -f
-          sudo apt-get update
-          sudo apt-get install -y clang libclang-dev libgtk-4-dev
-      - uses: ./.github/actions/setup-nsh
-      - name: Format and lint Rust crates
-        run: |
-          cargo fmt --all -- --check
-          # Vendored crates under crates/mareader-* keep upstream style and lints.
-          cargo clippy --workspace --exclude mareader-epub --exclude mareader-reflow --all-targets --locked -- -D warnings
-      - name: Generate test fixtures
-        run: python3 scripts/make_fixtures.py
-      - name: Check types and bundle
-        run: |
-          nsh check
-          nsh build
-      - name: Run Rust and headless UI tests
-        run: nsh test
+          make lint-core
+          make test-core
 
+  # Pull requests gate on Ubuntu only; pushes to main and manual dispatches
+  # also verify macOS (AppKit backend tests) and Windows.
   desktop:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ github.event_name != 'pull_request' && fromJSON('["ubuntu-24.04","macos-latest","windows-latest"]') || fromJSON('["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          (grep -rls packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -f
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev libgtk-4-dev
       - uses: ./.github/actions/setup-nsh
-      - name: Check compile and link on ${{ matrix.os }}
-        run: nsh check
+      - name: Check types and bundle
+        run: |
+          nsh check
+          nsh build
+      - name: Run headless UI tests
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/make_fixtures.py
+          nsh test
       - name: Run AppKit backend tests
         if: matrix.os == 'macos-latest'
         run: |
@@ -91,7 +110,7 @@ jobs:
 
   ci:
     # Single status check for branch rules: legs skipped by `changes` count as green.
-    needs: [test, desktop]
+    needs: [core, desktop]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
