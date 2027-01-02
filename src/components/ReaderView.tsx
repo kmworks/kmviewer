@@ -238,6 +238,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         label: "Layout",
         submenu: [
           { label: "Single Page", checked: s.layout === "single", onSelect: () => r.updateSettings({ layout: "single" }) },
+          { label: "Auto Page", checked: s.layout === "auto", onSelect: () => r.updateSettings({ layout: "auto" }) },
           { label: "Double Page", checked: s.layout === "double", onSelect: () => r.updateSettings({ layout: "double" }) },
           {
             label: "Continuous Scroll",
@@ -333,19 +334,6 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       {/* Quiet reading indicators shown only while controls are hidden. */}
       <ReadingIndicators />
 
-      {/* Quiet shortcut hint shown only on the first page while HUD is visible. */}
-      <If when={r.hud.visible() && !r.isThumbnailsOpen() && r.currentPage() === 0 && r.settings().layout !== "continuous"}>
-        <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
-          <View class="rounded-full border border-border/50 bg-popover/60 px-3 py-1" style={enterMotion("rise")}>
-            <Text class="text-[11px] text-muted-foreground">
-              {r.settings().direction === "rtl"
-                ? "Right-to-left · ← next · Space next · move pointer to edges for controls"
-                : "Left-to-right · → next · Space next · move pointer to edges for controls"}
-            </Text>
-          </View>
-        </View>
-      </If>
-
       <FootnoteBubble />
       <LinkPreviewCard />
       <ImageViewerOverlay />
@@ -395,12 +383,12 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
   );
 }
 
-/** Quiet zoom reset pill and bottom progress bar shown while the floating HUD
- * is hidden (controlled by Appearance preferences). Page numbers live on the
- * pages themselves (`PageBadge`) or as the EPUB footer in `ReaderHud`. */
+/** Quiet zoom reset pill and bottom progress bar shown while the bottom
+ * scrubber is hidden (controlled by Appearance preferences). Page numbers live
+ * on the pages themselves (`PageBadge`) or as the EPUB footer in `ReaderHud`. */
 function ReadingIndicators() {
   const r = useReader();
-  const quiet = () => !r.hud.visible() && !r.isThumbnailsOpen() && !r.isFindOpen();
+  const quiet = () => !r.hud.visible("bottom") && !r.isThumbnailsOpen() && !r.isFindOpen();
   const rtl = () => r.settings().direction === "rtl";
   const total = () => r.bookInfo()?.pageCount ?? 0;
   const progress = () => {

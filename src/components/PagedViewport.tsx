@@ -875,6 +875,7 @@ export function PagedViewport() {
       onLayout={(e) => {
         const { width, height } = e.bounds.size;
         viewport.set({ width, height });
+        r.setViewportSize(width, height);
       }}
       onWheel={onWheel}
       onPinch={onPinch}

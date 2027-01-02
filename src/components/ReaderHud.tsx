@@ -1,6 +1,7 @@
 import { cleanup, Scroll, signal, Text, View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
+import type { HudZone } from "../hud";
 import { useReader } from "../reader";
 import { spreadLabel } from "../spread";
 import { preferences, setSettingsOpen } from "../store";
@@ -48,7 +49,6 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
   const scrub = signal<number | null>(null);
   const hover = signal<{ pageX: number; trackLeft: number } | null>(null);
   const trackWidth = signal(0);
-  const visible = () => r.hud.visible();
   const info = () => r.bookInfo();
   const isEpub = () => props.epub !== undefined;
   const epub = () => props.epub!;
@@ -74,7 +74,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
     return `${spreadLabel(r.currentSpread())} / ${count()}`;
   };
   // Top shows book + chapter; the page label lives in the bottom footer (while
-  // controls are hidden) or the scrubber pill (while shown), never both.
+  // the scrubber is hidden) or the scrubber pill (while shown), never both.
   const subtitle = () => {
     if (!isEpub()) return pageText();
     return epub().chapterTitle() || pageText();
@@ -94,9 +94,9 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
     return last >= visibleList[visibleList.length - 1];
   };
 
-  const pillHold = (key: string) => ({
-    onMouseEnter: () => r.hud.hold(key, true),
-    onMouseLeave: () => r.hud.hold(key, false),
+  const pillHold = (zone: HudZone, key: string) => ({
+    onMouseEnter: () => r.hud.hold(zone, key, true),
+    onMouseLeave: () => r.hud.hold(zone, key, false),
   });
 
   // Maps a value fraction (0 = first page/position) to a physical track
@@ -193,7 +193,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
 
   const commitScrub = (v: number) => {
     scrub.set(null);
-    r.hud.hold("scrub", false);
+    r.hud.hold("bottom", "scrub", false);
     if (isEpub()) epub().onScrub(v);
     else r.goToPage(v);
   };
@@ -218,11 +218,12 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
         }}
       >
         <HudGlassButton
-          visible={visible()}
+          testID={`reader-hud-edge-${side}`}
+          visible={r.hud.visible("sides")}
           from={side}
           class="h-14 w-7 p-0.5"
-          onMouseEnter={() => r.hud.hold(`edge-${side}`, true)}
-          onMouseLeave={() => r.hud.hold(`edge-${side}`, false)}
+          onMouseEnter={() => r.hud.hold("sides", `edge-${side}`, true)}
+          onMouseLeave={() => r.hud.hold("sides", `edge-${side}`, false)}
         >
           <IconButton
             icon={side === "left" ? "chevronLeft" : "chevronRight"}
@@ -251,7 +252,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
             right: 0,
             height: 112,
             pointerEvents: "none",
-            opacity: visible() ? 1 : 0,
+            opacity: r.hud.visible("top") ? 1 : 0,
             transitionProperty: "opacity",
             transitionDuration: motion.hud,
             transitionTimingFunction: curves.out,
@@ -266,7 +267,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
             right: 0,
             height: 120,
             pointerEvents: "none",
-            opacity: visible() ? 1 : 0,
+            opacity: r.hud.visible("bottom") ? 1 : 0,
             transitionProperty: "opacity",
             transitionDuration: motion.hud,
             transitionTimingFunction: curves.out,
@@ -335,7 +336,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
       {/* Top-left capsule: contents / thumbnails and display. Sits beside the
           system's window controls, centered on the same line. */}
       <View style={{ position: "absolute", top: 10, left: titleBar().left + 10, pointerEvents: "box-none" }}>
-        <HudPill visible={visible()} edge="top" {...pillHold("nav")} class="p-1">
+        <HudPill testID="reader-hud-nav" visible={r.hud.visible("top")} edge="top" {...pillHold("top", "nav")} class="p-1">
           <IconButton icon="x" label="Close book" tooltipPlacement="bottom" onPress={props.onClose} />
           {isEpub() ? (
             <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={openContents} />
@@ -368,7 +369,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
           pointerEvents: "box-none",
         }}
       >
-        <HudPill visible={visible()} edge="top" testID="reader-hud-tools" {...pillHold("tools")} class="p-1">
+        <HudPill visible={r.hud.visible("top")} edge="top" testID="reader-hud-tools" {...pillHold("top", "tools")} class="p-1">
           <If when={canFind()}>
             <IconButton icon="search" label="Find in book (⌘F)" tooltipPlacement="bottom" onPress={openFind} />
           </If>
@@ -402,7 +403,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
           />
         </HudPill>
         <If when={isEpub() || r.isPdf()}>
-          <HudGlassButton visible={visible()} from="top" class="size-9 p-1" {...pillHold("bookmark")}>
+          <HudGlassButton visible={r.hud.visible("top")} from="top" class="size-9 p-1" {...pillHold("top", "bookmark")}>
             <IconButton
               icon="bookmark"
               label="Add Bookmark"
@@ -430,7 +431,13 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
           pointerEvents: "box-none",
         }}
       >
-        <HudPill visible={visible()} edge="bottom" {...pillHold("scrubber")} class="w-[480px] max-w-full p-1.5">
+        <HudPill
+          testID="reader-hud-scrubber"
+          visible={r.hud.visible("bottom")}
+          edge="bottom"
+          {...pillHold("bottom", "scrubber")}
+          class="w-[480px] max-w-full p-1.5"
+        >
           <IconButton
             icon="chevronsLeft"
             label={rtl() ? endLabel() : startLabel()}
@@ -461,7 +468,7 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
               accessibilityLabel="Page"
               onChange={(v) => {
                 scrub.set(v);
-                r.hud.hold("scrub", true);
+                r.hud.hold("bottom", "scrub", true);
               }}
               onChangeEnd={commitScrub}
             />
@@ -491,8 +498,8 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
         </HudPill>
       </View>
 
-      {/* Persistent quiet page footer for text EPUBs while controls are hidden. */}
-      <If when={isEpub() && !visible() && preferences().showPageNumber}>
+      {/* Persistent quiet page footer for text EPUBs while the scrubber is hidden. */}
+      <If when={isEpub() && !r.hud.visible("bottom") && preferences().showPageNumber}>
         <View
           testID="reader-page-indicator"
           style={{ position: "absolute", left: 0, right: 0, bottom: 12, alignItems: "center", pointerEvents: "none" }}
