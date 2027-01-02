@@ -2,7 +2,7 @@
 // dialog, and the list of reader windows (each owning its own `ReaderStore`).
 
 import { batch, signal } from "nsh";
-import { Window } from "nsh/desktop";
+import { Application, Window } from "nsh/desktop";
 import { Comic, type AppPreferences, type ReaderSettings, type RecentBook } from "kmviewer-native";
 import { createReaderStore, DEFAULT_SETTINGS, type ReaderStore } from "./reader";
 
@@ -36,8 +36,20 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
 
 export interface ReaderWindowSpec {
   id: string;
-  /** Book to open when the window first appears (`null`: welcome screen). */
+  /** Book to open when the window first appears (`null`: lightweight placeholder). */
   path: string | null;
+}
+
+export function resolveLaunchPath(arg: string, cwd: string): string {
+  if (arg.startsWith("/") || arg.startsWith("file:") || /^[a-zA-Z]:[\\/]/.test(arg)) return arg;
+  if (!cwd) return arg;
+  return `${cwd.replace(/[\\/]$/, "")}/${arg}`;
+}
+
+function launchFilePath(): string | null {
+  const launch = Application.launch();
+  const arg = launch.args.find((a) => !a.startsWith("-"));
+  return arg ? resolveLaunchPath(arg, launch.cwd) : null;
 }
 
 const recentSignal = signal<RecentBook[]>([]);
@@ -46,7 +58,7 @@ const defaultSettingsSignal = signal<ReaderSettings>(DEFAULT_SETTINGS);
 const settingsWindowSignal = signal<string | null>(null);
 // Declared synchronously so the first frame owns `<Window id="main">` instead
 // of letting the runtime create an implicit main window.
-const windowsSignal = signal<ReaderWindowSpec[]>([{ id: "main", path: null }]);
+const windowsSignal = signal<ReaderWindowSpec[]>([{ id: "main", path: launchFilePath() }]);
 const activeWindowSignal = signal("main");
 const readySignal = signal(false);
 
@@ -68,7 +80,12 @@ export function setActiveWindow(id: string) {
 }
 
 export function setSettingsOpen(open: boolean) {
-  settingsWindowSignal.set(open ? activeWindowSignal() : null);
+  if (!open) {
+    settingsWindowSignal.set(null);
+    return;
+  }
+  const id = windowsSignal().length > 0 ? activeWindowSignal() : openNewWindow();
+  settingsWindowSignal.set(id);
 }
 
 /** Menu target while no reader window is open; never inserted into `stores`. */
@@ -88,7 +105,6 @@ export function activeReader(): ReaderStore {
     preferences: () => preferencesSignal(),
     liveTextEnabled: () => preferencesSignal().liveText,
     isFullScreen: () => false,
-    setFullScreen: () => {},
   });
   return idleReader;
 }
@@ -104,7 +120,6 @@ export function getReaderStore(id: string): ReaderStore {
       preferences: () => preferencesSignal(),
       liveTextEnabled: () => preferencesSignal().liveText,
       isFullScreen: () => Window.get(id)?.state()?.mode === "fullScreen",
-      setFullScreen: (on) => Window.get(id)?.setMode(on ? "fullScreen" : "normal"),
     });
     stores.set(id, store);
   }
@@ -119,7 +134,7 @@ function newWindowId(): string {
   return id;
 }
 
-/** Opens a fresh window (welcome screen, or `path` when given) and focuses it. */
+/** Opens a fresh window (a lightweight placeholder, or `path` when given) and focuses it. */
 export function openNewWindow(path: string | null = null): string {
   const id = newWindowId();
   batch(() => {
@@ -129,13 +144,18 @@ export function openNewWindow(path: string | null = null): string {
   return id;
 }
 
-/** Opens `path` in the window already showing it, else in the focused empty
- * window, else in a new window. */
+/** Opens `path` in the window already showing (or opening) it, else in the
+ * focused empty placeholder window, else in a new window. */
 export function openInPreferredWindow(pathOrUri: string) {
   const path = Comic.pathFromUri(pathOrUri);
   for (const w of windowsSignal()) {
     const store = stores.get(w.id);
-    if (store?.bookInfo()?.path === path) {
+    if (
+      w.path === path ||
+      store?.bookInfo()?.path === path ||
+      store?.openingPath() === path ||
+      store?.passwordPrompt()?.path === path
+    ) {
       setActiveWindow(w.id);
       Window.get(w.id)?.focus();
       return;
@@ -143,10 +163,11 @@ export function openInPreferredWindow(pathOrUri: string) {
   }
   const list = windowsSignal();
   const current = list.find((w) => w.id === activeWindowSignal()) ?? list[0];
-  if (current) {
+  if (current && current.path === null) {
     const store = getReaderStore(current.id);
     if (!store.currentBook() && !store.isLoading()) {
       setActiveWindow(current.id);
+      Window.get(current.id)?.focus();
       void store.openBook(path);
       return;
     }
@@ -154,7 +175,7 @@ export function openInPreferredWindow(pathOrUri: string) {
   openNewWindow(path);
 }
 
-/** Marks a window's starting book as opened so closing the book later does
+/** Marks a window's starting book as opened so closing the window later does
  * not re-save it as part of the session. */
 export function clearWindowInitialPath(id: string) {
   const list = windowsSignal();
@@ -175,11 +196,13 @@ export function closeReaderWindow(id: string) {
   batch(() => {
     windowsSignal.set(next);
     if (activeWindowSignal() === id && next[0]) activeWindowSignal.set(next[0].id);
+    if (settingsWindowSignal() === id) settingsWindowSignal.set(null);
   });
   scheduleSessionSave();
 }
 
-/** Handles a Dock reopen / second launch with no files: show a window. */
+/** Handles a Dock reopen / second launch with no files: show a lightweight
+ * placeholder window, or focus the active one. */
 export function reopenMainWindow() {
   const list = windowsSignal();
   if (list.length === 0) {
@@ -221,8 +244,8 @@ export function flushAllSessions() {
   if (readySignal()) void Comic.saveOpenBooks(sessionPaths()).catch(() => {});
 }
 
-/** Loads preferences and restores the previous session's windows (or opens the
- * main welcome window). Resolves once the initial windows are declared. */
+/** Loads preferences and restores the previous session's windows (or leaves the
+ * main lightweight placeholder window). Resolves once the initial windows are declared. */
 export async function bootstrapApp() {
   await Promise.all([refreshRecent(), loadPreferences()]);
   let restored: string[] = [];
@@ -231,10 +254,16 @@ export async function bootstrapApp() {
   }
   batch(() => {
     if (restored.length > 0) {
-      windowsSignal.set([
-        { id: "main", path: restored[0] },
-        ...restored.slice(1).map((path) => ({ id: newWindowId(), path })),
-      ]);
+      const current = windowsSignal();
+      const extra = restored.filter((p) => !current.some((w) => w.path === p));
+      if (current[0]?.path === null && extra.length > 0) {
+        windowsSignal.set([
+          { id: "main", path: extra[0] },
+          ...extra.slice(1).map((path) => ({ id: newWindowId(), path })),
+        ]);
+      } else if (extra.length > 0) {
+        windowsSignal.set([...current, ...extra.map((path) => ({ id: newWindowId(), path }))]);
+      }
     }
     activeWindowSignal.set("main");
     readySignal.set(true);

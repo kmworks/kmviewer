@@ -41,7 +41,7 @@ export interface EpubHudController {
 /** Floating reader controls shared by the image, PDF and EPUB readers,
  * arranged after Apple Books: top-left and top-right capsules, bare edge
  * chevrons, a slim bottom scrubber, and a persistent quiet title / page number. */
-export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController }) {
+export function ReaderHud(props: { epub?: EpubHudController }) {
   const r = useReader();
   // Unmounting under the thumbnail / contents sheet skips `onMouseLeave`, so
   // drop hover holds here or they would pin the controls visible on return.
@@ -131,7 +131,6 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
         { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
         { type: "separator" },
         { label: "Settings…", icon: "settings", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
-        { label: "Close Book", icon: "x", onSelect: props.onClose },
       ];
     }
     return [
@@ -178,7 +177,6 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
       { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
       { type: "separator" },
       { label: "Settings…", icon: "settings", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
-      { label: "Close Book", icon: "x", onSelect: props.onClose },
     ];
   };
 
@@ -337,7 +335,6 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
           system's window controls, centered on the same line. */}
       <View style={{ position: "absolute", top: 10, left: titleBar().left + 10, pointerEvents: "box-none" }}>
         <HudPill testID="reader-hud-nav" visible={r.hud.visible("top")} edge="top" {...pillHold("top", "nav")} class="p-1">
-          <IconButton icon="x" label="Close book" tooltipPlacement="bottom" onPress={props.onClose} />
           {isEpub() ? (
             <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={openContents} />
           ) : r.isPdf() ? (

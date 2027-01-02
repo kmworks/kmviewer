@@ -89,8 +89,6 @@ export interface ReaderHost {
   liveTextEnabled: () => boolean;
   /** Whether this store's window is currently in full screen. */
   isFullScreen: () => boolean;
-  /** Switches this store's window in or out of full screen. */
-  setFullScreen: (on: boolean) => void;
 }
 
 /** Reference-equality memo over signal reads. Used instead of `computed` in
@@ -142,6 +140,7 @@ export function createReaderStore(host: ReaderHost) {
   const bookSignal = signal<ComicBook | null>(null);
   const infoSignal = signal<BookInfo | null>(null);
   const loadingSignal = signal(false);
+  const openingPathSignal = signal<string | null>(null);
   const errorSignal = signal<string | null>(null);
   const pageSignal = signal(0);
   const sizesSignal = signal<PageSize[]>([]);
@@ -550,6 +549,7 @@ export function createReaderStore(host: ReaderHost) {
     flushProgressSave();
     batch(() => {
       loadingSignal.set(true);
+      openingPathSignal.set(normalized);
       errorSignal.set(null);
       passwordPromptSignal.set(null);
     });
@@ -587,6 +587,7 @@ export function createReaderStore(host: ReaderHost) {
         epubChapterSignal.set("");
         epubBookmarksSignal.set([]);
         loadingSignal.set(false);
+        openingPathSignal.set(null);
         // Fresh epoch so every page view reloads for the new book session.
         reloadEpochSignal.update((n) => n + 1);
       });
@@ -613,6 +614,7 @@ export function createReaderStore(host: ReaderHost) {
       if (token !== openToken) return;
       const raw = errorMessage(e);
       loadingSignal.set(false);
+      openingPathSignal.set(null);
       if (raw.includes("ERR_PASSWORD_REQUIRED") || raw.includes("ERR_INVALID_PASSWORD")) {
         if (raw.includes("ERR_INVALID_PASSWORD")) host.sessionPasswords.delete(normalized);
         passwordPromptSignal.set({
@@ -624,46 +626,6 @@ export function createReaderStore(host: ReaderHost) {
       }
       errorSignal.set(raw);
     }
-  }
-
-  function closeBook() {
-    openToken++;
-    flushProgressSave();
-    resetTextState();
-    animatePresence({ enter: 220, exit: 140 });
-    batch(() => {
-      bookSignal.set(null);
-      infoSignal.set(null);
-      pageSignal.set(0);
-      sizesSignal.set([]);
-      pathsSignal.set({});
-      zoomSignal.set(1);
-      goToOpenSignal.set(false);
-      thumbnailsOpenSignal.set(false);
-      loupeActiveSignal.set(false);
-      notesOpenSignal.set(false);
-      displayOpenSignal.set(false);
-      moreOpenSignal.set(false);
-      epubFootnoteSignal.set(null);
-      epubChapterSignal.set("");
-      epubBookmarksSignal.set([]);
-      loadingSignal.set(false);
-    });
-    if (retypesetTimer) clearTimeout(retypesetTimer);
-    retypesetTimer = null;
-    if (warmTimer) clearTimeout(warmTimer);
-    warmTimer = null;
-    warmSeq++;
-    nativeWarmed.clear();
-    epubLinks = new Map();
-    epubBandsSignal.set([]);
-    linkPreviewSignal.set(null);
-    imageViewerSignal.set(null);
-    hud.reset();
-    // Never leave the welcome screen stranded in full screen.
-    if (host.isFullScreen()) host.setFullScreen(false);
-    host.onSessionChange();
-    void host.refreshRecent();
   }
 
   function goToPage(index: number, options?: { keepZoom?: boolean; direction?: 1 | -1 }) {
@@ -1028,6 +990,7 @@ export function createReaderStore(host: ReaderHost) {
     isPdf: () => infoSignal()?.format === "pdf",
     refreshOutline,
     isLoading: () => loadingSignal(),
+    openingPath: () => openingPathSignal(),
     loadError: () => errorSignal(),
     currentPage: () => pageSignal(),
     pageSizes: () => sizesSignal(),
@@ -1195,7 +1158,6 @@ export function createReaderStore(host: ReaderHost) {
 
     // Book lifecycle & navigation
     openBook,
-    closeBook,
     goToPage,
     goToSpread,
     /** Subscribes to paged spread changes so the viewport can animate turns. */
@@ -1348,8 +1310,9 @@ export function createReaderStore(host: ReaderHost) {
     runFind,
     stepFind,
 
-    /** Releases timers when the owning window closes. */
+    /** Releases timers and cancels in-flight opens when the owning window closes. */
     dispose: () => {
+      openToken++;
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = null;
       if (noticeTimer) clearTimeout(noticeTimer);
@@ -1406,7 +1369,6 @@ const fallbackHost: ReaderHost = {
   preferences: () => FALLBACK_PREFERENCES,
   liveTextEnabled: () => true,
   isFullScreen: () => false,
-  setFullScreen: () => {},
 };
 
 export const ReaderContext = context<ReaderStore>(createReaderStore(fallbackHost));

@@ -45,7 +45,7 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 - **Multiple windows**: read several books side by side (`⌘N`), and reopen the books from your last session on launch. On macOS, right-click the Dock icon to open a file or folder, open a new window, or jump back into a recent book.
 - **Quiet chrome**: a compact floating bar (Liquid Glass on macOS) that appears at the window edges or on a center click and stays out of the way while you read. One **Display** popover gathers layout, direction, fit, rotation and backdrop for comics, or theme and typography for EPUBs; a **More** menu holds page actions, book info and file-manager actions. Native title bar in windowed mode, full screen with optional idle pointer hiding, native menus and a right-click menu.
 - **Settings (`⌘,`)**: organized into **General**, **Comics & PDF** and **Books (EPUB)**.
-- **Pick up where you left off**: per-book page, reader settings, rotation, spread alignment, hidden pages and filename encoding are remembered locally, with cover thumbnails and progress on the welcome screen.
+- **Pick up where you left off**: per-book page, reader settings, rotation, spread alignment, hidden pages and filename encoding are remembered locally, with cover thumbnails and progress on the placeholder window when no book is open.
 - **Fast by design**: opening only indexes entry names; pages extract on demand into a bounded disk cache with background prefetching, while images decode natively (ImageIO, WIC, glycin).
 
 Text EPUB typesetting builds on vendored [`mareader-epub` and `mareader-reflow`](https://github.com/codewiththiha/mareader) (MIT, see `crates/mareader-*/LICENSE`) and bundles the Literata, Inter, JetBrains Mono and STIX Two Math fonts (SIL OFL 1.1, see `assets/fonts/`).
@@ -75,8 +75,8 @@ Text EPUB typesetting builds on vendored [`mareader-epub` and `mareader-reflow`]
 | Copy selected text | `⌘C` (`Ctrl+C`) |
 | Show / hide controls | `H`, `Tab`, or click the center of the page |
 | Full screen | `F` (or `⌃⌘F` / `F11`); `Esc` exits full screen |
-| Close book / close window | `Esc` (windowed) or `⌘W` / `⇧⌘W` |
-| Welcome screen | `O` / `⇧O` open file / folder, arrow keys + `Return` open a recent book |
+| Close window | `Esc` (windowed) or `⌘W` (`Ctrl+W` on Windows/Linux) |
+| Placeholder window | `O` / `⇧O` open file / folder, arrow keys + `Return` open a recent book, `Esc` close window |
 
 ## Build from source
 

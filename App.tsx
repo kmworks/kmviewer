@@ -1,5 +1,5 @@
 import { effect, mount, platform, Text, View } from "nsh";
-import { Application, currentWindow, isAvailable, Menu, type MenuItem, Window } from "nsh/desktop";
+import { Application, currentWindow, displays, isAvailable, Menu, type MenuItem, Window } from "nsh/desktop";
 import { promptForUpdate } from "nsh/updater";
 import { Comic } from "kmviewer-native";
 import { ReaderContext, useReader } from "./src/reader";
@@ -21,6 +21,7 @@ import {
   readerWindows,
   recentBooks,
   reopenMainWindow,
+  resolveLaunchPath,
   setActiveWindow,
   setSettingsOpen,
   updatePreferences,
@@ -32,13 +33,34 @@ import { ReaderView } from "./src/components/ReaderView";
 import { SettingsDialog } from "./src/components/SettingsDialog";
 import { WelcomeView } from "./src/components/WelcomeView";
 import { enterMotion } from "./src/ui/Motion";
+import { fitWindowToBook } from "./src/windowFit";
 
 const mac = platform.os === "macos";
+const READER_MIN_SIZE = { width: 560, height: 420 };
 
-function resolveLaunchPath(arg: string, cwd: string): string {
-  if (arg.startsWith("/") || arg.startsWith("file:") || /^[a-zA-Z]:[\\/]/.test(arg)) return arg;
-  if (!cwd) return arg;
-  return `${cwd.replace(/[\\/]$/, "")}/${arg}`;
+/** Closes the focused window, first dismissing any dialog open inside it. */
+function closeActiveWindow() {
+  const list = readerWindows();
+  if (list.length === 0) return;
+  const id = activeWindowId();
+  if (isSettingsOpenFor(id)) {
+    setSettingsOpen(false);
+    return;
+  }
+  const r = activeReader();
+  if (r.isGoToOpen()) {
+    r.setGoToOpen(false);
+    return;
+  }
+  if (r.isNotesOpen()) {
+    r.setNotesOpen(false);
+    return;
+  }
+  if (r.passwordPrompt()) {
+    r.cancelPassword();
+    return;
+  }
+  Window.get(id)?.close();
 }
 
 /** App-lifetime owner of every reader window: restores the last session,
@@ -56,20 +78,34 @@ function Root() {
       else pending.push(path);
     };
 
-    const launch = Application.launch();
-    const firstArg = launch.args.find((a) => !a.startsWith("-"));
-    if (firstArg) openPath(resolveLaunchPath(firstArg, launch.cwd));
+    // Opening a file from Finder also fires `reopen` first; defer a tick so
+    // `openFiles` opens the book window directly without flashing a placeholder.
+    let reopenTimer: ReturnType<typeof setTimeout> | null = null;
+    const cancelPendingReopen = () => {
+      if (reopenTimer !== null) clearTimeout(reopenTimer);
+      reopenTimer = null;
+    };
 
     const stopReopen = Application.on("reopen", () => {
-      if (isAppReady()) reopenMainWindow();
+      if (!isAppReady()) return;
+      cancelPendingReopen();
+      reopenTimer = setTimeout(() => {
+        reopenTimer = null;
+        reopenMainWindow();
+      }, 0);
     });
     const stopOpen = Application.on("openFiles", ({ paths }) => {
+      cancelPendingReopen();
       for (const p of paths) openPath(p);
     });
     const stopSecond = Application.on("secondInstance", ({ args, cwd }) => {
       const arg = args.find((a) => !a.startsWith("-"));
-      if (arg) openPath(resolveLaunchPath(arg, cwd));
-      else if (isAppReady()) reopenMainWindow();
+      if (arg) {
+        cancelPendingReopen();
+        openPath(resolveLaunchPath(arg, cwd));
+      } else if (isAppReady()) {
+        reopenMainWindow();
+      }
     });
     const stopQuit = Application.on("quit", () => flushAllSessions());
 
@@ -78,6 +114,7 @@ function Root() {
     });
 
     return () => {
+      cancelPendingReopen();
       stopReopen();
       stopOpen();
       stopSecond();
@@ -175,7 +212,8 @@ function Root() {
           { type: "separator" },
           { label: "Book Info & Notes…", shortcut: "mod+i", disabled: !open, onSelect: () => r.setNotesOpen(true) },
           { label: "Show in File Manager", disabled: !open, onSelect: r.revealCurrentBook },
-          { label: "Close Book", shortcut: "mod+w", disabled: !open, onSelect: r.closeBook },
+          { type: "separator" },
+          { label: "Close Window", shortcut: "mod+w", disabled: list.length === 0, onSelect: closeActiveWindow },
           ...(mac
             ? []
             : [
@@ -314,9 +352,7 @@ function Root() {
         submenu: [
           { role: "minimize" },
           { role: "zoom" },
-          { type: "separator" },
-          ...(windowItems.length > 1 ? [...windowItems, { type: "separator" } as const] : []),
-          { role: "close", label: "Close Window", shortcut: "mod+shift+w" },
+          ...(windowItems.length > 1 ? [{ type: "separator" } as const, ...windowItems] : []),
         ],
       },
     ];
@@ -339,7 +375,14 @@ function Root() {
 function ReaderWindow(props: { id: string; initialPath: string | null }) {
   const store = getReaderStore(props.id);
   const isMain = props.id === "main";
+  // `main` opened with a starting book is restoring the last session, where
+  // `restoreBounds` already put it back where the user left it.
+  const startsAsReader = props.initialPath !== null;
+  const growOnly = !startsAsReader;
   let openedPath: string | null = null;
+  let fitDone = isMain && startsAsReader;
+  let fitBook: unknown = null;
+  let fitStartSize: { width: number; height: number } | null = null;
 
   // Opens the window's starting book once it is known (immediately for new
   // windows, after session restore for `main`). Deferred out of the effect run.
@@ -354,6 +397,58 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
     return () => clearTimeout(id);
   });
 
+  // Sizes the window to the first book opened in it once a page size is known
+  // (immediately for PDF/EPUB, after the first header probe for image comics).
+  // Maximized, full screen and user-resized windows are left alone.
+  effect(() => {
+    if (fitDone) return;
+    const book = store.currentBook();
+    if (!book) return;
+    const win = Window.get(props.id);
+    const state = win?.state();
+    if (!win || !state || state.mode !== "normal" || state.minimized) return;
+    if (fitBook !== book) {
+      fitBook = book;
+      fitStartSize = { ...state.bounds.size };
+    }
+    if (
+      fitStartSize &&
+      (Math.abs(state.bounds.size.width - fitStartSize.width) > 4 ||
+        Math.abs(state.bounds.size.height - fitStartSize.height) > 4)
+    ) {
+      fitDone = true;
+      return;
+    }
+    const sizes = store.pageSizes();
+    const valid = (s?: { width: number; height: number }) => (s && s.width > 0 && s.height > 0 ? s : null);
+    const pageSize =
+      valid(sizes[store.currentPage()]) ?? valid(sizes[0]) ?? sizes.find((s) => s.width > 0 && s.height > 0) ?? null;
+    if (!pageSize) return;
+    fitDone = true;
+    const allDisplays = displays();
+    const workArea =
+      state.display?.visibleBounds ??
+      allDisplays.find((d) => d.primary)?.visibleBounds ??
+      allDisplays[0]?.visibleBounds;
+    if (!workArea) return;
+    const settings = store.settings();
+    const target = fitWindowToBook({
+      pageWidth: pageSize.width,
+      pageHeight: pageSize.height,
+      rotation: settings.rotation,
+      layout: settings.layout,
+      workArea,
+      windowBounds: state.bounds,
+      chrome: {
+        width: state.bounds.size.width - state.contentBounds.size.width,
+        height: state.bounds.size.height - state.contentBounds.size.height,
+      },
+      minContent: READER_MIN_SIZE,
+      growOnly,
+    });
+    if (target) win.setBounds(target);
+  });
+
   return (
     <Window
       id={props.id}
@@ -366,7 +461,7 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
       }}
       title="KMViewer"
       defaultSize={{ width: 1120, height: 840 }}
-      minSize={{ width: 560, height: 420 }}
+      minSize={READER_MIN_SIZE}
       restoreBounds={isMain}
       defaultPosition={isMain ? undefined : "center"}
       // Hidden title bar with the traffic lights inset equally from the top and

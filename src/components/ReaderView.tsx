@@ -122,7 +122,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         "mod+0": idle(r.resetZoom),
         f: idle(props.onToggleFullScreen),
         // Escape unwinds one layer at a time: dialogs, popovers, overlays, text
-        // selection, full screen, and only then closes the book.
+        // selection, full screen, and only then closes the window.
         escape: () => {
           if (r.isGoToOpen() || r.isNotesOpen() || r.passwordPrompt() || isSettingsOpenFor(props.windowId)) return;
           if (r.imageViewer()) {
@@ -154,7 +154,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
             props.onToggleFullScreen();
             return;
           }
-          r.closeBook();
+          win.close();
         },
       },
       opts,
@@ -304,8 +304,6 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         : []),
       { label: "Book Info & Notes…", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
       { label: "Show in File Manager", onSelect: r.revealCurrentBook },
-      { type: "separator" },
-      { label: "Close Book", onSelect: r.closeBook },
     ];
   };
 
@@ -332,7 +330,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       <WindowDragStrip />
 
       <If when={!r.isThumbnailsOpen()}>
-        <ReaderHud onClose={r.closeBook} epub={r.isEpub() ? epubHud : undefined} />
+        <ReaderHud epub={r.isEpub() ? epubHud : undefined} />
       </If>
 
       {/* Quiet reading indicators shown only while controls are hidden. */}

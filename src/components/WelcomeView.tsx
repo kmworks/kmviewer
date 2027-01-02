@@ -1,5 +1,5 @@
 import { effect, Image, keymap, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { Menu, titleBar } from "nsh/desktop";
+import { currentWindow, Menu, titleBar } from "nsh/desktop";
 import { Comic, type RecentBook } from "kmviewer-native";
 import { useReader } from "../reader";
 import {
@@ -19,10 +19,12 @@ import { WindowDragStrip } from "../ui/WindowDragStrip";
 const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "EPUB", "Folders"];
 const CARD_STEP = 124 + 16;
 
-/** Landing screen: drop zone, file/folder pickers and recent books. Clears the
- * hidden title bar's window controls and stays fully keyboard-operable. */
+/** Placeholder screen shown when a window has no open book: drop zone,
+ * file/folder pickers and recent books. Clears the hidden title bar's window
+ * controls, stays fully keyboard-operable, and closes its window on Escape. */
 export function WelcomeView(props: { windowId: string }) {
   const r = useReader();
+  const win = currentWindow();
   const recents = () => recentBooks();
   const selected = signal(0);
   const listWidth = signal(0);
@@ -65,6 +67,14 @@ export function WelcomeView(props: { windowId: string }) {
         },
         enter: openSelected,
         space: openSelected,
+        escape: () => {
+          if (!idle()) return;
+          if (win.state()?.mode === "fullScreen") {
+            win.setMode("normal");
+            return;
+          }
+          win.close();
+        },
       },
       { when: "notEditing", overFocused: "pointer" },
     );

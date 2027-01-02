@@ -97,13 +97,12 @@ const setDirection = (app: Awaited<ReturnType<typeof open>>, dir: "ltr" | "rtl")
 test("page transitions and keyboard-hidden controls", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   try {
-    // Start from default preferences and no open book regardless of earlier runs.
+    // Start from default preferences regardless of earlier runs.
     await app.waitFor("id:app-root");
     await app.keyboard.press("mod+,");
     await app.waitFor("Settings");
     await app.press("Reset to Defaults");
     await app.press("Done");
-    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
 
     await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
     await app.waitFor("id:reader-hud-tools");
@@ -145,8 +144,7 @@ test("page transitions and keyboard-hidden controls", async () => {
     await app.waitFor("Settings");
     await app.press("Reset to Defaults");
     await app.press("Done");
-    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
-    await app.wait(400);
+    await closeWindowFromKeyboard(app);
   }
 });
 
@@ -158,7 +156,6 @@ test("quiet zoom indicator and bottom progress bar while controls are hidden", a
     await app.waitFor("Settings");
     await app.press("Reset to Defaults");
     await app.press("Done");
-    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
 
     await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
     await app.waitFor("id:reader-hud-tools");
@@ -187,16 +184,53 @@ test("quiet zoom indicator and bottom progress bar while controls are hidden", a
     await app.waitFor("Settings");
     await app.press("Reset to Defaults");
     await app.press("Done");
-    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
-    await app.wait(400);
+    await closeWindowFromKeyboard(app);
   }
 });
 
-test("welcome screen shows open actions", async () => {
+test("welcome placeholder shows open actions and closes on Escape", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
-  await app.waitFor("Open a comic to start reading");
+  await showPlaceholder(app);
   expect(app.shows("Open File…")).toBe(true);
   expect(app.shows("Open Folder…")).toBe(true);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.windowIds().length === 0);
+});
+
+test("opening a book in a new window sizes the window to fit the book", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  let secondId: string | undefined;
+  try {
+    await app.waitFor("id:app-root");
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
+    await setLayout(app, "Single");
+    await app.keyboard.press("home");
+    await app.waitFor("1 / 6");
+    await closeWindowFromKeyboard(app);
+
+    // Open the portrait book from Recent in a fresh window: it starts at the
+    // 1120×840 default and fits itself to a single portrait page.
+    await app.keyboard.press("mod+n");
+    await app.waitFor("Recent");
+    const before = app.windowIds();
+    await app.rightClick("portrait, Page 1 of 6");
+    await app.chooseMenuItem("Open in New Window");
+    await app.waitUntil(() => app.windowIds().length === before.length + 1);
+    secondId = app.windowIds().find((id) => !before.includes(id))!;
+    const second = `id:window-${secondId}`;
+    await app.waitFor(`${second} >> id:reader-hud-tools`);
+    await app.waitFor(`${second} >> portrait`);
+    await app.waitUntil(() => {
+      const size = app.window(secondId!).state()?.contentBounds.size;
+      return !!size && size.width < 900 && size.height > size.width;
+    });
+  } finally {
+    if (secondId && app.windowIds().includes(secondId)) await app.window(secondId).pressClose();
+    if (app.windowIds().length > 0) await closeWindowFromKeyboard(app);
+  }
 });
 
 test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
@@ -244,16 +278,15 @@ test("drop a CBZ, turn pages, switch spreads and jump to a page", async () => {
   await setLayout(app, "Scroll");
   await app.waitFor("5 / 5");
 
-  // Close returns to the welcome screen with the book in Recent.
+  // The HUD has no close button; Escape closes the reader window directly.
   await showHud(app);
-  await closeBookFromKeyboard(app);
-  await app.waitFor("Recent");
-  await app.waitFor("Page 5 of 5");
+  expect(app.shows("Close book")).toBe(false);
+  await closeWindowFromKeyboard(app);
 });
 
 test("settings dialog edits preferences and resets to defaults", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
-  await app.waitFor("Open a comic to start reading");
+  await showPlaceholder(app);
 
   await app.keyboard.press("mod+,");
   await app.waitFor("Settings");
@@ -302,7 +335,7 @@ test("thumbnail overview, scrubber preview and rotation", async () => {
   await app.waitFor("2–3 / 5");
 
   await showHud(app);
-  await closeBookFromKeyboard(app);
+  await closeWindowFromKeyboard(app);
 });
 
 test("shift one page realigns double-page spreads", async () => {
@@ -326,7 +359,7 @@ test("shift one page realigns double-page spreads", async () => {
   await app.waitFor("2–3 / 6");
 
   await showHud(app);
-  await closeBookFromKeyboard(app);
+  await closeWindowFromKeyboard(app);
 });
 
 test("encrypted archive prompts for a password and retries on a wrong one", async () => {
@@ -344,7 +377,7 @@ test("encrypted archive prompts for a password and retries on a wrong one", asyn
   await app.waitFor("1 / 1");
 
   await showHud(app);
-  await closeBookFromKeyboard(app);
+  await closeWindowFromKeyboard(app);
 });
 
 test("hide page skips it in reading order and unhide all restores it", async () => {
@@ -379,7 +412,7 @@ test("hide page skips it in reading order and unhide all restores it", async () 
   await app.waitFor("1 / 6");
 
   await showHud(app);
-  await closeBookFromKeyboard(app);
+  await closeWindowFromKeyboard(app);
 });
 
 test("multiple windows keep independent reading sessions", async () => {
@@ -411,15 +444,17 @@ test("multiple windows keep independent reading sessions", async () => {
     // The first window stays on its own page.
     expect(app.shows("id:window-main >> 1 / 5")).toBe(true);
 
-    // Closing the second window leaves the first on its own book and page.
-    await app.window(secondId).pressClose();
+    // Escape in the focused second window closes only it, leaving the first
+    // on its own book and page.
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => app.windowIds().length === 1);
     secondId = undefined;
     expect(app.windowIds()).toEqual(["main"]);
     await app.waitFor("id:window-main >> sample");
     expect(app.shows("id:window-main >> 1 / 5")).toBe(true);
   } finally {
     if (secondId && app.windowIds().includes(secondId)) await app.window(secondId).pressClose();
-    await closeBookFromKeyboard(app);
+    if (app.windowIds().length > 0) await closeWindowFromKeyboard(app);
   }
 });
 
@@ -448,8 +483,7 @@ test("RTL mirrors scrubber paging buttons", async () => {
   await app.waitFor("1 / 6");
   await app.hover("id:app-root");
   await showHud(app);
-  await closeBookFromKeyboard(app);
-  await app.waitFor("Recent");
+  await closeWindowFromKeyboard(app);
 });
 
 test("searches a text PDF through its embedded text layer", async () => {
@@ -490,8 +524,7 @@ test("searches a text PDF through its embedded text layer", async () => {
   await app.press("Done");
 
   await showHud(app);
-  await closeBookFromKeyboard(app);
-  await app.waitFor("Recent");
+  await closeWindowFromKeyboard(app);
 });
 
 test("opens a comic EPUB in the paged image reader with OPF metadata", async () => {
@@ -512,8 +545,7 @@ test("opens a comic EPUB in the paged image reader with OPF metadata", async () 
   await app.waitFor("Fixture Artist");
   await app.press("Done");
   await showHud(app);
-  await closeBookFromKeyboard(app);
-  await app.waitFor("Recent");
+  await closeWindowFromKeyboard(app);
 });
 
 test("reads a text EPUB natively with contents, find, bookmarks and themes", async () => {
@@ -580,8 +612,7 @@ test("reads a text EPUB natively with contents, find, bookmarks and themes", asy
   await app.press("Done");
 
   await showHud(app);
-  await closeBookFromKeyboard(app);
-  await app.waitFor("Recent");
+  await closeWindowFromKeyboard(app);
 });
 
 test("More actions opens the in-app menu with submenu, Escape ladder and actions", async () => {
@@ -595,6 +626,7 @@ test("More actions opens the in-app menu with submenu, Escape ladder and actions
   expect(app.shows("Rotate Left")).toBe(true);
   expect(app.shows("Filename Encoding")).toBe(true);
   expect(app.shows("Settings…")).toBe(true);
+  expect(app.shows("Close Book")).toBe(false);
 
   // Cascading encoding submenu lists the detected/checked choice.
   await app.press("Filename Encoding");
@@ -621,8 +653,7 @@ test("More actions opens the in-app menu with submenu, Escape ladder and actions
   await app.waitUntil(() => !app.shows("Book Info & Notes"));
 
   await showHud(app);
-  await closeBookFromKeyboard(app);
-  await app.waitFor("Recent");
+  await closeWindowFromKeyboard(app);
 });
 
 test("opens an LHA archive in natural page order", async () => {
@@ -636,8 +667,7 @@ test("opens an LHA archive in natural page order", async () => {
   await app.keyboard.press("end");
   await app.waitFor("2 / 2");
   await showHud(app);
-  await closeBookFromKeyboard(app);
-  await app.wait(400);
+  await closeWindowFromKeyboard(app);
 });
 
 test("auto layout pairs pages in wide windows and falls back to single in narrow ones", async () => {
@@ -673,8 +703,7 @@ test("auto layout pairs pages in wide windows and falls back to single in narrow
   } finally {
     await app.setViewport(1120, 840);
     await showHud(app);
-    await closeBookFromKeyboard(app);
-    await app.wait(400);
+    await closeWindowFromKeyboard(app);
   }
 });
 
@@ -721,15 +750,28 @@ test("text EPUB auto layout adapts pages per view to the window shape", async ()
   } finally {
     await app.setViewport(1120, 840);
     await showHud(app);
-    await closeBookFromKeyboard(app);
-    await app.wait(400);
+    await closeWindowFromKeyboard(app);
   }
 });
 
-/** Closes any open book in windowed mode with a single `escape`. */
-async function closeBookFromKeyboard(app: Awaited<ReturnType<typeof open>>) {
+/** Closes the focused window in windowed mode with a single `escape` and waits
+ * for the debounced session save to settle. */
+async function closeWindowFromKeyboard(app: Awaited<ReturnType<typeof open>>) {
+  const before = app.windowIds().length;
   await app.keyboard.press("escape");
-  await app.wait(400);
+  if (before > 0) await app.waitUntil(() => app.windowIds().length < before);
+  await app.wait(350);
+}
+
+/** Ensures a lightweight placeholder window is showing, closing any restored
+ * reader window first and opening a fresh placeholder. */
+async function showPlaceholder(app: Awaited<ReturnType<typeof open>>) {
+  await app.waitFor("id:app-root");
+  if (app.shows("id:reader-hud-tools")) {
+    await closeWindowFromKeyboard(app);
+    await app.keyboard.press("mod+n");
+  }
+  await app.waitFor("Open a comic to start reading");
 }
 
 test("reopens books from the previous session on launch", async () => {
@@ -748,16 +790,16 @@ test("reopens books from the previous session on launch", async () => {
     expect(second.shows("Open a comic to start reading")).toBe(false);
   } finally {
     // Leave a clean session for other tests.
-    if (second) {
-      await closeBookFromKeyboard(second);
-      await second.waitFor("Open a comic to start reading");
-      await second.wait(300);
+    if (second && second.windowIds().length > 0) {
+      await closeWindowFromKeyboard(second);
     }
-    await closeBookFromKeyboard(first);
+    if (first.windowIds().length > 0) {
+      await closeWindowFromKeyboard(first);
+    }
   }
 });
 
-test("edge hover reveals controls, keyboard hides them; Escape closes and Welcome keyboard reopens", async () => {
+test("edge hover reveals controls, keyboard hides them; Escape closes the window", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
   await app.waitFor("id:reader-hud-tools");
@@ -831,34 +873,41 @@ test("edge hover reveals controls, keyboard hides them; Escape closes and Welcom
   await app.waitUntil(() => !app.shows("id:thumbnail-overview"));
   await app.waitUntil(() => hudOpacity() === 0);
 
-  // A single Escape in windowed mode closes the book even after HUD changes.
+  // A single Escape in windowed mode closes the reader window directly.
   await app.keyboard.press("escape");
-  await app.waitFor("Open a comic to start reading");
+  await app.waitUntil(() => app.windowIds().length === 0);
 
-  // The welcome screen stays keyboard-operable: Return opens the selected recent book.
+  // New Window opens a placeholder with Recent books; Return opens the selection.
+  await app.keyboard.press("mod+n");
+  await app.waitFor("Open a comic to start reading");
   await app.waitFor("Recent");
   await app.keyboard.press("enter");
   await app.waitFor("id:reader-hud-tools");
   await app.waitFor("portrait");
-  await showHud(app);
-  await closeBookFromKeyboard(app);
-  await app.waitFor("Recent");
+  await closeWindowFromKeyboard(app);
+
+  // Escape on the placeholder window closes it too.
+  await app.keyboard.press("mod+n");
+  await app.waitFor("Open a comic to start reading");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.windowIds().length === 0);
+  await app.wait(350);
 });
 
 test("hidden title bar keeps a top drag strip without blocking controls", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   try {
-    await app.waitFor("id:app-root");
-    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
-    await app.waitFor("Open a comic to start reading");
+    await showPlaceholder(app);
+    const winId = app.windowIds()[0];
+    const windowWidth = () => app.window(winId).state()!.contentBounds.size.width;
 
-    // Welcome screen: the strip spans the top edge of the window.
-    const welcomeStrip = app.layout("id:window-drag-strip");
-    expect(welcomeStrip).not.toBeNull();
-    expect(welcomeStrip!.x).toBe(0);
-    expect(welcomeStrip!.y).toBe(0);
-    expect(welcomeStrip!.width).toBe(1120);
-    expect(welcomeStrip!.height).toBeGreaterThan(0);
+    // Placeholder window: the strip spans the top edge of the window.
+    const placeholderStrip = app.layout("id:window-drag-strip");
+    expect(placeholderStrip).not.toBeNull();
+    expect(placeholderStrip!.x).toBe(0);
+    expect(placeholderStrip!.y).toBe(0);
+    expect(placeholderStrip!.width).toBe(windowWidth());
+    expect(placeholderStrip!.height).toBeGreaterThan(0);
 
     await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
     await app.waitFor("id:reader-hud-tools");
@@ -866,7 +915,7 @@ test("hidden title bar keeps a top drag strip without blocking controls", async 
     const readerStrip = app.layout("id:window-drag-strip");
     expect(readerStrip).not.toBeNull();
     expect(readerStrip!.y).toBe(0);
-    expect(readerStrip!.width).toBe(1120);
+    expect(readerStrip!.width).toBe(windowWidth());
     expect(readerStrip!.height).toBeGreaterThan(0);
 
     // Capsules inside the strip's band sit above it and keep their presses.
@@ -882,10 +931,10 @@ test("hidden title bar keeps a top drag strip without blocking controls", async 
     const header = app.layout("id:thumbnail-header");
     expect(header).not.toBeNull();
     expect(header!.y).toBe(0);
-    expect(header!.width).toBe(1120);
+    expect(header!.width).toBe(windowWidth());
     await app.press("Done");
     await app.waitUntil(() => !app.shows("id:thumbnail-overview"));
   } finally {
-    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
+    if (app.windowIds().length > 0) await closeWindowFromKeyboard(app);
   }
 });
