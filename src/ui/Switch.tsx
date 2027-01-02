@@ -39,7 +39,7 @@ export function SwitchRow(props: {
           transitionDuration: 140,
           transitionTimingFunction: curves.standard,
         }}
-        thumbClass="group size-4 rounded-full bg-background shadow-sm checked:translate-x-4 checked:bg-primary-foreground active:scale-x-110"
+        thumbClass="group size-4 rounded-full bg-background shadow-sm checked:translate-x-4 checked:bg-primary-foreground"
         thumbStyle={{
           transitionProperty: "transform, background-color",
           transitionTimingFunction: "spring(520, 32)",

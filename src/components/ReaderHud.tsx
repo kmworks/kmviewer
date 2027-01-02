@@ -217,7 +217,6 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
         <HudGlassButton
           testID={`reader-hud-edge-${side}`}
           visible={r.hud.visible("sides")}
-          from={side}
           class="h-14 w-7 p-0.5"
           onMouseEnter={() => r.hud.hold("sides", `edge-${side}`, true)}
           onMouseLeave={() => r.hud.hold("sides", `edge-${side}`, false)}
@@ -274,8 +273,8 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
 
       <If when={preview()}>
         {(p) => (
-          // Outer view glides along the track; inner bubble plays the entrance
-          // (its motion owns opacity/transform, so the two never fight).
+          // Outer view glides along the track; inner bubble fades in
+          // (its motion owns opacity, so the two never fight).
           <View
             testID="scrubber-preview"
             style={{
@@ -291,7 +290,7 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
             }}
           >
             <View
-              style={enterMotion("bubble")}
+              style={enterMotion({ duration: motion.preview })}
               class="items-center gap-1 rounded-(--radius) border border-border bg-popover p-1.5 shadow-lg"
             >
               <View style={{ width: PREVIEW_W - 12, height: PREVIEW_H }} class="overflow-hidden rounded-[4px] bg-reader-canvas">
@@ -335,7 +334,7 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
       {/* Top-left capsule: contents / thumbnails and display. Sits beside the
           system's window controls, centered on the same line. */}
       <View style={{ position: "absolute", top: 10, left: titleBar().left + 10, pointerEvents: "box-none" }}>
-        <HudPill testID="reader-hud-nav" visible={r.hud.visible("top")} edge="top" {...pillHold("top", "nav")} class="p-1">
+        <HudPill testID="reader-hud-nav" visible={r.hud.visible("top")} {...pillHold("top", "nav")} class="p-1">
           {isEpub() ? (
             <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={openContents} />
           ) : r.isPdf() ? (
@@ -367,7 +366,7 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
           pointerEvents: "box-none",
         }}
       >
-        <HudPill visible={r.hud.visible("top")} edge="top" testID="reader-hud-tools" {...pillHold("top", "tools")} class="p-1">
+        <HudPill visible={r.hud.visible("top")} testID="reader-hud-tools" {...pillHold("top", "tools")} class="p-1">
           <If when={canFind()}>
             <IconButton icon="search" label="Find in book (⌘F)" tooltipPlacement="bottom" onPress={openFind} />
           </If>
@@ -401,7 +400,7 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
           />
         </HudPill>
         <If when={isEpub() || r.isPdf()}>
-          <HudGlassButton visible={r.hud.visible("top")} from="top" class="size-9 p-1" {...pillHold("top", "bookmark")}>
+          <HudGlassButton visible={r.hud.visible("top")} class="size-9 p-1" {...pillHold("top", "bookmark")}>
             <IconButton
               icon="bookmark"
               label="Add Bookmark"
@@ -432,7 +431,6 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
         <HudPill
           testID="reader-hud-scrubber"
           visible={r.hud.visible("bottom")}
-          edge="bottom"
           {...pillHold("bottom", "scrubber")}
           class="w-[480px] max-w-full p-1.5"
         >
@@ -483,11 +481,11 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
             onPress={() => (isEpub() ? epub().onOpenToc() : r.setGoToOpen(true))}
             style={{
               borderCurve: "continuous",
-              transitionProperty: "background-color, transform",
+              transitionProperty: "background-color",
               transitionDuration: motion.press,
               transitionTimingFunction: curves.standard,
             }}
-            class="h-7 min-w-[64px] items-center justify-center rounded-full px-2.5 hover:bg-accent active:scale-95 active:bg-accent/80"
+            class="h-7 min-w-[64px] items-center justify-center rounded-full px-2.5 hover:bg-accent active:bg-accent/80"
           >
             <Text class="text-xs font-medium text-popover-foreground" style={{ fontVariant: ["tabular-nums"] }}>
               {pageText()}
@@ -525,11 +523,10 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
                 top: 52,
                 left: titleBar().left + 10,
                 width: 332,
-                transformOrigin: "0% 0%",
                 glassEffect: "regular",
                 backdropFilter: "blur(24px)",
               },
-              enterMotion("popover"),
+              enterMotion({ duration: motion.popover }),
             ]}
             class="rounded-(--radius) border border-border bg-popover/80 shadow-lg"
             onPress={() => {}}

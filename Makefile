@@ -28,8 +28,8 @@ test: test-core
 
 test-macos:
 	python3 scripts/make_fixtures.py
-	nsh test --target macos App.test.tsx
-	nsh test --target macos tests/macos/selection.test.tsx
+	nsh test --target macos --headless App.test.tsx
+	nsh test --target macos --headless tests/macos/selection.test.tsx
 
 run:
 	nsh run --target macos

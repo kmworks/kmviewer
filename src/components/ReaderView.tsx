@@ -364,7 +364,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
                 glassEffect: "regular",
                 backdropFilter: "blur(20px)",
               },
-              enterMotion("bubble"),
+              enterMotion({ duration: motion.preview }),
             ]}
             class="flex-row items-center gap-1 border border-border/60 bg-popover/60 p-1 shadow-lg"
           >
@@ -378,7 +378,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       <If when={r.notice()}>
         <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
           <View
-            style={enterMotion("rise")}
+            style={enterMotion({ duration: motion.toast })}
             class="rounded-full border border-border/60 bg-popover/75 px-3.5 py-1.5 shadow-lg"
           >
             <Text class="text-xs text-popover-foreground">{r.notice()}</Text>
@@ -418,7 +418,7 @@ function ReadingIndicators() {
     <>
       <If when={quiet() && zoomed()}>
         <View
-          style={[{ position: "absolute" }, enterMotion("rise")]}
+          style={[{ position: "absolute" }, enterMotion({ duration: motion.toast })]}
           class={`${preferences().showProgressBar ? "bottom-3" : "bottom-2.5"} ${rtl() ? "left-4" : "right-4"}`}
         >
           <View
@@ -428,11 +428,11 @@ function ReadingIndicators() {
             onPress={r.resetZoom}
             style={{
               borderCurve: "continuous",
-              transitionProperty: "background-color, transform",
+              transitionProperty: "background-color",
               transitionDuration: motion.press,
               transitionTimingFunction: curves.standard,
             }}
-            class="rounded-full border border-border/60 bg-popover/70 px-2.5 py-0.5 hover:bg-accent active:scale-95"
+            class="rounded-full border border-border/60 bg-popover/70 px-2.5 py-0.5 hover:bg-accent active:bg-accent/80"
           >
             <Text class="text-[11px] font-medium text-popover-foreground" style={{ fontVariant: ["tabular-nums"] }}>
               {`${Math.round(r.zoom() * 100)}% · Reset`}

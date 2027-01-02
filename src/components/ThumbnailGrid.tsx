@@ -129,7 +129,7 @@ export function ThumbnailGrid() {
           bottom: 0,
           backdropFilter: "blur(24px)",
         },
-        enterMotion("sheet"),
+        enterMotion(),
       ]}
       class="bg-background/95"
       onLayout={(e) =>
@@ -253,11 +253,11 @@ function ThumbCell(props: {
         style={{
           width: CELL_W,
           height: THUMB_H,
-          transitionProperty: "border-color, transform",
+          transitionProperty: "border-color",
           transitionDuration: 140,
           transitionTimingFunction: curves.out,
         }}
-        class={`items-center justify-center overflow-hidden rounded-[6px] border-2 bg-reader-canvas hover:scale-[1.03] active:scale-[0.97] ${
+        class={`items-center justify-center overflow-hidden rounded-[6px] border-2 bg-reader-canvas ${
           highlight() ? "border-primary" : "border-border hover:border-muted-foreground"
         }`}
       >

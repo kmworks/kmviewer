@@ -30,29 +30,30 @@ KMViewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/
 
 ## Motion Inventory
 
-Shared primitives live in `src/ui/Motion.ts` and `src/ui/tokens.ts`: `enterMotion(preset)` plays a native mount entrance (`fade`, `rise`, `drop`, `popover`, `sheet`, `bubble`; `popover` and `bubble` run on `popoverSpring`, the rest on `curves.out`), and `animatePresence()` fades views in and out natively via `LayoutAnimation` when overlays mount or unmount. Because `enterMotion` binds `opacity` and `transform` inline, views that also scale on hover/press/drag place it on a wrapper view. All native transitions and motions honor the system reduced-motion setting.
+Motion follows native desktop conventions: screens render immediately, chrome and overlays fade in place, and controls give feedback through color and opacity washes — never through mount choreography, edge slides, hover lifts or press scales. Shared primitives live in `src/ui/Motion.ts` and `src/ui/tokens.ts`: `enterMotion()` plays an opacity-only mount fade, and `animatePresence()` fades views in and out natively via `LayoutAnimation` when overlays mount or unmount. All native transitions and motions honor the system reduced-motion setting.
 
 | State change | Tool | Token / Curve |
 | --- | --- | --- |
-| Welcome ↔ Reader (open book) | `animatePresence` cross-fade | 220ms in / 140ms out |
-| Welcome screen hero, Recent section and cards | staggered `enterMotion("rise")` (cards cap their delay after the 7th) | `motion.welcome` (260ms) + `motion.stagger` (32ms), `curves.out` |
-| Recent card hover / keyboard selection / press | border, background, opacity, lift (`hover:-translate-y-0.5`) and `active:scale-[0.97]` | 140ms `curves.out` |
-| Drag-to-open highlight on welcome screen | border + background + 1.01× zone scale, 1.12× icon badge | 160–200ms `curves.out` |
-| HUD zone show / hide (glass pills, circle buttons & scrims) | per-zone opacity + 8pt translate transition (vertical for top/bottom chrome, horizontal for edge chevrons) | `motion.hud` (180ms `curves.out`) |
-| Button / icon-button / page-counter hover & press | `hover:` wash + `active:scale-[0.96]` | `motion.press` (100ms `curves.standard`) |
-| Switch toggle | track color fade + thumb slide with `active:scale-x-110` stretch | 140ms `curves.standard` / `spring(520, 32)` |
-| Segmented control & Settings sidebar selection | background, label color and `active:scale-[0.97]` | `motion.press` (`curves.standard`) |
-| Tooltip show / hide | `startingClass` / `endingClass` opacity + 95% scale | 100ms ease-out |
-| Display popover / Find bar | `enterMotion("popover")` (fade, −6pt drop, 97% scale from trigger edge) + `animatePresence` exit | `motion.popover` (200ms) / `popoverSpring` |
-| More (`⋯`) action menu (`src/ui/Menu.tsx`) | `nsh/base` `Menu` `popupStartingClass` / `popupEndingClass` (fade, −4pt drop, 97% scale); item hover/focus wash | `motion.popover` (200ms `curves.out`) / `motion.press` |
-| Scrubber thumbnail preview | `enterMotion("bubble")` on appear; outer `translateX` glides along the track; `animatePresence` on leave | `motion.preview` (100ms) / `motion.glide` (110ms) |
-| Thumbnail overview & EPUB Contents sheet | `enterMotion("sheet")` (fade + 98.5% scale) + `animatePresence` exit; tab switches cross-fade | `motion.overlay` (160ms) |
-| Thumbnail cells, background & EPUB theme swatches | border color, `hover:scale-[1.03]`, `active:scale-[0.97]`; hidden-page dim fades | 140ms `curves.out` / `motion.toast` |
-| Settings & Contents tab switches | `animatePresence` content cross-fade | `motion.overlay` (160ms) |
-| Quiet zoom reset pill | `enterMotion("rise")` on appear; bottom progress bar `scaleX` animates | `motion.toast` (180ms) / `motion.hud` |
-| Status notice, text-selection pill, app overlays | `enterMotion("rise" / "bubble" / "drop")` on appear; notice fades out via `animatePresence` | `motion.toast` / `motion.popover` |
-| EPUB footnote bubble & link hover preview (0.4 s rest) | anchored `<Overlay>` (`top`, flips to `bottom` near edges), `enterMotion("bubble")` | `motion.popover` |
-| EPUB illustration viewer | full-window blurred `<Overlay>`, `enterMotion("fade")` + `animatePresence` exit | `motion.overlay` (160ms) |
+| Welcome screen (hero, Recent section, cards) | renders immediately, no entrance motion | none |
+| Welcome → Reader (open book) | instant swap (no cross-fade, so the two screens never overlap) | none |
+| Recent card hover / keyboard selection / press | border, background and opacity wash | 140ms `curves.out` |
+| Drag-to-open highlight on welcome screen | border + background tint | 160ms `curves.out` |
+| HUD zone show / hide (glass pills, circle buttons & scrims) | per-zone opacity fade in place | `motion.hud` (180ms `curves.out`) |
+| Button / icon-button / page-counter hover & press | `hover:` / `active:` color & opacity wash | `motion.press` (100ms `curves.standard`) |
+| Switch toggle | track color fade + thumb slide | 140ms `curves.standard` / `spring(520, 32)` |
+| Segmented control & Settings sidebar selection | background and label color | `motion.press` (`curves.standard`) |
+| Slider thumb | focus ring only (no hover/drag growth) | none |
+| Tooltip show / hide | instant, like native tooltips | none |
+| Display popover / Find bar | `enterMotion()` opacity fade + `animatePresence` exit | `motion.popover` (200ms) / `motion.overlay` |
+| More (`⋯`) action menu (`src/ui/Menu.tsx`) | `nsh/base` `Menu` opens and closes instantly; item hover/focus wash | `motion.press` |
+| Scrubber thumbnail preview | `enterMotion()` fade on appear; outer `translateX` glides along the track; `animatePresence` on leave | `motion.preview` (100ms) / `motion.glide` (110ms) |
+| Thumbnail overview & EPUB Contents sheet | `enterMotion()` fade + `animatePresence` exit | `motion.overlay` (160ms) |
+| Thumbnail cells & EPUB theme swatches | border color; hidden-page dim fades | 140ms `curves.out` / `motion.toast` |
+| Settings & Contents tab switches | instant swap (no cross-fade, so two tabs never overlap) | none |
+| Quiet zoom reset pill | `enterMotion()` fade on appear; bottom progress bar `scaleX` animates | `motion.toast` (180ms) / `motion.hud` |
+| Status notice, text-selection pill, app overlays | `enterMotion()` fade on appear; notice fades out via `animatePresence` | `motion.toast` / `motion.preview` / `motion.overlay` |
+| EPUB footnote bubble & link hover preview (0.4 s rest) | anchored `<Overlay>` (`top`, flips to `bottom` near edges), `enterMotion()` fade | `motion.popover` |
+| EPUB illustration viewer | full-window blurred `<Overlay>`, `enterMotion()` fade + `animatePresence` exit | `motion.overlay` (160ms) |
 | Invalid password / page number | `shake` attention motion on the field | `motions.shake` |
 | Reader backdrop & EPUB theme color | `background-color` transition; blurred backdrop image cross-fades | `motion.backdrop` (240ms `curves.standard`) |
 | Live Text highlight match ↔ selected | `background-color` transition | `motion.press` |

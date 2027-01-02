@@ -5,7 +5,7 @@ import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/Button";
-import { animatePresence, enterMotion } from "../ui/Motion";
+import { enterMotion } from "../ui/Motion";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { curves, motion, sizes } from "../ui/tokens";
 import { WindowDragStrip } from "../ui/WindowDragStrip";
@@ -78,7 +78,6 @@ export function EpubContentsSheet() {
   ];
   const switchTab = (t: Tab) => {
     if (untracked(tab) === t) return;
-    animatePresence();
     selected.set(0);
     tab.set(t);
   };
@@ -119,7 +118,7 @@ export function EpubContentsSheet() {
           paddingLeft: Math.max(24, titleBar().left + 12),
           paddingRight: Math.max(24, titleBar().right + 12),
         },
-        enterMotion("sheet"),
+        enterMotion(),
       ]}
       class="items-center bg-background/95"
     >

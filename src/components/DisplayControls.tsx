@@ -20,7 +20,7 @@ import { curves, type IconName, sizes } from "../ui/tokens";
 import { FontPickerDialog } from "./FontPickerDialog";
 
 const swatchTransition = {
-  transitionProperty: "border-color, transform",
+  transitionProperty: "border-color",
   transitionDuration: 140,
   transitionTimingFunction: curves.out,
 } as const;
@@ -129,8 +129,8 @@ export function ReaderThemePicker() {
               accessibilityState={{ selected: active() }}
               onPress={() => updatePreferences({ readerTheme: t().value })}
               style={{ backgroundColor: theme().paper, borderCurve: "continuous", ...swatchTransition }}
-              class={`flex-1 items-center gap-0.5 rounded-(--radius) border-2 py-1.5 hover:scale-[1.03] active:scale-95 ${
-                active() ? "border-primary" : "border-border"
+              class={`flex-1 items-center gap-0.5 rounded-(--radius) border-2 py-1.5 ${
+                active() ? "border-primary" : "border-border hover:border-muted-foreground"
               }`}
             >
               <Text class="text-sm font-semibold" style={{ color: theme().ink }}>
