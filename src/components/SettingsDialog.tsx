@@ -11,7 +11,8 @@ import {
   AppearanceControls,
   ComicDisplayControls,
   ContinuousScrollControls,
-  EpubDisplayControls,
+  EpubLayoutControls,
+  EpubTypographyControls,
   PageTransitionControls,
   PreloadControls,
   SettingRow,
@@ -150,6 +151,13 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
               </SettingSection>
               <SettingSection title="Appearance" icon="palette">
                 <SwitchRow
+                  label="Blurred backdrop"
+                  icon="image"
+                  description="Fill the background with a blurred, dimmed copy of the current page."
+                  checked={prefs().blurredBackground}
+                  onChange={(blurredBackground) => updatePreferences({ blurredBackground })}
+                />
+                <SwitchRow
                   label="Show page number while reading"
                   icon="hash"
                   description="Displays a quiet page number badge at the bottom outer corner of each page."
@@ -227,11 +235,14 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
             </>
           ) : (
             <>
-              <SettingSection title="Typography & Theme" icon="type">
+              <SettingSection title="Layout" icon="sliders">
+                <EpubLayoutControls scope="settings" />
+              </SettingSection>
+              <SettingSection title="Typography" icon="type">
                 <Text class="text-[11px] text-muted-foreground">
                   Applies to text EPUBs. Comic EPUBs open in the paged image reader.
                 </Text>
-                <EpubDisplayControls />
+                <EpubTypographyControls />
               </SettingSection>
             </>
           )}

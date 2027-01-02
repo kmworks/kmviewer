@@ -294,6 +294,11 @@ test("settings dialog edits preferences and resets to defaults", async () => {
   await app.press("Sepia theme");
   await app.press("Comics & PDF");
   await app.press("Constrain scaling to original resolution");
+  // Page transition and Color scheme are not duplicated across Settings tabs.
+  expect(app.count("text:Page transition")).toBe(1);
+  expect(app.count("text:Color scheme")).toBe(0);
+  await app.press("Books (EPUB)");
+  expect(app.count("text:Color scheme")).toBe(0);
   await app.press("Reset to Defaults");
   await app.press("Done");
   await app.waitFor("Open a comic to start reading");

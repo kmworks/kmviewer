@@ -26,22 +26,22 @@ const swatchTransition = {
 } as const;
 
 const DIRECTIONS: readonly SegmentOption<ReadingDirection>[] = [
-  { value: "rtl", label: "Right to Left", icon: "arrowLeftRight" },
-  { value: "ltr", label: "Left to Right", icon: "arrowRightLeft" },
+  { value: "rtl", label: "Right to Left" },
+  { value: "ltr", label: "Left to Right" },
 ];
 
 const LAYOUTS: readonly SegmentOption<LayoutMode>[] = [
-  { value: "single", label: "Single", icon: "file" },
-  { value: "auto", label: "Auto", icon: "sparkles" },
-  { value: "double", label: "Double", icon: "columns" },
-  { value: "continuous", label: "Scroll", icon: "scrollText" },
+  { value: "single", label: "Single" },
+  { value: "auto", label: "Auto" },
+  { value: "double", label: "Double" },
+  { value: "continuous", label: "Scroll" },
 ];
 
 const FITS: readonly SegmentOption<FitMode>[] = [
-  { value: "page", label: "Page", icon: "fit" },
-  { value: "width", label: "Width", icon: "moveHorizontal" },
-  { value: "height", label: "Height", icon: "arrowUpDown" },
-  { value: "original", label: "Original", icon: "image" },
+  { value: "page", label: "Page" },
+  { value: "width", label: "Width" },
+  { value: "height", label: "Height" },
+  { value: "original", label: "Original" },
 ];
 
 const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
@@ -53,20 +53,20 @@ const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
 ];
 
 const PRELOAD_PROFILES: readonly SegmentOption<PreloadProfile>[] = [
-  { value: "lowMemory", label: "Low Memory", icon: "minimize" },
-  { value: "balanced", label: "Balanced", icon: "gauge" },
-  { value: "fastTurns", label: "Fast Turns", icon: "zap" },
+  { value: "lowMemory", label: "Low Memory" },
+  { value: "balanced", label: "Balanced" },
+  { value: "fastTurns", label: "Fast Turns" },
 ];
 
 const FLOWS: readonly SegmentOption<"paged" | "scroll">[] = [
-  { value: "paged", label: "Paged", icon: "bookOpen" },
-  { value: "scroll", label: "Scroll", icon: "scrollText" },
+  { value: "paged", label: "Paged" },
+  { value: "scroll", label: "Scroll" },
 ];
 
 const COLUMNS: readonly SegmentOption<"single" | "auto" | "double">[] = [
-  { value: "single", label: "Single", icon: "file", accessibilityLabel: "Single page per view" },
-  { value: "auto", label: "Auto", icon: "sparkles", accessibilityLabel: "Auto pages per view" },
-  { value: "double", label: "Double", icon: "columns", accessibilityLabel: "Double page per view" },
+  { value: "single", label: "Single", accessibilityLabel: "Single page per view" },
+  { value: "auto", label: "Auto", accessibilityLabel: "Auto pages per view" },
+  { value: "double", label: "Double", accessibilityLabel: "Double page per view" },
 ];
 
 const ALIGNS: readonly SegmentOption<"auto" | "left" | "justify">[] = [
@@ -154,7 +154,7 @@ export function ReaderThemePicker() {
 export function AppearanceControls() {
   return (
     <>
-      <SettingRow label="Color scheme" icon="sun">
+      <SettingRow label="Color scheme">
         <ColorSchemeControl />
       </SettingRow>
       <SettingRow label="Theme" icon="palette">
@@ -334,7 +334,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           onChange={(direction) => update({ direction })}
         />
       </SettingRow>
-      <If when={current().layout !== "continuous"}>
+      <If when={isBook() && current().layout !== "continuous"}>
         <SettingRow label="Page transition" icon="layers">
           <SegmentedControl
             accessibilityLabel="Page transition"
@@ -366,7 +366,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
       </If>
       <SwitchRow
         label="Cover stands alone"
-        icon="bookOpen"
+        icon="file"
         description={isBook() ? undefined : "Show the first page by itself in Auto and Double Page modes."}
         checked={current().coverAlone}
         disabled={!isDual()}
@@ -381,40 +381,32 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           </View>
         </SettingRow>
       </If>
-      <AppearanceControls />
-      <SwitchRow
-        label="Blurred backdrop"
-        icon="image"
-        checked={preferences().blurredBackground}
-        onChange={(blurredBackground) => updatePreferences({ blurredBackground })}
-      />
+      <If when={isBook()}>
+        <AppearanceControls />
+        <SwitchRow
+          label="Blurred backdrop"
+          icon="image"
+          checked={preferences().blurredBackground}
+          onChange={(blurredBackground) => updatePreferences({ blurredBackground })}
+        />
+      </If>
     </View>
   );
 }
 
-/** Typography and theme controls for text EPUBs (shared by HUD popover and Settings). */
-export function EpubDisplayControls() {
+/** Flow, spread columns and page-turn transition for text EPUBs. In the HUD
+ * popover (`"popover"`) edits the open EPUB; in Settings (`"settings"`) edits
+ * the defaults for newly opened books. */
+export function EpubLayoutControls(props: { scope: "popover" | "settings" }) {
   const r = useReader();
-  const prefs = () => preferences();
-  const bookLayout = () => (r.isEpub() ? r.settings().layout : null);
+  const bookLayout = () => (props.scope === "popover" && r.isEpub() ? r.settings().layout : null);
   const layout = (): LayoutMode => bookLayout() ?? defaultSettings().layout;
   const setLayout = (mode: LayoutMode) =>
     bookLayout() !== null ? r.updateSettings({ layout: mode }) : updateDefaultSettings({ layout: mode });
-  const set = (patch: Partial<AppPreferences>) => updatePreferences(patch);
-  const fontPickerOpen = signal(false);
-  const quickFonts: readonly SegmentOption<string>[] = [
-    { value: "", label: "Publisher" },
-    { value: "serif", label: "Literata" },
-    { value: "sans", label: "Inter" },
-  ];
-  const isQuick = () => quickFonts.some((f) => f.value === prefs().epubFontFamily);
-  const size = () => Math.round(prefs().epubFontSize * 100);
-  const lineHeight = () => prefs().epubLineHeight;
 
   return (
     <View class="gap-3.5">
-      <AppearanceControls />
-      <SettingRow label="Flow" icon="bookOpen">
+      <SettingRow label="Flow" icon="scrollText">
         <SegmentedControl
           accessibilityLabel="Reading flow"
           value={layout() === "continuous" ? "scroll" : "paged"}
@@ -434,6 +426,26 @@ export function EpubDisplayControls() {
       <If when={layout() !== "continuous"}>
         <PageTransitionControls />
       </If>
+    </View>
+  );
+}
+
+/** Font family, size, line height, margins and alignment for text EPUBs. */
+export function EpubTypographyControls() {
+  const prefs = () => preferences();
+  const set = (patch: Partial<AppPreferences>) => updatePreferences(patch);
+  const fontPickerOpen = signal(false);
+  const quickFonts: readonly SegmentOption<string>[] = [
+    { value: "", label: "Publisher" },
+    { value: "serif", label: "Literata" },
+    { value: "sans", label: "Inter" },
+  ];
+  const isQuick = () => quickFonts.some((f) => f.value === prefs().epubFontFamily);
+  const size = () => Math.round(prefs().epubFontSize * 100);
+  const lineHeight = () => prefs().epubLineHeight;
+
+  return (
+    <View class="gap-3.5">
       <Stepper
         label="Font size"
         icon="type"
@@ -496,6 +508,17 @@ export function EpubDisplayControls() {
         />
       </SettingRow>
       <FontPickerDialog open={fontPickerOpen()} onOpenChange={fontPickerOpen.set} />
+    </View>
+  );
+}
+
+/** Full theme, layout and typography controls for the in-reader EPUB Display popover. */
+export function EpubDisplayControls() {
+  return (
+    <View class="gap-3.5">
+      <AppearanceControls />
+      <EpubLayoutControls scope="popover" />
+      <EpubTypographyControls />
     </View>
   );
 }
