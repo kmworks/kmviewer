@@ -60,6 +60,8 @@ function iconTint(variant: ButtonVariant): string {
 export function Button(props: {
   label: string;
   icon?: IconName;
+  /** Fills the icon glyph with its tint (e.g. an active bookmark). */
+  iconFilled?: boolean;
   variant?: ButtonVariant;
   size?: ButtonSize;
   disabled?: boolean;
@@ -79,7 +81,7 @@ export function Button(props: {
       class={`${containerClasses[variant()]} ${sizeClasses[size()]} ${props.class ?? ""}`}
       style={transition}
     >
-      {props.icon ? <Icon name={props.icon} size={sizes.iconSm} tint={iconTint(variant())} /> : null}
+      {props.icon ? <Icon name={props.icon} size={sizes.iconSm} tint={iconTint(variant())} filled={props.iconFilled} /> : null}
       <Text class={labelClass(variant())}>{props.label}</Text>
     </BaseButton>
   );
@@ -88,6 +90,8 @@ export function Button(props: {
 /** Icon-only button with an accessible name and desktop tooltip. */
 export function IconButton(props: {
   icon: IconName;
+  /** Fills the icon glyph with its tint (e.g. an active bookmark). */
+  iconFilled?: boolean;
   label: string;
   variant?: ButtonVariant;
   iconSize?: number;
@@ -127,7 +131,7 @@ export function IconButton(props: {
       class={`${props.boxClass ?? "size-7"} items-center justify-center ${containerClasses[variant()]} ${props.class ?? ""}`}
       style={transition}
     >
-      <Icon name={props.icon} size={props.iconSize ?? sizes.iconSm} tint={iconTint(variant())} />
+      <Icon name={props.icon} size={props.iconSize ?? sizes.iconSm} tint={iconTint(variant())} filled={props.iconFilled} />
     </BaseButton>
   );
 }
