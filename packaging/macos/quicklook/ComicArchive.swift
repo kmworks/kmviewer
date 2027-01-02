@@ -1,6 +1,7 @@
 import AppKit
 import Compression
 import Foundation
+import ImageIO
 import PDFKit
 
 /// Minimal reader for Quick Look previews and thumbnails: CBZ/ZIP (stored and
@@ -21,6 +22,12 @@ final class ComicArchive {
 
     private let backend: Backend
     private let names: [String]
+
+    /// File name and uncompressed size of one page, for the preview info bar.
+    struct PageDetails {
+        let name: String
+        let byteSize: Int?
+    }
 
     var pageCount: Int {
         switch backend {
@@ -76,6 +83,31 @@ final class ComicArchive {
         return nil
     }
 
+    func pageDetails(at index: Int) -> PageDetails? {
+        guard index >= 0 && index < pageCount else { return nil }
+        let name = (names[index] as NSString).lastPathComponent
+        switch backend {
+        case .zip(_, let entries):
+            return PageDetails(name: name, byteSize: entries[index].size)
+        case .tar(_, let entries):
+            return PageDetails(name: name, byteSize: entries[index].size)
+        case .pdf:
+            return PageDetails(name: name, byteSize: nil)
+        case .folder(let root, let urls):
+            let accessing = root.startAccessingSecurityScopedResource()
+            defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+            let size = (try? urls[index].resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+            return PageDetails(name: name, byteSize: size)
+        case .image(let url):
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+            return PageDetails(name: name, byteSize: size)
+        }
+    }
+
+    /// Decoded page whose `size` is its pixel dimensions (1pt per pixel), so
+    /// the preview can both fit it and report its resolution.
     func pageImage(at index: Int, maxPixelSize: CGFloat? = nil) -> NSImage? {
         guard index >= 0 && index < pageCount else { return nil }
         switch backend {
@@ -93,29 +125,65 @@ final class ComicArchive {
             if let ctx = NSGraphicsContext.current?.cgContext {
                 ctx.saveGState()
                 ctx.scaleBy(x: scale, y: scale)
+                ctx.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
                 page.draw(with: .mediaBox, to: ctx)
                 ctx.restoreGState()
             }
             image.unlockFocus()
             return image
         case .image(let url):
-            return NSImage(contentsOf: url)
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            return ComicArchive.decodeImage(at: url, maxPixelSize: maxPixelSize) ?? NSImage(contentsOf: url)
         case .folder(let root, let urls):
             let accessing = root.startAccessingSecurityScopedResource()
             defer { if accessing { root.stopAccessingSecurityScopedResource() } }
-            return NSImage(contentsOf: urls[index])
+            return ComicArchive.decodeImage(at: urls[index], maxPixelSize: maxPixelSize) ?? NSImage(contentsOf: urls[index])
         case .zip(let data, let entries):
             let e = entries[index]
             guard let bytes = ComicArchive.zipExtract(data, e) else { return nil }
-            return NSImage(data: bytes)
+            return ComicArchive.decodeImage(data: bytes, maxPixelSize: maxPixelSize) ?? NSImage(data: bytes)
         case .tar(let data, let entries):
             let e = entries[index]
             let slice = data.subdata(in: e.offset..<(e.offset + e.size))
-            return NSImage(data: slice)
+            return ComicArchive.decodeImage(data: slice, maxPixelSize: maxPixelSize) ?? NSImage(data: slice)
         }
     }
 
     // MARK: - Helpers
+
+    private static func decodeImage(at url: URL, maxPixelSize: CGFloat?) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return decodeImage(source: source, maxPixelSize: maxPixelSize)
+    }
+
+    private static func decodeImage(data: Data, maxPixelSize: CGFloat?) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return decodeImage(source: source, maxPixelSize: maxPixelSize)
+    }
+
+    /// ImageIO downsampling respects `maxPixelSize` without upscaling and
+    /// bakes in EXIF orientation; `NSImage(data:)` decodes full size and
+    /// reports DPI-scaled points, which made high-DPI scans lay out oversized.
+    private static func decodeImage(source: CGImageSource, maxPixelSize: CGFloat?) -> NSImage? {
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let rawW = props?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let rawH = props?[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let orientation = props?[kCGImagePropertyOrientation] as? Int ?? 1
+        let rotated = (5...8).contains(orientation)
+        let longEdge = max(rotated ? rawH : rawW, rotated ? rawW : rawH)
+        let limit = max(1, Int((maxPixelSize ?? CGFloat(longEdge)).rounded(.up)))
+        let cap = longEdge > 0 ? min(limit, longEdge) : limit
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: cap,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
 
     static func isImageEntry(_ name: String) -> Bool {
         let normalized = name.replacingOccurrences(of: "\\", with: "/")
