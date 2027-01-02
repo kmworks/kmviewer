@@ -1,12 +1,14 @@
 import { type JSX, platform, Text, token, View } from "nsh";
 import {
+  ContextMenu as BaseContextMenu,
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
   MenuSeparator as BaseMenuSeparator,
   Submenu as BaseSubmenu,
 } from "nsh/base";
+import { Menu as NativeMenu, type MenuItem as NativeMenuItem } from "nsh/desktop";
 import { Icon } from "./Icon";
-import { curves, type IconName, motion, sizes } from "./tokens";
+import { curves, type IconName, iconSvgUri, motion, sizes } from "./tokens";
 
 /** One row (or group divider) of an `ActionMenu`. */
 export type MenuEntry =
@@ -167,6 +169,51 @@ function renderEntries(entries: readonly MenuEntry[]): JSX.Element[] {
   });
 }
 
+// Desktop `nsh/base` popups draw in their own transparent popup window, so
+// `backdropFilter` has no reader content behind it on Windows (and is not
+// implemented on Linux). macOS keeps Liquid Glass over `popover/75`; Windows
+// uses the system's host backdrop blur under `popover/95` so rows stay legible
+// even where blur is unavailable; Linux uses an opaque `popover` fill.
+const popupSurfaceClass = `min-w-[216px] rounded-(--radius) border border-border p-1 shadow-lg ${
+  platform.os === "macos" ? "bg-popover/75" : platform.os === "windows" ? "bg-popover/95" : "bg-popover"
+}`;
+
+const popupSurfaceStyle =
+  platform.os === "macos"
+    ? {
+        glassEffect: "regular" as const,
+        backdropFilter: "blur(24px)",
+      }
+    : undefined;
+
+const popupWindowsProps =
+  platform.os === "windows" ? { backdrop: { material: "blur" as const } } : undefined;
+
+/** Converts `MenuEntry` rows into `nsh/desktop` native menu items. */
+export function toNativeMenuItems(entries: readonly MenuEntry[]): NativeMenuItem[] {
+  return entries.map((entry): NativeMenuItem => {
+    if (entry.type === "separator") return { type: "separator" };
+    const icon = entry.icon ? iconSvgUri(entry.icon) : undefined;
+    if (entry.items) {
+      return {
+        label: entry.label,
+        icon,
+        disabled: entry.disabled,
+        submenu: toNativeMenuItems(entry.items),
+      };
+    }
+    return {
+      label: entry.label,
+      icon,
+      shortcut: entry.shortcut,
+      checked: entry.checked,
+      disabled: entry.disabled,
+      destructive: entry.destructive,
+      onSelect: entry.onSelect,
+    };
+  });
+}
+
 /** In-app popup menu built on `nsh/base`'s `Menu`, styled like the reader's
  * popovers so toolbar menus match the app instead of the OS menu chrome. */
 export function ActionMenu(props: {
@@ -190,13 +237,46 @@ export function ActionMenu(props: {
       offset={8}
       margin={12}
       trigger={props.trigger}
-      popupClass="min-w-[216px] rounded-(--radius) border border-border bg-popover/75 p-1 shadow-lg"
-      popupStyle={{
-        glassEffect: "regular",
-        backdropFilter: "blur(24px)",
-      }}
+      popupClass={popupSurfaceClass}
+      popupStyle={popupSurfaceStyle}
+      popupWindows={popupWindowsProps}
     >
       {renderEntries(props.items())}
     </BaseMenu>
+  );
+}
+
+/** Right-click context menu around `trigger`. On Windows, where Win32's
+ * native popup menu renders short menus cramped and unstyled, it draws the
+ * same surface and rows as `ActionMenu` via `nsh/base`'s `ContextMenu`; on
+ * macOS and Linux it opens the platform's native menu. */
+export function ContextActionMenu(props: {
+  trigger: JSX.Element;
+  /** Read on each opening so items reflect current state. */
+  items: () => readonly MenuEntry[];
+  class?: string;
+}) {
+  if (platform.os === "windows") {
+    return (
+      <BaseContextMenu
+        class={props.class}
+        presentation="popover"
+        margin={12}
+        trigger={props.trigger}
+        popupClass={popupSurfaceClass}
+        popupStyle={popupSurfaceStyle}
+        popupWindows={popupWindowsProps}
+      >
+        {renderEntries(props.items())}
+      </BaseContextMenu>
+    );
+  }
+  return (
+    <View
+      class={props.class}
+      onContextMenu={(e) => void NativeMenu.popup(toNativeMenuItems(props.items()), e.pagePosition)}
+    >
+      {props.trigger}
+    </View>
   );
 }

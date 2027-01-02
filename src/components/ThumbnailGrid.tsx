@@ -1,10 +1,11 @@
 import { computed, effect, keymap, linkedSignal, Scroll, type ScrollRef, signal, Text, token, untracked, View } from "nsh";
-import { Menu, titleBar } from "nsh/desktop";
+import { titleBar } from "nsh/desktop";
 import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { ContextActionMenu, type MenuEntry } from "../ui/Menu";
 import { enterMotion } from "../ui/Motion";
-import { curves, iconSvgUri, motion, sizes } from "../ui/tokens";
+import { curves, motion, sizes } from "../ui/tokens";
 import { useWindowDraggable } from "../ui/WindowDragStrip";
 import { PageImage } from "./PageImage";
 
@@ -85,26 +86,26 @@ export function ThumbnailGrid() {
     );
   });
 
-  const cellMenu = (index: number): Parameters<typeof Menu.popup>[0] => {
+  const cellMenu = (index: number): MenuEntry[] => {
     const hidden = r.hiddenPageSet().has(index);
     return [
-      { label: "Go to Page", icon: iconSvgUri("hash"), onSelect: () => openPage(index) },
+      { label: "Go to Page", icon: "hash", onSelect: () => openPage(index) },
       { type: "separator" },
       {
         label: "Export Page…",
-        icon: iconSvgUri("download"),
+        icon: "download",
         onSelect: () => {
           r.setThumbnailsOpen(false);
           void r.exportPage(index);
         },
       },
-      { label: "Copy Page Image", icon: iconSvgUri("copy"), onSelect: () => void r.copyPageImage(index) },
+      { label: "Copy Page Image", icon: "copy", onSelect: () => void r.copyPageImage(index) },
       { type: "separator" },
       hidden
-        ? { label: "Unhide Page", icon: iconSvgUri("eye"), onSelect: () => r.unhidePage(index) }
+        ? { label: "Unhide Page", icon: "eye", onSelect: () => r.unhidePage(index) }
         : {
             label: "Hide Page",
-            icon: iconSvgUri("eyeOff"),
+            icon: "eyeOff",
             disabled: count() - r.hiddenPageSet().size <= 1,
             onSelect: () => r.hidePages([index]),
           },
@@ -213,7 +214,7 @@ export function ThumbnailGrid() {
                 hidden={r.hiddenPageSet().has(index())}
                 rotation={r.settings().rotation}
                 onOpen={() => openPage(index())}
-                onMenu={(pos) => void Menu.popup(cellMenu(index()), pos)}
+                menuItems={() => cellMenu(index())}
               />
             )}
           </Each>
@@ -236,57 +237,62 @@ function ThumbCell(props: {
   hidden: boolean;
   rotation: number;
   onOpen: () => void;
-  onMenu: (pos: { x: number; y: number }) => void;
+  menuItems: () => readonly MenuEntry[];
 }) {
   const highlight = () => props.current || props.selected;
   return (
-    <View
-      role="button"
-      accessibilityLabel={`Page ${props.index + 1}${props.hidden ? ", hidden" : ""}${props.current ? ", current" : ""}`}
-      accessibilityState={{ selected: props.current }}
-      onPress={props.onOpen}
-      onContextMenu={(e) => props.onMenu(e.pagePosition)}
-      style={{ width: CELL_W, height: CELL_H }}
-      class="items-center gap-1.5"
-    >
-      <View
-        style={{
-          width: CELL_W,
-          height: THUMB_H,
-          transitionProperty: "border-color",
-          transitionDuration: 140,
-          transitionTimingFunction: curves.out,
-        }}
-        class={`items-center justify-center overflow-hidden rounded-[6px] border-2 bg-reader-canvas ${
-          highlight() ? "border-primary" : "border-border hover:border-muted-foreground"
-        }`}
-      >
+    <ContextActionMenu
+      class="self-start"
+      items={props.menuItems}
+      trigger={
         <View
-          class="size-full items-center justify-center"
-          style={{
-            opacity: props.hidden ? 0.3 : 1,
-            transitionProperty: "opacity",
-            transitionDuration: motion.toast,
-            transitionTimingFunction: curves.standard,
-          }}
+          role="button"
+          accessibilityLabel={`Page ${props.index + 1}${props.hidden ? ", hidden" : ""}${props.current ? ", current" : ""}`}
+          accessibilityState={{ selected: props.current }}
+          onPress={props.onOpen}
+          style={{ width: CELL_W, height: CELL_H }}
+          class="items-center gap-1.5"
         >
-          <PageImage index={props.index} rotation={props.rotation} fade={false} class="size-full" />
-        </View>
-        <If when={props.hidden}>
           <View
-            style={{ position: "absolute", top: 6, right: 6 }}
-            class="size-6 items-center justify-center rounded-full bg-reader-hud/90"
+            style={{
+              width: CELL_W,
+              height: THUMB_H,
+              transitionProperty: "border-color",
+              transitionDuration: 140,
+              transitionTimingFunction: curves.out,
+            }}
+            class={`items-center justify-center overflow-hidden rounded-[6px] border-2 bg-reader-canvas ${
+              highlight() ? "border-primary" : "border-border hover:border-muted-foreground"
+            }`}
           >
-            <Icon name="eyeOff" size={13} tint={token("reader-foreground")} />
+            <View
+              class="size-full items-center justify-center"
+              style={{
+                opacity: props.hidden ? 0.3 : 1,
+                transitionProperty: "opacity",
+                transitionDuration: motion.toast,
+                transitionTimingFunction: curves.standard,
+              }}
+            >
+              <PageImage index={props.index} rotation={props.rotation} fade={false} class="size-full" />
+            </View>
+            <If when={props.hidden}>
+              <View
+                style={{ position: "absolute", top: 6, right: 6 }}
+                class="size-6 items-center justify-center rounded-full bg-reader-hud/90"
+              >
+                <Icon name="eyeOff" size={13} tint={token("reader-foreground")} />
+              </View>
+            </If>
           </View>
-        </If>
-      </View>
-      <Text
-        class={`text-[11px] ${props.current ? "font-semibold text-primary" : "text-muted-foreground"}`}
-        style={{ fontVariant: ["tabular-nums"], transitionDuration: motion.preview }}
-      >
-        {props.index + 1}
-      </Text>
-    </View>
+          <Text
+            class={`text-[11px] ${props.current ? "font-semibold text-primary" : "text-muted-foreground"}`}
+            style={{ fontVariant: ["tabular-nums"], transitionDuration: motion.preview }}
+          >
+            {props.index + 1}
+          </Text>
+        </View>
+      }
+    />
   );
 }
