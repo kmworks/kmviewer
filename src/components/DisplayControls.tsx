@@ -1,4 +1,4 @@
-import { type JSX, signal, Text, View } from "nsh";
+import { type JSX, signal, Text, token, View } from "nsh";
 import type {
   AppPreferences,
   FitMode,
@@ -12,10 +12,11 @@ import { useReader } from "../reader";
 import { activeReaderTheme, COLOR_SCHEMES, READER_THEMES } from "../readerTheme";
 import { defaultSettings, preferences, updateDefaultSettings, updatePreferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { SegmentedControl, type SegmentOption } from "../ui/SegmentedControl";
 import { Slider } from "../ui/Slider";
 import { SwitchRow } from "../ui/Switch";
-import { curves } from "../ui/tokens";
+import { curves, type IconName, sizes } from "../ui/tokens";
 import { FontPickerDialog } from "./FontPickerDialog";
 
 const swatchTransition = {
@@ -25,22 +26,22 @@ const swatchTransition = {
 } as const;
 
 const DIRECTIONS: readonly SegmentOption<ReadingDirection>[] = [
-  { value: "rtl", label: "Right to Left" },
-  { value: "ltr", label: "Left to Right" },
+  { value: "rtl", label: "Right to Left", icon: "arrowLeftRight" },
+  { value: "ltr", label: "Left to Right", icon: "arrowRightLeft" },
 ];
 
 const LAYOUTS: readonly SegmentOption<LayoutMode>[] = [
-  { value: "single", label: "Single" },
-  { value: "auto", label: "Auto" },
-  { value: "double", label: "Double" },
-  { value: "continuous", label: "Scroll" },
+  { value: "single", label: "Single", icon: "file" },
+  { value: "auto", label: "Auto", icon: "sparkles" },
+  { value: "double", label: "Double", icon: "columns" },
+  { value: "continuous", label: "Scroll", icon: "scrollText" },
 ];
 
 const FITS: readonly SegmentOption<FitMode>[] = [
-  { value: "page", label: "Page" },
-  { value: "width", label: "Width" },
-  { value: "height", label: "Height" },
-  { value: "original", label: "Original" },
+  { value: "page", label: "Page", icon: "fit" },
+  { value: "width", label: "Width", icon: "moveHorizontal" },
+  { value: "height", label: "Height", icon: "arrowUpDown" },
+  { value: "original", label: "Original", icon: "image" },
 ];
 
 const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
@@ -52,20 +53,20 @@ const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
 ];
 
 const PRELOAD_PROFILES: readonly SegmentOption<PreloadProfile>[] = [
-  { value: "lowMemory", label: "Low Memory" },
-  { value: "balanced", label: "Balanced" },
-  { value: "fastTurns", label: "Fast Turns" },
+  { value: "lowMemory", label: "Low Memory", icon: "minimize" },
+  { value: "balanced", label: "Balanced", icon: "gauge" },
+  { value: "fastTurns", label: "Fast Turns", icon: "zap" },
 ];
 
 const FLOWS: readonly SegmentOption<"paged" | "scroll">[] = [
-  { value: "paged", label: "Paged" },
-  { value: "scroll", label: "Scroll" },
+  { value: "paged", label: "Paged", icon: "bookOpen" },
+  { value: "scroll", label: "Scroll", icon: "scrollText" },
 ];
 
 const COLUMNS: readonly SegmentOption<"single" | "auto" | "double">[] = [
-  { value: "single", label: "Single", accessibilityLabel: "Single page per view" },
-  { value: "auto", label: "Auto", accessibilityLabel: "Auto pages per view" },
-  { value: "double", label: "Double", accessibilityLabel: "Double page per view" },
+  { value: "single", label: "Single", icon: "file", accessibilityLabel: "Single page per view" },
+  { value: "auto", label: "Auto", icon: "sparkles", accessibilityLabel: "Auto pages per view" },
+  { value: "double", label: "Double", icon: "columns", accessibilityLabel: "Double page per view" },
 ];
 
 const ALIGNS: readonly SegmentOption<"auto" | "left" | "justify">[] = [
@@ -75,21 +76,27 @@ const ALIGNS: readonly SegmentOption<"auto" | "left" | "justify">[] = [
 ];
 
 /** Compact labeled row shared by the Display popover and Settings. */
-export function SettingRow(props: { label: string; children: JSX.Element }) {
+export function SettingRow(props: { label: string; icon?: IconName; children: JSX.Element }) {
   return (
     <View class="gap-1.5">
-      <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+      <View class="flex-row items-center gap-1.5">
+        {props.icon ? <Icon name={props.icon} size={sizes.iconSm} tint={token("muted-foreground")} /> : null}
+        <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+      </View>
       {props.children}
     </View>
   );
 }
 
-export function SettingSection(props: { title: string; children: JSX.Element }) {
+export function SettingSection(props: { title: string; icon?: IconName; children: JSX.Element }) {
   return (
     <View class="gap-2.5">
-      <Text role="header" accessibilityLevel={3} class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {props.title}
-      </Text>
+      <View class="flex-row items-center gap-1.5">
+        {props.icon ? <Icon name={props.icon} size={13} tint={token("muted-foreground")} /> : null}
+        <Text role="header" accessibilityLevel={3} class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          {props.title}
+        </Text>
+      </View>
       {props.children}
     </View>
   );
@@ -147,10 +154,10 @@ export function ReaderThemePicker() {
 export function AppearanceControls() {
   return (
     <>
-      <SettingRow label="Color scheme">
+      <SettingRow label="Color scheme" icon="sun">
         <ColorSchemeControl />
       </SettingRow>
-      <SettingRow label="Theme">
+      <SettingRow label="Theme" icon="palette">
         <ReaderThemePicker />
       </SettingRow>
     </>
@@ -162,7 +169,7 @@ export function PageTransitionControls(props: { showToggle?: boolean }) {
   const prefs = () => preferences();
   return (
     <View class="gap-2.5">
-      <SettingRow label="Page transition">
+      <SettingRow label="Page transition" icon="layers">
         <SegmentedControl
           accessibilityLabel="Page transition"
           value={prefs().pageTransition}
@@ -175,6 +182,7 @@ export function PageTransitionControls(props: { showToggle?: boolean }) {
       <If when={props.showToggle}>
         <SwitchRow
           label="Animate page turns"
+          icon="sparkles"
           description="Animate click and keyboard turns. Dragging the page always follows the pointer."
           checked={prefs().animatePageTurns}
           onChange={(animatePageTurns) => updatePreferences({ animatePageTurns })}
@@ -189,7 +197,7 @@ export function ContinuousScrollControls() {
   const prefs = () => preferences();
   return (
     <View class="gap-3">
-      <SettingRow label={`Page width · ${Math.round(prefs().webtoonPageWidth)}%`}>
+      <SettingRow label={`Page width · ${Math.round(prefs().webtoonPageWidth)}%`} icon="moveHorizontal">
         <Slider
           tone="surface"
           min={50}
@@ -200,7 +208,7 @@ export function ContinuousScrollControls() {
           onChange={(webtoonPageWidth) => updatePreferences({ webtoonPageWidth })}
         />
       </SettingRow>
-      <SettingRow label={`Gap between pages · ${Math.round(prefs().webtoonPageGap)} pt`}>
+      <SettingRow label={`Gap between pages · ${Math.round(prefs().webtoonPageGap)} pt`} icon="arrowUpDown">
         <Slider
           tone="surface"
           min={0}
@@ -230,7 +238,7 @@ export function PreloadControls() {
   };
   return (
     <View class="gap-2">
-      <SettingRow label="Image preloading">
+      <SettingRow label="Image preloading" icon="gauge">
         <SegmentedControl
           accessibilityLabel="Image preloading"
           value={prefs().preloadProfile}
@@ -246,6 +254,7 @@ export function PreloadControls() {
 
 function Stepper(props: {
   label: string;
+  icon?: IconName;
   value: string;
   onDecrease: () => void;
   onIncrease: () => void;
@@ -255,7 +264,10 @@ function Stepper(props: {
 }) {
   return (
     <View class="flex-row items-center justify-between gap-2">
-      <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+      <View class="flex-row items-center gap-1.5">
+        {props.icon ? <Icon name={props.icon} size={sizes.iconSm} tint={token("muted-foreground")} /> : null}
+        <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+      </View>
       <View class="flex-row items-center gap-1 rounded-full border border-border bg-secondary p-0.5">
         <IconButton icon="minus" label={`Decrease ${props.label.toLowerCase()}`} variant="ghost" disabled={props.decreaseDisabled} onPress={props.onDecrease} class="size-6" />
         <View
@@ -281,6 +293,7 @@ export function ZoomControl() {
   return (
     <Stepper
       label="Zoom"
+      icon="zoomIn"
       value={`${pct()}%`}
       decreaseDisabled={pct() <= 25}
       increaseDisabled={pct() >= 500}
@@ -303,7 +316,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
 
   return (
     <View class="gap-3.5">
-      <SettingRow label="Layout">
+      <SettingRow label="Layout" icon="columns">
         <SegmentedControl
           accessibilityLabel="Layout"
           value={current().layout}
@@ -312,7 +325,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           onChange={(layout) => update({ layout })}
         />
       </SettingRow>
-      <SettingRow label="Direction">
+      <SettingRow label="Direction" icon="arrowLeftRight">
         <SegmentedControl
           accessibilityLabel="Reading direction"
           value={current().direction}
@@ -322,7 +335,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
         />
       </SettingRow>
       <If when={current().layout !== "continuous"}>
-        <SettingRow label="Page transition">
+        <SettingRow label="Page transition" icon="layers">
           <SegmentedControl
             accessibilityLabel="Page transition"
             value={preferences().pageTransition}
@@ -333,7 +346,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           />
         </SettingRow>
       </If>
-      <SettingRow label="Fit">
+      <SettingRow label="Fit" icon="fit">
         <SegmentedControl
           accessibilityLabel="Fit mode"
           value={current().fit}
@@ -346,19 +359,21 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
         <ZoomControl />
         <SwitchRow
           label="Show page number"
+          icon="hash"
           checked={preferences().showPageNumber}
           onChange={(showPageNumber) => updatePreferences({ showPageNumber })}
         />
       </If>
       <SwitchRow
         label="Cover stands alone"
+        icon="bookOpen"
         description={isBook() ? undefined : "Show the first page by itself in Auto and Double Page modes."}
         checked={current().coverAlone}
         disabled={!isDual()}
         onChange={(coverAlone) => update({ coverAlone })}
       />
       <If when={isBook()}>
-        <SettingRow label={`Rotation${rotation() ? ` · ${rotation()}°` : ""}`}>
+        <SettingRow label={`Rotation${rotation() ? ` · ${rotation()}°` : ""}`} icon="rotateCw">
           <View class="flex-row items-center gap-1.5">
             <Button label="Left" icon="rotateCcw" variant="secondary" size="sm" onPress={r.rotateLeft} />
             <Button label="Reset" variant="ghost" size="sm" disabled={rotation() === 0} onPress={r.resetRotation} />
@@ -369,6 +384,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
       <AppearanceControls />
       <SwitchRow
         label="Blurred backdrop"
+        icon="image"
         checked={preferences().blurredBackground}
         onChange={(blurredBackground) => updatePreferences({ blurredBackground })}
       />
@@ -398,7 +414,7 @@ export function EpubDisplayControls() {
   return (
     <View class="gap-3.5">
       <AppearanceControls />
-      <SettingRow label="Flow">
+      <SettingRow label="Flow" icon="bookOpen">
         <SegmentedControl
           accessibilityLabel="Reading flow"
           value={layout() === "continuous" ? "scroll" : "paged"}
@@ -406,7 +422,7 @@ export function EpubDisplayControls() {
           onChange={(flow) => setLayout(flow === "scroll" ? "continuous" : "auto")}
         />
       </SettingRow>
-      <SettingRow label="Pages per view">
+      <SettingRow label="Pages per view" icon="columns">
         <SegmentedControl
           accessibilityLabel="Pages per view"
           disabled={layout() === "continuous"}
@@ -420,6 +436,7 @@ export function EpubDisplayControls() {
       </If>
       <Stepper
         label="Font size"
+        icon="type"
         value={`${size()}%`}
         decreaseDisabled={size() <= 70}
         increaseDisabled={size() >= 200}
@@ -429,6 +446,7 @@ export function EpubDisplayControls() {
       />
       <Stepper
         label="Line height"
+        icon="arrowUpDown"
         value={lineHeight() <= 0 ? "Default" : lineHeight().toFixed(1)}
         decreaseDisabled={lineHeight() > 0 && lineHeight() <= 1.2}
         increaseDisabled={lineHeight() >= 2.2}
@@ -442,7 +460,7 @@ export function EpubDisplayControls() {
         }}
         onReset={lineHeight() > 0 ? () => set({ epubLineHeight: 0 }) : undefined}
       />
-      <SettingRow label={`Margins · ${Math.round(prefs().epubPageMargins)} pt`}>
+      <SettingRow label={`Margins · ${Math.round(prefs().epubPageMargins)} pt`} icon="moveHorizontal">
         <Slider
           tone="surface"
           min={8}
@@ -453,7 +471,7 @@ export function EpubDisplayControls() {
           onChange={(epubPageMargins) => set({ epubPageMargins })}
         />
       </SettingRow>
-      <SettingRow label="Font">
+      <SettingRow label="Font" icon="type">
         <View class="flex-row flex-wrap items-center gap-1.5">
           <SegmentedControl
             accessibilityLabel="Font family"
@@ -469,7 +487,7 @@ export function EpubDisplayControls() {
           />
         </View>
       </SettingRow>
-      <SettingRow label="Alignment">
+      <SettingRow label="Alignment" icon="alignLeft">
         <SegmentedControl
           accessibilityLabel="Text alignment"
           value={prefs().epubTextAlign as "auto" | "left" | "justify"}

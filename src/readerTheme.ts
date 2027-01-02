@@ -4,11 +4,12 @@
 
 import { colorScheme, token } from "nsh";
 import type { ColorSchemePreference, ReaderThemeChoice } from "kmviewer-native";
+import type { SegmentOption } from "./ui/SegmentedControl";
 
-export const COLOR_SCHEMES: readonly { value: ColorSchemePreference; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
+export const COLOR_SCHEMES: readonly SegmentOption<ColorSchemePreference>[] = [
+  { value: "system", label: "System", icon: "monitor" },
+  { value: "light", label: "Light", icon: "sun" },
+  { value: "dark", label: "Dark", icon: "moon" },
 ];
 
 export const READER_THEMES: readonly { value: ReaderThemeChoice; label: string }[] = [

@@ -57,6 +57,7 @@ export function FontPickerDialog(props: { open: boolean; onOpenChange: (open: bo
       open={props.open}
       onOpenChange={props.onOpenChange}
       title="EPUB Font"
+      icon="type"
       description={`Current: ${epubFontLabel(current())}`}
       width={400}
       footer={<View />}

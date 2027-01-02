@@ -26,6 +26,7 @@ export function PasswordDialog() {
         else r.cancelPassword();
       }}
       title="Password Required"
+      icon="lock"
       description={prompt() ? `“${prompt()!.name}” is password protected.` : undefined}
       footer={
         <>

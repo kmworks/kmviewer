@@ -33,6 +33,7 @@ import { ReaderView } from "./src/components/ReaderView";
 import { SettingsDialog } from "./src/components/SettingsDialog";
 import { WelcomeView } from "./src/components/WelcomeView";
 import { enterMotion } from "./src/ui/Motion";
+import { iconSvgUri } from "./src/ui/tokens";
 import { fitWindowToBook } from "./src/windowFit";
 
 const mac = platform.os === "macos";
@@ -138,7 +139,7 @@ function Root() {
 
     const recentItems: MenuItem[] =
       recents.length > 0
-        ? recents.map((b) => ({ label: b.title, onSelect: () => openInPreferredWindow(b.path) }))
+        ? recents.map((b) => ({ label: b.title, icon: iconSvgUri("bookOpen"), onSelect: () => openInPreferredWindow(b.path) }))
         : [{ label: "No Recent Books", disabled: true }];
     const spreadPages = r.currentSpread()?.pages ?? (open ? [page] : []);
     const hiddenCount = r.hiddenPageSet().size;
@@ -149,6 +150,7 @@ function Root() {
       const title = getReaderStore(w.id).bookInfo()?.title ?? "KMViewer";
       return {
         label: title,
+        icon: iconSvgUri("appWindow"),
         checked: w.id === focused,
         onSelect: () => {
           setActiveWindow(w.id);
@@ -162,9 +164,9 @@ function Root() {
         label: "KMViewer",
         submenu: [
           { role: "about" },
-          { label: "Check for Updates…", onSelect: () => void promptForUpdate() },
+          { label: "Check for Updates…", icon: iconSvgUri("download"), onSelect: () => void promptForUpdate() },
           { type: "separator" },
-          { label: "Settings…", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
+          { label: "Settings…", icon: iconSvgUri("settings"), shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
           { type: "separator" },
           { role: "hide" },
           { role: "hideOthers" },
@@ -176,50 +178,54 @@ function Root() {
       {
         label: "File",
         submenu: [
-          { label: "New Window", shortcut: "mod+n", onSelect: () => openNewWindow() },
+          { label: "New Window", icon: iconSvgUri("appWindow"), shortcut: "mod+n", onSelect: () => openNewWindow() },
           { type: "separator" },
-          { label: "Open File…", shortcut: "mod+o", onSelect: () => void pickAndOpenFile() },
-          { label: "Open Folder…", shortcut: "mod+shift+o", onSelect: () => void pickAndOpenFolder() },
-          { label: "Open Recent", submenu: recentItems },
+          { label: "Open File…", icon: iconSvgUri("file"), shortcut: "mod+o", onSelect: () => void pickAndOpenFile() },
+          { label: "Open Folder…", icon: iconSvgUri("folderOpen"), shortcut: "mod+shift+o", onSelect: () => void pickAndOpenFolder() },
+          { label: "Open Recent", icon: iconSvgUri("history"), submenu: recentItems },
           { type: "separator" },
           ...(!isPages
-            ? [{ label: "Export Page…", shortcut: "mod+s", disabled: true } as MenuItem]
+            ? [{ label: "Export Page…", icon: iconSvgUri("download"), shortcut: "mod+s", disabled: true } as MenuItem]
             : spreadPages.length > 1
               ? spreadPages.map((p) => ({
                   label: `Export Page ${p + 1}…`,
+                  icon: iconSvgUri("download"),
                   onSelect: () => void r.exportPage(p),
                 }))
               : [
                   {
                     label: "Export Page…",
+                    icon: iconSvgUri("download"),
                     shortcut: "mod+s",
                     onSelect: () => void r.exportPage(spreadPages[0] ?? page),
                   },
                 ]),
           {
             label: "Copy Page Image",
+            icon: iconSvgUri("copy"),
             shortcut: "mod+shift+c",
             disabled: !isPages,
             onSelect: () => void r.copyPageImage(spreadPages[0] ?? page),
           },
           { type: "separator" },
-          { label: "Hide Page", shortcut: "mod+backspace", disabled: !isPages, onSelect: r.hideCurrentPage },
+          { label: "Hide Page", icon: iconSvgUri("eyeOff"), shortcut: "mod+backspace", disabled: !isPages, onSelect: r.hideCurrentPage },
           {
             label: hiddenCount > 0 ? `Unhide All Pages (${hiddenCount})` : "Unhide All Pages",
+            icon: iconSvgUri("eye"),
             disabled: !isPages || hiddenCount === 0,
             onSelect: r.unhideAllPages,
           },
           { type: "separator" },
-          { label: "Book Info & Notes…", shortcut: "mod+i", disabled: !open, onSelect: () => r.setNotesOpen(true) },
-          { label: "Show in File Manager", disabled: !open, onSelect: r.revealCurrentBook },
+          { label: "Book Info & Notes…", icon: iconSvgUri("info"), shortcut: "mod+i", disabled: !open, onSelect: () => r.setNotesOpen(true) },
+          { label: "Show in File Manager", icon: iconSvgUri("folderOpen"), disabled: !open, onSelect: r.revealCurrentBook },
           { type: "separator" },
-          { label: "Close Window", shortcut: "mod+w", disabled: list.length === 0, onSelect: closeActiveWindow },
+          { label: "Close Window", icon: iconSvgUri("x"), shortcut: "mod+w", disabled: list.length === 0, onSelect: closeActiveWindow },
           ...(mac
             ? []
             : [
                 { type: "separator" } as const,
-                { label: "Settings…", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) } as const,
-                { label: "Check for Updates…", onSelect: () => void promptForUpdate() } as const,
+                { label: "Settings…", icon: iconSvgUri("settings"), shortcut: "mod+,", onSelect: () => setSettingsOpen(true) } as const,
+                { label: "Check for Updates…", icon: iconSvgUri("download"), onSelect: () => void promptForUpdate() } as const,
                 { type: "separator" } as const,
                 { role: "quit", label: "Exit" } as const,
               ]),
@@ -234,6 +240,7 @@ function Root() {
           { role: "cut" },
           {
             label: "Copy",
+            icon: iconSvgUri("copy"),
             shortcut: "mod+c",
             onSelect: () => {
               if (r.textSelection()) void r.copySelectedText();
@@ -247,11 +254,12 @@ function Root() {
                 { type: "separator" } as const,
                 {
                   label: "Find in Book…",
+                  icon: iconSvgUri("search"),
                   shortcut: "mod+f",
                   disabled: !open,
                   onSelect: () => r.setFindOpen(true),
                 } as const,
-                { label: "Stop Speaking", onSelect: r.stopSpeaking } as const,
+                { label: "Stop Speaking", icon: iconSvgUri("volume"), onSelect: r.stopSpeaking } as const,
               ]
             : []),
         ],
@@ -265,6 +273,7 @@ function Root() {
           { label: "Continuous Scroll", shortcut: "3", checked: open && s.layout === "continuous", disabled: !open, onSelect: () => r.updateSettings({ layout: "continuous" }) },
           {
             label: "Page Transition",
+            icon: iconSvgUri("layers"),
             disabled: !open || s.layout === "continuous",
             submenu: (
               [
@@ -285,12 +294,14 @@ function Root() {
           { label: "Left to Right", checked: s.direction === "ltr", disabled: !open, onSelect: () => r.updateSettings({ direction: "ltr" }) },
           {
             label: "Cover Stands Alone",
+            icon: iconSvgUri("bookOpen"),
             checked: s.coverAlone,
             disabled: !isPages || (s.layout !== "double" && s.layout !== "auto"),
             onSelect: () => r.updateSettings({ coverAlone: !r.settings().coverAlone }),
           },
           {
             label: "Filename Encoding",
+            icon: iconSvgUri("fileText"),
             disabled: !canReencode,
             submenu: Comic.supportedEncodings().map((enc) => ({
               label: enc.label,
@@ -301,6 +312,7 @@ function Root() {
           { type: "separator" },
           {
             label: "Fit",
+            icon: iconSvgUri("fit"),
             submenu: [
               { label: "Fit Page", checked: s.fit === "page", onSelect: () => r.updateSettings({ fit: "page" }) },
               { label: "Fit Width", checked: s.fit === "width", onSelect: () => r.updateSettings({ fit: "width" }) },
@@ -309,16 +321,16 @@ function Root() {
             ],
           },
           { type: "separator" },
-          { label: "Zoom In", shortcut: "mod+plus", disabled: !open || r.isEpub(), onSelect: r.zoomIn },
-          { label: "Zoom Out", shortcut: "mod+minus", disabled: !open || r.isEpub(), onSelect: r.zoomOut },
-          { label: "Actual Fit", shortcut: "mod+0", disabled: !open || r.isEpub(), onSelect: r.resetZoom },
+          { label: "Zoom In", icon: iconSvgUri("zoomIn"), shortcut: "mod+plus", disabled: !open || r.isEpub(), onSelect: r.zoomIn },
+          { label: "Zoom Out", icon: iconSvgUri("zoomOut"), shortcut: "mod+minus", disabled: !open || r.isEpub(), onSelect: r.zoomOut },
+          { label: "Actual Fit", icon: iconSvgUri("fit"), shortcut: "mod+0", disabled: !open || r.isEpub(), onSelect: r.resetZoom },
           { type: "separator" },
-          { label: "Rotate Left", shortcut: "mod+l", disabled: !isPages, onSelect: r.rotateLeft },
-          { label: "Rotate Right", shortcut: "mod+r", disabled: !isPages, onSelect: r.rotateRight },
+          { label: "Rotate Left", icon: iconSvgUri("rotateCcw"), shortcut: "mod+l", disabled: !isPages, onSelect: r.rotateLeft },
+          { label: "Rotate Right", icon: iconSvgUri("rotateCw"), shortcut: "mod+r", disabled: !isPages, onSelect: r.rotateRight },
           { label: "No Rotation", shortcut: "\\", disabled: !open || s.rotation === 0, onSelect: r.resetRotation },
           { type: "separator" },
-          { label: "Thumbnail Overview", shortcut: "mod+t", disabled: !open, onSelect: r.toggleThumbnails },
-          { label: "Image Loupe", shortcut: "mod+u", checked: open && r.isLoupeActive(), disabled: !open, onSelect: r.toggleLoupe },
+          { label: "Thumbnail Overview", icon: iconSvgUri("layoutGrid"), shortcut: "mod+t", disabled: !open, onSelect: r.toggleThumbnails },
+          { label: "Image Loupe", icon: iconSvgUri("search"), shortcut: "mod+u", checked: open && r.isLoupeActive(), disabled: !open, onSelect: r.toggleLoupe },
           { type: "separator" },
           { role: "toggleFullScreen" },
         ],
@@ -326,25 +338,27 @@ function Root() {
       {
         label: "Go",
         submenu: [
-          { label: "Previous Page", shortcut: "pageup", disabled: !open || page <= 0, onSelect: () => r.stepReading(-1) },
-          { label: "Next Page", shortcut: "pagedown", disabled: !open || page >= total - 1, onSelect: () => r.stepReading(1) },
-          { label: "Toggle Reading Direction", shortcut: "r", disabled: !open, onSelect: r.toggleDirection },
+          { label: "Previous Page", icon: iconSvgUri("chevronLeft"), shortcut: "pageup", disabled: !open || page <= 0, onSelect: () => r.stepReading(-1) },
+          { label: "Next Page", icon: iconSvgUri("chevronRight"), shortcut: "pagedown", disabled: !open || page >= total - 1, onSelect: () => r.stepReading(1) },
+          { label: "Toggle Reading Direction", icon: iconSvgUri("arrowLeftRight"), shortcut: "r", disabled: !open, onSelect: r.toggleDirection },
           {
             label: "Shift One Page Left",
+            icon: iconSvgUri("chevronLeft"),
             shortcut: "mod+left",
             disabled: !isPages || (s.layout !== "double" && s.layout !== "auto"),
             onSelect: () => r.shiftVisual("left"),
           },
           {
             label: "Shift One Page Right",
+            icon: iconSvgUri("chevronRight"),
             shortcut: "mod+right",
             disabled: !isPages || (s.layout !== "double" && s.layout !== "auto"),
             onSelect: () => r.shiftVisual("right"),
           },
           { type: "separator" },
-          { label: "First Page", shortcut: "home", disabled: !open || page <= 0, onSelect: r.firstPage },
-          { label: "Last Page", shortcut: "end", disabled: !open || page >= total - 1, onSelect: r.lastPage },
-          { label: "Go to Page…", shortcut: "mod+g", disabled: !open, onSelect: () => r.setGoToOpen(true) },
+          { label: "First Page", icon: iconSvgUri("chevronFirst"), shortcut: "home", disabled: !open || page <= 0, onSelect: r.firstPage },
+          { label: "Last Page", icon: iconSvgUri("chevronLast"), shortcut: "end", disabled: !open || page >= total - 1, onSelect: r.lastPage },
+          { label: "Go to Page…", icon: iconSvgUri("hash"), shortcut: "mod+g", disabled: !open, onSelect: () => r.setGoToOpen(true) },
         ],
       },
       {

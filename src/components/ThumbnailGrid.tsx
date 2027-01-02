@@ -4,7 +4,7 @@ import { useReader } from "../reader";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { enterMotion } from "../ui/Motion";
-import { curves, motion } from "../ui/tokens";
+import { curves, iconSvgUri, motion, sizes } from "../ui/tokens";
 import { useWindowDraggable } from "../ui/WindowDragStrip";
 import { PageImage } from "./PageImage";
 
@@ -88,21 +88,23 @@ export function ThumbnailGrid() {
   const cellMenu = (index: number): Parameters<typeof Menu.popup>[0] => {
     const hidden = r.hiddenPageSet().has(index);
     return [
-      { label: "Go to Page", onSelect: () => openPage(index) },
+      { label: "Go to Page", icon: iconSvgUri("hash"), onSelect: () => openPage(index) },
       { type: "separator" },
       {
         label: "Export Page…",
+        icon: iconSvgUri("download"),
         onSelect: () => {
           r.setThumbnailsOpen(false);
           void r.exportPage(index);
         },
       },
-      { label: "Copy Page Image", onSelect: () => void r.copyPageImage(index) },
+      { label: "Copy Page Image", icon: iconSvgUri("copy"), onSelect: () => void r.copyPageImage(index) },
       { type: "separator" },
       hidden
-        ? { label: "Unhide Page", onSelect: () => r.unhidePage(index) }
+        ? { label: "Unhide Page", icon: iconSvgUri("eye"), onSelect: () => r.unhidePage(index) }
         : {
             label: "Hide Page",
+            icon: iconSvgUri("eyeOff"),
             disabled: count() - r.hiddenPageSet().size <= 1,
             onSelect: () => r.hidePages([index]),
           },
@@ -147,10 +149,13 @@ export function ThumbnailGrid() {
         }}
         class="flex-row items-center justify-between border-b border-border"
       >
-        <View class="flex-row items-baseline gap-2">
-          <Text role="header" class="text-sm font-semibold text-foreground">
-            Pages
-          </Text>
+        <View class="flex-row items-center gap-2">
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="layoutGrid" size={sizes.iconSm} tint={token("foreground")} />
+            <Text role="header" class="text-sm font-semibold text-foreground">
+              Pages
+            </Text>
+          </View>
           <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {r.hiddenPageSet().size > 0
               ? `${count()} pages · ${r.hiddenPageSet().size} hidden`

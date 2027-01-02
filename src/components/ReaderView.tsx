@@ -5,7 +5,7 @@ import { useReader } from "../reader";
 import { isSettingsOpenFor, preferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
 import { enterMotion } from "../ui/Motion";
-import { curves, motion } from "../ui/tokens";
+import { curves, iconSvgUri, motion } from "../ui/tokens";
 import { WindowDragStrip } from "../ui/WindowDragStrip";
 import { ContinuousViewport } from "./ContinuousViewport";
 import { EpubContentsSheet } from "./EpubContentsSheet";
@@ -215,34 +215,38 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     return [
       ...(selection
         ? [
-            { label: "Copy Text", shortcut: "mod+c", onSelect: () => void r.copySelectedText() } as MenuItem,
-            { label: "Speak", onSelect: r.speakSelectedText } as MenuItem,
-            { label: "Stop Speaking", onSelect: r.stopSpeaking } as MenuItem,
+            { label: "Copy Text", icon: iconSvgUri("copy"), shortcut: "mod+c", onSelect: () => void r.copySelectedText() } as MenuItem,
+            { label: "Speak", icon: iconSvgUri("volume"), onSelect: r.speakSelectedText } as MenuItem,
+            { label: "Stop Speaking", icon: iconSvgUri("x"), onSelect: r.stopSpeaking } as MenuItem,
             { type: "separator" } as MenuItem,
           ]
         : []),
       {
         label: "Previous Page",
+        icon: iconSvgUri("chevronLeft"),
         shortcut: "pageup",
         disabled: r.currentPage() <= 0,
         onSelect: () => r.stepReading(-1),
       },
       {
         label: "Next Page",
+        icon: iconSvgUri("chevronRight"),
         shortcut: "pagedown",
         disabled: r.currentPage() >= total - 1,
         onSelect: () => r.stepReading(1),
       },
-      { label: "Go to Page…", shortcut: "mod+g", onSelect: () => r.setGoToOpen(true) },
+      { label: "Go to Page…", icon: iconSvgUri("hash"), shortcut: "mod+g", onSelect: () => r.setGoToOpen(true) },
       { type: "separator" },
       {
         label: "Layout",
+        icon: iconSvgUri("columns"),
         submenu: [
-          { label: "Single Page", checked: s.layout === "single", onSelect: () => r.updateSettings({ layout: "single" }) },
-          { label: "Auto Page", checked: s.layout === "auto", onSelect: () => r.updateSettings({ layout: "auto" }) },
-          { label: "Double Page", checked: s.layout === "double", onSelect: () => r.updateSettings({ layout: "double" }) },
+          { label: "Single Page", icon: iconSvgUri("file"), checked: s.layout === "single", onSelect: () => r.updateSettings({ layout: "single" }) },
+          { label: "Auto Page", icon: iconSvgUri("sparkles"), checked: s.layout === "auto", onSelect: () => r.updateSettings({ layout: "auto" }) },
+          { label: "Double Page", icon: iconSvgUri("columns"), checked: s.layout === "double", onSelect: () => r.updateSettings({ layout: "double" }) },
           {
             label: "Continuous Scroll",
+            icon: iconSvgUri("scrollText"),
             checked: s.layout === "continuous",
             onSelect: () => r.updateSettings({ layout: "continuous" }),
           },
@@ -250,13 +254,15 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       },
       {
         label: "Direction",
+        icon: iconSvgUri("arrowLeftRight"),
         submenu: [
-          { label: "Right to Left (Manga)", checked: s.direction === "rtl", onSelect: () => r.updateSettings({ direction: "rtl" }) },
-          { label: "Left to Right", checked: s.direction === "ltr", onSelect: () => r.updateSettings({ direction: "ltr" }) },
+          { label: "Right to Left (Manga)", icon: iconSvgUri("arrowLeftRight"), checked: s.direction === "rtl", onSelect: () => r.updateSettings({ direction: "rtl" }) },
+          { label: "Left to Right", icon: iconSvgUri("arrowRightLeft"), checked: s.direction === "ltr", onSelect: () => r.updateSettings({ direction: "ltr" }) },
         ],
       },
       {
         label: "Fit",
+        icon: iconSvgUri("fit"),
         submenu: [
           { label: "Fit Page", checked: s.fit === "page", onSelect: () => r.updateSettings({ fit: "page" }) },
           { label: "Fit Width", checked: s.fit === "width", onSelect: () => r.updateSettings({ fit: "width" }) },
@@ -268,6 +274,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         ? [
             {
               label: "Filename Encoding",
+              icon: iconSvgUri("fileText"),
               submenu: Comic.supportedEncodings().map((enc) => ({
                 label: enc.label,
                 checked: info.encoding === enc.id,
@@ -278,32 +285,35 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         : []),
       {
         label: "Rotate",
+        icon: iconSvgUri("rotateCw"),
         submenu: [
-          { label: "Rotate Left", shortcut: "mod+l", onSelect: r.rotateLeft },
-          { label: "Rotate Right", shortcut: "mod+r", onSelect: r.rotateRight },
+          { label: "Rotate Left", icon: iconSvgUri("rotateCcw"), shortcut: "mod+l", onSelect: r.rotateLeft },
+          { label: "Rotate Right", icon: iconSvgUri("rotateCw"), shortcut: "mod+r", onSelect: r.rotateRight },
           { label: "No Rotation", disabled: s.rotation === 0, onSelect: r.resetRotation },
         ],
       },
       { type: "separator" },
-      { label: "Thumbnail Overview", shortcut: "t", onSelect: r.toggleThumbnails },
-      { label: "Image Loupe", shortcut: "u", checked: r.isLoupeActive(), onSelect: r.toggleLoupe },
+      { label: "Thumbnail Overview", icon: iconSvgUri("layoutGrid"), shortcut: "t", onSelect: r.toggleThumbnails },
+      { label: "Image Loupe", icon: iconSvgUri("zoomIn"), shortcut: "u", checked: r.isLoupeActive(), onSelect: r.toggleLoupe },
       { type: "separator" },
       ...(r.currentSpread()?.pages ?? [r.currentPage()]).map((p, _i, all) => ({
         label: all.length > 1 ? `Export Page ${p + 1}…` : "Export Page…",
+        icon: iconSvgUri("download"),
         shortcut: all.length > 1 ? undefined : "mod+s",
         onSelect: () => void r.exportPage(p),
       })),
       {
         label: "Copy Page Image",
+        icon: iconSvgUri("copy"),
         shortcut: "mod+shift+c",
         onSelect: () => void r.copyPageImage(r.currentSpread()?.pages[0] ?? r.currentPage()),
       },
-      { label: "Hide Page", shortcut: "mod+backspace", onSelect: r.hideCurrentPage },
+      { label: "Hide Page", icon: iconSvgUri("eyeOff"), shortcut: "mod+backspace", onSelect: r.hideCurrentPage },
       ...(r.hiddenPageSet().size > 0
-        ? [{ label: `Unhide All Pages (${r.hiddenPageSet().size})`, onSelect: r.unhideAllPages }]
+        ? [{ label: `Unhide All Pages (${r.hiddenPageSet().size})`, icon: iconSvgUri("eye"), onSelect: r.unhideAllPages }]
         : []),
-      { label: "Book Info & Notes…", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
-      { label: "Show in File Manager", onSelect: r.revealCurrentBook },
+      { label: "Book Info & Notes…", icon: iconSvgUri("info"), shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
+      { label: "Show in File Manager", icon: iconSvgUri("folderOpen"), onSelect: r.revealCurrentBook },
     ];
   };
 
