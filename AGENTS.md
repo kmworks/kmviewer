@@ -4,7 +4,7 @@ Rules that must not be violated when working in this repository. For implementat
 
 ## Project
 
-**kmviewer** is a native local comic and ebook reader for macOS, Windows and Linux, built with [Native Shell (NSH)](https://nsh.dev) (`v0.10.1`): TSX screens over a Rust engine. Scope is local reading without a library manager: comic archives (CBZ/CBR/CB7/CBT/LHA/folders/comic EPUB), PDF, and text/fixed-layout EPUB.
+**KMViewer** is a native local comic and ebook reader for macOS, Windows and Linux, built with [Native Shell (NSH)](https://nsh.dev) (`v0.10.1`): TSX screens over a Rust engine. Scope is local reading without a library manager: comic archives (CBZ/CBR/CB7/CBT/LHA/folders/comic EPUB), PDF, and text/fixed-layout EPUB.
 
 ## Commands
 
