@@ -5,6 +5,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { enterMotion } from "../ui/Motion";
 import { curves, motion } from "../ui/tokens";
+import { useWindowDraggable } from "../ui/WindowDragStrip";
 import { PageImage } from "./PageImage";
 
 const CELL_W = 112;
@@ -19,6 +20,7 @@ const OVERSCAN_ROWS = 2;
  * long books only decode the pages on screen. */
 export function ThumbnailGrid() {
   const r = useReader();
+  const draggable = useWindowDraggable();
   let scrollRef: ScrollRef | undefined;
   const viewport = signal({ width: 0, height: 0 });
   const scrollY = signal(0);
@@ -136,6 +138,8 @@ export function ThumbnailGrid() {
       }
     >
       <View
+        testID="thumbnail-header"
+        desktop={{ windowDrag: draggable() }}
         style={{
           height: Math.max(HEADER_H, titleBar().height),
           paddingLeft: Math.max(16, titleBar().left + 12),

@@ -14,6 +14,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { enterMotion } from "../ui/Motion";
 import { curves, motion, sizes } from "../ui/tokens";
+import { WindowDragStrip } from "../ui/WindowDragStrip";
 
 const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "EPUB", "Folders"];
 const CARD_STEP = 124 + 16;
@@ -186,6 +187,7 @@ export function WelcomeView(props: { windowId: string }) {
           </If>
         </View>
       </Scroll>
+      <WindowDragStrip />
     </View>
   );
 }

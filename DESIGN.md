@@ -6,6 +6,7 @@ KMViewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/
 
 - **Desktop first**: macOS, Windows, Linux. Pointer + keyboard interaction, compact controls (28–32pt), an Apple Books-style hidden title bar (`titleBar: { style: "hidden" }`) where content fills the window to its top edge while system window controls float at the corner (`titleBar().left` / `.right` reserve their space; hidden by the OS in full screen), native application menus and shortcuts, drag-and-drop and file associations.
 - **Corner alignment**: window-corner controls keep equal vertical and horizontal insets — macOS traffic lights sit at `controlsOffset: { x: 21, y: 21 }` (equal 21pt insets, centered at `y = 28`), and all floating reader chrome uses a uniform 10pt inset from the window edges so the 36pt top capsules center on the same `y = 28` line and the top-right capsule's top and right margins match.
+- **Window dragging**: a hidden title bar leaves Windows and Linux with no native caption to grab, so every screen marks an explicit drag region with `desktop={{ windowDrag }}` (`src/ui/WindowDragStrip.tsx`): a full-width top strip (`max(28, titleBar().height)` tall) on Welcome, in the reader (below the HUD capsules so their buttons keep their presses) and on the Contents sheet, plus the Thumbnail overview's header row. Dragging turns off in full screen, where the strip also stops taking pointer events so full-bleed pages stay interactive to their top edge.
 
 ## Visual Language
 

@@ -844,3 +844,48 @@ test("edge hover reveals controls, keyboard hides them; Escape closes and Welcom
   await closeBookFromKeyboard(app);
   await app.waitFor("Recent");
 });
+
+test("hidden title bar keeps a top drag strip without blocking controls", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    await app.waitFor("id:app-root");
+    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
+    await app.waitFor("Open a comic to start reading");
+
+    // Welcome screen: the strip spans the top edge of the window.
+    const welcomeStrip = app.layout("id:window-drag-strip");
+    expect(welcomeStrip).not.toBeNull();
+    expect(welcomeStrip!.x).toBe(0);
+    expect(welcomeStrip!.y).toBe(0);
+    expect(welcomeStrip!.width).toBe(1120);
+    expect(welcomeStrip!.height).toBeGreaterThan(0);
+
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
+    const readerStrip = app.layout("id:window-drag-strip");
+    expect(readerStrip).not.toBeNull();
+    expect(readerStrip!.y).toBe(0);
+    expect(readerStrip!.width).toBe(1120);
+    expect(readerStrip!.height).toBeGreaterThan(0);
+
+    // Capsules inside the strip's band sit above it and keep their presses.
+    await holdHud(app);
+    await app.press("Display options");
+    await app.waitFor("id:display-popover");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:display-popover"));
+
+    // The thumbnail overview keeps its own draggable header and a working Done button.
+    await app.keyboard.press("t");
+    await app.waitFor("id:thumbnail-overview");
+    const header = app.layout("id:thumbnail-header");
+    expect(header).not.toBeNull();
+    expect(header!.y).toBe(0);
+    expect(header!.width).toBe(1120);
+    await app.press("Done");
+    await app.waitUntil(() => !app.shows("id:thumbnail-overview"));
+  } finally {
+    if (app.shows("id:reader-hud-tools")) await closeBookFromKeyboard(app);
+  }
+});

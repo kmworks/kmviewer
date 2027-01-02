@@ -8,6 +8,7 @@ import { IconButton } from "../ui/Button";
 import { animatePresence, enterMotion } from "../ui/Motion";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { curves, motion, sizes } from "../ui/tokens";
+import { WindowDragStrip } from "../ui/WindowDragStrip";
 import { ThumbnailGrid } from "./ThumbnailGrid";
 
 type Tab = "contents" | "bookmarks" | "pages";
@@ -203,6 +204,7 @@ export function EpubContentsSheet() {
           </Scroll>
         )}
       </View>
+      <WindowDragStrip />
     </View>
       )}
     </View>
