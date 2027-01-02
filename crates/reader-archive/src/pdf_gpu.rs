@@ -16,6 +16,7 @@ use kmviewer_core::TextBlock;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 /// Largest tile side handed to the GPU.
 pub const MAX_TILE_SIDE: u32 = 2048;
@@ -56,7 +57,7 @@ pub struct PdfLink {
 
 /// An open PDF ready for on-demand GPU tile rasterization.
 pub struct PdfDocument {
-    pdf: Pdf,
+    pdf: Arc<Pdf>,
     /// Page sizes in PDF points (after crop box and rotation), index-aligned.
     sizes: Vec<(f32, f32)>,
     /// Maps a page dictionary's object id to its 0-based page index.
@@ -83,6 +84,12 @@ impl PdfDocument {
             }
             other => format!("Could not read PDF: {other}"),
         })?;
+        Self::from_pdf(Arc::new(pdf))
+    }
+
+    /// Wraps a document already parsed by [`crate::ComicArchive`] so opening a
+    /// PDF reads and parses the file only once.
+    pub fn from_pdf(pdf: Arc<Pdf>) -> Result<Self, String> {
         let pages = pdf.pages();
         if pages.is_empty() {
             return Err("No pages found in PDF".to_owned());

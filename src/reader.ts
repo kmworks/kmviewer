@@ -18,6 +18,7 @@ import {
   type TextSearchHit,
 } from "kmviewer-native";
 import { createHudController } from "./hud";
+import { type OpeningStatus, reduceOpenProgress } from "./openProgress";
 import { keepPageSet, preloadWindow, prioritizedPageWindow } from "./preload";
 import { buildSpreads, spreadIndexOf, visiblePageIndices } from "./spread";
 import {
@@ -141,6 +142,7 @@ export function createReaderStore(host: ReaderHost) {
   const infoSignal = signal<BookInfo | null>(null);
   const loadingSignal = signal(false);
   const openingPathSignal = signal<string | null>(null);
+  const openingProgressSignal = signal<OpeningStatus | null>(null);
   const errorSignal = signal<string | null>(null);
   const pageSignal = signal(0);
   const sizesSignal = signal<PageSize[]>([]);
@@ -550,11 +552,19 @@ export function createReaderStore(host: ReaderHost) {
     batch(() => {
       loadingSignal.set(true);
       openingPathSignal.set(normalized);
+      openingProgressSignal.set(null);
       errorSignal.set(null);
       passwordPromptSignal.set(null);
     });
     try {
-      const next = await Comic.openBook(normalized, host.sessionPasswords.get(normalized) ?? null);
+      const next = await Comic.openBook(
+        normalized,
+        host.sessionPasswords.get(normalized) ?? null,
+        (progress) => {
+          if (token !== openToken) return;
+          openingProgressSignal.set(reduceOpenProgress(untracked(openingProgressSignal), progress));
+        },
+      );
       if (token !== openToken) {
         next.dispose();
         return;
@@ -587,6 +597,7 @@ export function createReaderStore(host: ReaderHost) {
         epubBookmarksSignal.set([]);
         loadingSignal.set(false);
         openingPathSignal.set(null);
+        openingProgressSignal.set(null);
         // Fresh epoch so every page view reloads for the new book session.
         reloadEpochSignal.update((n) => n + 1);
       });
@@ -609,11 +620,29 @@ export function createReaderStore(host: ReaderHost) {
       }
       host.onSessionChange();
       void host.refreshRecent();
+      // Covers are built off the open path so solid 7z unpacking or CPU PDF
+      // rasterization never delays showing the book.
+      if (!info.coverPath) {
+        void next
+          .ensureCover()
+          .then((coverPath) => {
+            if (!coverPath || bookSignal() !== next) return;
+            if (!info.gpuKind) {
+              const current = untracked(pathsSignal);
+              if (current[0] !== coverPath) pathsSignal.set({ ...current, 0: coverPath });
+            }
+            void host.refreshRecent();
+          })
+          .catch(() => {});
+      }
     } catch (e) {
       if (token !== openToken) return;
       const raw = errorMessage(e);
-      loadingSignal.set(false);
-      openingPathSignal.set(null);
+      batch(() => {
+        loadingSignal.set(false);
+        openingPathSignal.set(null);
+        openingProgressSignal.set(null);
+      });
       if (raw.includes("ERR_PASSWORD_REQUIRED") || raw.includes("ERR_INVALID_PASSWORD")) {
         if (raw.includes("ERR_INVALID_PASSWORD")) host.sessionPasswords.delete(normalized);
         passwordPromptSignal.set({
@@ -990,6 +1019,7 @@ export function createReaderStore(host: ReaderHost) {
     refreshOutline,
     isLoading: () => loadingSignal(),
     openingPath: () => openingPathSignal(),
+    openingProgress: () => openingProgressSignal(),
     loadError: () => errorSignal(),
     currentPage: () => pageSignal(),
     pageSizes: () => sizesSignal(),
