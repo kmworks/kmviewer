@@ -1,10 +1,10 @@
 name: CI
 
-# Fast verification for code changes. Every code change runs a lightweight Rust
-# job (`core`) and the headless desktop checks on Ubuntu; pushes to main and
-# manual dispatches also verify macOS (including AppKit backend tests) and
-# Windows. Docs-only changes skip the build legs. Packaging and publishing live
-# in release.yml.
+# Verification for code changes. Every code change runs a lightweight Rust job
+# (`core`) plus the desktop matrix on Ubuntu (headless UI tests), macOS (AppKit
+# backend tests) and Windows on both pull requests and pushes to main, so
+# platform-specific regressions are caught before merge. Docs-only changes skip
+# the build legs. Packaging and publishing live in release.yml.
 on:
   push:
     branches: [main]
@@ -73,15 +73,15 @@ jobs:
           make lint-core
           make test-core
 
-  # Pull requests gate on Ubuntu only; pushes to main and manual dispatches
-  # also verify macOS (AppKit backend tests) and Windows.
+  # Pull requests and pushes to main both verify Ubuntu (headless UI tests),
+  # macOS (AppKit backend tests) and Windows.
   desktop:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name != 'pull_request' && fromJSON('["ubuntu-24.04","macos-latest","windows-latest"]') || fromJSON('["ubuntu-24.04"]') }}
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
