@@ -1,8 +1,8 @@
 <div align="center">
 
-# kmviewer
+# KMViewer
 
-<img src="assets/icon.svg" alt="kmviewer icon" width="128" height="128">
+<img src="assets/icon.svg" alt="KMViewer icon" width="128" height="128">
 
 **A fast, native local comic and ebook reader for macOS, Windows, and Linux.**
 
@@ -14,10 +14,10 @@
 
 </div>
 
-Built with [Native Shell (NSH)](https://nsh.dev) and Rust, kmviewer opens local comic archives, image folders, PDFs and EPUBs directly — no server, no library import, no waiting. Comics and PDFs render with each platform's native image decoders, text EPUBs are typeset natively in pure Rust (no WebView), and the app updates itself in place.
+Built with [Native Shell (NSH)](https://nsh.dev) and Rust, KMViewer opens local comic archives, image folders, PDFs and EPUBs directly — no server, no library import, no waiting. Comics and PDFs render with each platform's native image decoders, text EPUBs are typeset natively in pure Rust (no WebView), and the app updates itself in place.
 
 > [!NOTE]
-> **Early preview:** kmviewer is under active development. Expect rough edges, occasional bugs, and changes to behavior and saved settings between releases. Bug reports and feedback are welcome in [Issues](https://github.com/kmworks/kmviewer/issues).
+> **Early preview:** KMViewer is under active development. Expect rough edges, occasional bugs, and changes to behavior and saved settings between releases. Bug reports and feedback are welcome in [Issues](https://github.com/kmworks/kmviewer/issues).
 
 ## Download
 
@@ -107,6 +107,6 @@ For reading on iPhone, iPad, and Apple TV, see [KMReader](https://github.com/kmw
 
 ## License
 
-kmviewer is released under the [MIT License](LICENSE).
+KMViewer is released under the [MIT License](LICENSE).
 
 Third-party components include [Lucide](https://lucide.dev) icons (ISC License) and [UnRAR](https://www.rarlab.com/rar_add.htm) for CBR extraction (UnRAR license; source available via the [`unrar`](https://crates.io/crates/unrar) crate).

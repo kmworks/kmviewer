@@ -1,6 +1,6 @@
-# kmviewer Design Standards
+# KMViewer Design Standards
 
-kmviewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/comic EPUB), PDF and text EPUB share one window, HUD and settings model.
+KMViewer is a local comic and ebook reader: comics (CBZ/CBR/CB7/CBT/LHA/folders/comic EPUB), PDF and text EPUB share one window, HUD and settings model.
 
 ## Targets
 
