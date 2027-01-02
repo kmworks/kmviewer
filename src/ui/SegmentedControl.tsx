@@ -45,11 +45,11 @@ export function SegmentedControl<T extends string>(props: {
               onChange={({ pressed }) => {
                 if (pressed) props.onChange(option().value);
               }}
-              class={`h-6 flex-row items-center justify-center gap-1.5 rounded-[6px] px-2 active:scale-[0.97] ${full() ? "flex-1" : ""} ${
+              class={`h-6 flex-row items-center justify-center gap-1.5 rounded-[6px] px-2 ${full() ? "flex-1" : ""} ${
                 active() ? "bg-background shadow-sm" : "hover:bg-accent/60"
               } disabled:opacity-40`}
               style={{
-                transitionProperty: "background-color, transform",
+                transitionProperty: "background-color",
                 transitionDuration: motion.press,
                 transitionTimingFunction: curves.standard,
               }}

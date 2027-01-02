@@ -18,17 +18,16 @@ const interactiveGlassStyle = {
   glassEffect: "regular interactive" as const,
 };
 
-/** Floating pill surface for reader HUD bars. */
+/** Floating pill surface for reader HUD bars. Fades in place like native
+ * overlay chrome — no sliding in from the window edges. */
 export function HudPill(props: {
   visible: boolean;
-  edge: "top" | "bottom";
   children: JSX.Element;
   class?: string;
   testID?: string;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
 }) {
-  const offset = () => (props.visible ? 0 : props.edge === "top" ? -8 : 8);
   return (
     <View
       testID={props.testID}
@@ -37,8 +36,7 @@ export function HudPill(props: {
       style={{
         ...glassStyle,
         opacity: props.visible ? 1 : 0,
-        transform: [{ translateY: offset() }],
-        transitionProperty: "opacity, transform",
+        transitionProperty: "opacity",
         transitionDuration: motion.hud,
         transitionTimingFunction: curves.out,
         pointerEvents: props.visible ? "auto" : "none",
@@ -55,19 +53,12 @@ export function HudPill(props: {
  * circle for the bookmark button. */
 export function HudGlassButton(props: {
   visible: boolean;
-  /** Slide-in direction when hidden. */
-  from: "left" | "right" | "top";
   children: JSX.Element;
   class?: string;
   testID?: string;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
 }) {
-  const hiddenTransform = () => {
-    if (props.from === "left") return [{ translateX: -8 }];
-    if (props.from === "right") return [{ translateX: 8 }];
-    return [{ translateY: -8 }];
-  };
   return (
     <View
       testID={props.testID}
@@ -76,8 +67,7 @@ export function HudGlassButton(props: {
       style={{
         ...interactiveGlassStyle,
         opacity: props.visible ? 1 : 0,
-        transform: props.visible ? [] : hiddenTransform(),
-        transitionProperty: "opacity, transform",
+        transitionProperty: "opacity",
         transitionDuration: motion.hud,
         transitionTimingFunction: curves.out,
         pointerEvents: props.visible ? "auto" : "none",

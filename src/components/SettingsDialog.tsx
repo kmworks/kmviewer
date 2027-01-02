@@ -3,7 +3,6 @@ import { preferences, resetAllSettings, updatePreferences } from "../store";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
-import { animatePresence } from "../ui/Motion";
 import { Slider } from "../ui/Slider";
 import { SwitchRow } from "../ui/Switch";
 import { curves, type IconName, motion, sizes } from "../ui/tokens";
@@ -58,15 +57,14 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   accessibilityState={{ selected: active() }}
                   onPress={() => {
                     if (active()) return;
-                    animatePresence();
                     tab.set(t().id);
                   }}
                   style={{
-                    transitionProperty: "background-color, transform",
+                    transitionProperty: "background-color",
                     transitionDuration: motion.press,
                     transitionTimingFunction: curves.standard,
                   }}
-                  class={`flex-row items-center gap-2 rounded-[6px] px-2.5 py-1.5 active:scale-[0.98] ${
+                  class={`flex-row items-center gap-2 rounded-[6px] px-2.5 py-1.5 ${
                     active() ? "bg-background shadow-sm" : "hover:bg-accent/60"
                   }`}
                 >

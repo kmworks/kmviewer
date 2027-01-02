@@ -23,10 +23,6 @@ export const motion = {
   popover: 200,
   /** Toasts and quiet indicators entering (ms). */
   toast: 180,
-  /** Welcome screen block entrance (ms). */
-  welcome: 260,
-  /** Stagger step between welcome blocks / recent cards (ms). */
-  stagger: 32,
   /** Scrubber preview bubble gliding along the track (ms). */
   glide: 110,
   /** Backdrop / theme color cross-fade (ms). */
@@ -39,12 +35,7 @@ export const curves = {
   out: "cubic-bezier(0.22, 1, 0.36, 1)",
   /** Symmetric curve for state changes (hover, selection, toggles). */
   standard: "cubic-bezier(0.2, 0, 0, 1)",
-  /** Same decelerating curve as a Bézier tuple for `MotionSpec.easing`. */
-  outBezier: [0.22, 1, 0.36, 1] as [number, number, number, number],
 } as const;
-
-/** Crisp spring with no visible overshoot for popovers and bubbles. */
-export const popoverSpring = { stiffness: 460, damping: 40, mass: 1 } as const;
 
 export const sizes = {
   iconSm: 14,

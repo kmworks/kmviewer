@@ -31,7 +31,7 @@ export function FootnoteBubble() {
         >
           <View
             testID="epub-footnote"
-            style={enterMotion("bubble", { duration: motion.popover })}
+            style={enterMotion({ duration: motion.popover })}
             class="max-w-[340px] gap-2.5 rounded-(--radius) border border-border bg-popover px-4 py-3 shadow-lg"
           >
             <View class="flex-row items-start gap-2">
@@ -106,7 +106,7 @@ export function LinkPreviewCard() {
           <Overlay anchor={{ x: p().x, y: p().y }} placement="top" align="center" offset={12} margin={16}>
             <View
               testID="link-preview"
-              style={[{ pointerEvents: "none" }, enterMotion("bubble", { duration: motion.popover })]}
+              style={[{ pointerEvents: "none" }, enterMotion({ duration: motion.popover })]}
               class="w-[300px] flex-row gap-3 rounded-(--radius) border border-border bg-popover p-3 shadow-lg"
             >
               <View
@@ -150,7 +150,7 @@ export function ImageViewerOverlay() {
             onPress={r.closeImageViewer}
             style={[
               { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backdropFilter: "blur(20px)" },
-              enterMotion("fade", { duration: motion.overlay }),
+              enterMotion({ duration: motion.overlay }),
             ]}
             class="items-center justify-center bg-reader-canvas/90 p-8"
           >

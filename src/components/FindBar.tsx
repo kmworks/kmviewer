@@ -68,9 +68,8 @@ export function FindBar() {
             borderCurve: "continuous",
             glassEffect: "regular",
             backdropFilter: "blur(20px)",
-            transformOrigin: "50% 0%",
           },
-          enterMotion("popover"),
+          enterMotion(),
         ]}
         class="w-full max-w-[440px] flex-row items-center gap-1 border border-border/60 bg-popover/60 p-1 shadow-lg"
       >

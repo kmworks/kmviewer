@@ -569,7 +569,6 @@ export function createReaderStore(host: ReaderHost) {
       resetTextState();
       // In-flight async calls hold the previous instance alive until they finish;
       // QuickJS's collector frees it afterwards.
-      if (untracked(bookSignal) === null) animatePresence({ enter: 220, exit: 140 });
       batch(() => {
         bookSignal.set(next);
         infoSignal.set(info);

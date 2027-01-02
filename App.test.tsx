@@ -15,7 +15,7 @@ function sampleCbzUri(): string {
 }
 
 /** Reveals the auto-hiding reader controls by moving the pointer to the top edge
- * and waits for the native slide-in transition to settle before clicking. */
+ * and waits for the native fade-in transition to settle before clicking. */
 async function showHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
   const p = scope ? `${scope} >> ` : "";
   const id = `${p}id:reader-hud-tools`;

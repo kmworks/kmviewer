@@ -160,12 +160,7 @@ export function ActionMenu(props: {
       popupStyle={{
         glassEffect: "regular",
         backdropFilter: "blur(24px)",
-        transitionProperty: "opacity, transform",
-        transitionDuration: motion.popover,
-        transitionTimingFunction: curves.out,
       }}
-      popupStartingClass="opacity-0 scale-[0.97] -translate-y-1"
-      popupEndingClass="opacity-0 scale-[0.97] -translate-y-1"
     >
       {renderEntries(props.items())}
     </BaseMenu>
