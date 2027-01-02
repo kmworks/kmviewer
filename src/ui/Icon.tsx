@@ -1,7 +1,7 @@
 import { Canvas, type CanvasRenderingContext2D } from "nsh";
 import { type IconName, type LucideElement, lucidePaths, sizes } from "./tokens";
 
-function drawElement(cx: CanvasRenderingContext2D, el: LucideElement) {
+function drawElement(cx: CanvasRenderingContext2D, el: LucideElement, filled: boolean) {
   cx.beginPath();
   switch (el.tag) {
     case "path":
@@ -23,6 +23,7 @@ function drawElement(cx: CanvasRenderingContext2D, el: LucideElement) {
       break;
     }
   }
+  if (filled) cx.fill();
   cx.stroke();
 }
 
@@ -163,8 +164,9 @@ function arcTo(
   }
 }
 
-/** A Lucide vector icon tinted with a theme token color (`token("foreground")`). */
-export function Icon(props: { name: IconName; size?: number; tint: string }) {
+/** A Lucide vector icon tinted with a theme token color (`token("foreground")`).
+ * `filled` also fills each shape with `tint` (e.g. an active bookmark). */
+export function Icon(props: { name: IconName; size?: number; tint: string; filled?: boolean }) {
   const size = () => props.size ?? sizes.iconMd;
   return (
     <Canvas
@@ -173,11 +175,12 @@ export function Icon(props: { name: IconName; size?: number; tint: string }) {
         const scale = width / 24;
         cx.scale(scale, scale);
         cx.strokeStyle = props.tint;
+        cx.fillStyle = props.tint;
         cx.lineWidth = 2;
         cx.lineCap = "round";
         cx.lineJoin = "round";
         for (const el of lucidePaths[props.name] as readonly LucideElement[]) {
-          drawElement(cx, el);
+          drawElement(cx, el, props.filled ?? false);
         }
       }}
     />

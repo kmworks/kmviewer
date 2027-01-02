@@ -1687,20 +1687,30 @@ impl ComicBook {
         })
     }
 
-    /// Lists the bookmarks saved for this EPUB in reading order.
+    /// Lists the bookmarks saved for this EPUB or PDF in reading order. EPUB
+    /// positions are re-resolved from their text anchors against the current
+    /// layout so they stay accurate after re-typesetting.
     pub async fn epub_bookmarks(this: Instance<Self>) -> Result<Vec<EpubBookmark>, String> {
-        let key = this.with(|book| book.key.clone());
+        let (key, epub) = this.with(|book| (book.key.clone(), book.epub.clone()));
         blocking(move || {
-            store::bookmarks(&key)
+            let mut list: Vec<EpubBookmark> = store::bookmarks(&key)
                 .into_iter()
-                .map(|b| EpubBookmark {
-                    id: b.id,
-                    label: b.label,
-                    locator: b.locator,
-                    chapter: b.chapter,
-                    position: b.position,
+                .map(|b| {
+                    let position = epub
+                        .as_ref()
+                        .and_then(|e| e.locate(&b.locator))
+                        .map_or(b.position, |p| p as u32);
+                    EpubBookmark {
+                        id: b.id,
+                        label: b.label,
+                        locator: b.locator,
+                        chapter: b.chapter,
+                        position,
+                    }
                 })
-                .collect()
+                .collect();
+            list.sort_by_key(|b| b.position);
+            list
         })
         .await
         .map_err(|e| format!("Failed to read bookmarks: {e}"))

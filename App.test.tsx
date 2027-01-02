@@ -667,18 +667,38 @@ test("searches a text PDF through its embedded text layer", async () => {
   await app.waitUntil(() => !app.shows("id:epub-contents"));
   await app.waitFor("1 / 2");
 
-  // PDF bookmarks persist alongside EPUB ones.
+  // PDF bookmarks toggle from the HUD circle and stay in sync with the sheet.
   const bookmarkCount = () => {
     const label = app.texts().find((t) => /^Bookmarks(?: \(\d+\))?$/.test(t)) ?? "Bookmarks";
     const match = label.match(/\((\d+)\)/);
     return match ? Number(match[1]) : 0;
   };
+  const hudBookmarkSelected = () => {
+    const node = app.accessibility("id:reader-hud-bookmark");
+    return node?.children.some((c) => c.selected) ?? node?.selected ?? false;
+  };
+  await showHud(app);
+  await app.hover("id:reader-hud-bookmark");
+  if (hudBookmarkSelected()) {
+    await app.press("Remove Bookmark");
+    await app.waitUntil(() => !hudBookmarkSelected());
+  }
   await app.keyboard.press("t");
   await app.waitFor("id:epub-contents");
   const before = bookmarkCount();
-  await app.press("Add Bookmark");
-  await app.waitUntil(() => bookmarkCount() === before + 1);
   await app.press("Done");
+  await showHud(app);
+  await app.hover("id:reader-hud-bookmark");
+  await app.press("Add Bookmark");
+  await app.waitUntil(() => hudBookmarkSelected());
+  await app.waitFor("Remove Bookmark");
+  await app.keyboard.press("t");
+  await app.waitFor("id:epub-contents");
+  await app.waitUntil(() => bookmarkCount() === before + 1);
+  await app.press("Remove Bookmark");
+  await app.waitUntil(() => bookmarkCount() === before);
+  await app.press("Done");
+  await app.waitUntil(() => !hudBookmarkSelected());
 
   await showHud(app);
   await closeWindowFromKeyboard(app);
@@ -755,17 +775,39 @@ test("reads a text EPUB natively with contents, find, bookmarks and themes", asy
   await app.hover("id:app-root");
   await app.wait(300);
 
-  // Bookmarks are saved per book and listed in the Contents sheet.
+  // Bookmarks are saved per book, listed in the Contents sheet and toggled
+  // from the HUD bookmark circle (filled / selected while the page is saved).
   const bookmarkCount = () => {
     const label = app.texts().find((t) => /^Bookmarks(?: \(\d+\))?$/.test(t)) ?? "Bookmarks";
     const match = label.match(/\((\d+)\)/);
     return match ? Number(match[1]) : 0;
   };
+  const hudBookmarkSelected = () => {
+    const node = app.accessibility("id:reader-hud-bookmark");
+    return node?.children.some((c) => c.selected) ?? node?.selected ?? false;
+  };
+  await showHud(app);
+  await app.hover("id:reader-hud-bookmark");
+  if (hudBookmarkSelected()) {
+    await app.press("Remove Bookmark");
+    await app.waitUntil(() => !hudBookmarkSelected());
+  }
   await app.keyboard.press("t");
   await app.waitFor("id:epub-contents");
   const beforeBookmarks = bookmarkCount();
   await app.press("Add Bookmark");
   await app.waitUntil(() => bookmarkCount() === beforeBookmarks + 1);
+  await app.waitFor("Remove Bookmark");
+  await app.press("Done");
+  await app.waitUntil(() => hudBookmarkSelected());
+  // Clicking the filled HUD bookmark again removes it instead of duplicating.
+  await showHud(app);
+  await app.hover("id:reader-hud-bookmark");
+  await app.press("Remove Bookmark");
+  await app.waitUntil(() => !hudBookmarkSelected());
+  await app.keyboard.press("t");
+  await app.waitFor("id:epub-contents");
+  await app.waitUntil(() => bookmarkCount() === beforeBookmarks);
   await app.press("Done");
 
   await showHud(app);

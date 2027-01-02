@@ -126,7 +126,14 @@ export function EpubContentsSheet() {
         <View class="flex-row items-center justify-between gap-3">
           <SegmentedControl accessibilityLabel="Contents view" value={tab()} options={tabs()} onChange={switchTab} />
           <View class="flex-row items-center gap-2">
-            <Button label="Add Bookmark" icon="bookmark" variant="secondary" size="sm" onPress={r.addEpubBookmark} />
+            <Button
+              label={r.isCurrentPageBookmarked() ? "Remove Bookmark" : "Add Bookmark"}
+              icon="bookmark"
+              iconFilled={r.isCurrentPageBookmarked()}
+              variant="secondary"
+              size="sm"
+              onPress={r.toggleBookmark}
+            />
             <Button label="Done" variant="primary" size="sm" onPress={() => r.setThumbnailsOpen(false)} />
           </View>
         </View>
@@ -185,7 +192,7 @@ export function EpubContentsSheet() {
                     transitionTimingFunction: curves.standard,
                   }}
                 >
-                  <Icon name="bookmark" size={sizes.iconSm} tint={token("primary")} />
+                  <Icon name="bookmark" size={sizes.iconSm} tint={token("primary")} filled />
                   <View
                     role="button"
                     accessibilityLabel={`Go to ${bm().label}`}

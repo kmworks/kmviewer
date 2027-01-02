@@ -210,7 +210,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     onScrub: (position) => r.goToPage(position),
     onOpenToc: () => r.toggleThumbnails(),
     onOpenFind: () => r.setFindOpen(true),
-    onAddBookmark: () => r.addEpubBookmark(),
+    onToggleBookmark: () => r.toggleBookmark(),
   };
 
   const contextMenu = (): MenuItem[] => {

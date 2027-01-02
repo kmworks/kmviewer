@@ -36,7 +36,7 @@ export interface EpubHudController {
   onScrub: (position: number) => void;
   onOpenToc: () => void;
   onOpenFind: () => void;
-  onAddBookmark: () => void;
+  onToggleBookmark: () => void;
 }
 
 /** Floating reader controls shared by the image, PDF and EPUB readers,
@@ -409,12 +409,20 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
           />
         </HudPill>
         <If when={isEpub() || r.isPdf()}>
-          <HudGlassButton visible={r.hud.visible("top")} class="size-9 p-1" {...pillHold("top", "bookmark")}>
+          <HudGlassButton
+            testID="reader-hud-bookmark"
+            visible={r.hud.visible("top")}
+            class="size-9 p-1"
+            {...pillHold("top", "bookmark")}
+          >
             <IconButton
               icon="bookmark"
-              label="Add Bookmark"
+              iconFilled={r.isCurrentPageBookmarked()}
+              label={r.isCurrentPageBookmarked() ? "Remove Bookmark" : "Add Bookmark"}
               tooltipPlacement="bottom"
-              onPress={() => (isEpub() ? epub().onAddBookmark() : r.addEpubBookmark())}
+              variant={r.isCurrentPageBookmarked() ? "hudActive" : "hud"}
+              selected={r.isCurrentPageBookmarked()}
+              onPress={() => (isEpub() ? epub().onToggleBookmark() : r.toggleBookmark())}
             />
           </HudGlassButton>
         </If>

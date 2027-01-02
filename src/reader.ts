@@ -194,6 +194,7 @@ export function createReaderStore(host: ReaderHost) {
   let epubLayoutKey = "";
   let retypesetTimer: ReturnType<typeof setTimeout> | null = null;
   let retypesetSeq = 0;
+  let bookmarkBusy = false;
   let warmTimer: ReturnType<typeof setTimeout> | null = null;
   let warmSeq = 0;
   const nativeWarmed = new Map<string, number>();
@@ -473,6 +474,14 @@ export function createReaderStore(host: ReaderHost) {
       .catch(() => {});
   }
 
+  /** Bookmarks on the page(s) currently on screen (both pages of a spread). */
+  function currentBookmarks(): EpubBookmark[] {
+    const info = infoSignal();
+    if (!info || (!info.epub && info.format !== "pdf")) return [];
+    const pages = currentSpread()?.pages ?? [pageSignal()];
+    return epubBookmarksSignal().filter((bm) => pages.includes(bm.position));
+  }
+
   /** Loads per-page stream bands so continuous scroll reads as one column. */
   function refreshEpubBands() {
     const book = untracked(() => bookSignal());
@@ -540,6 +549,7 @@ export function createReaderStore(host: ReaderHost) {
           ensureEpubLinks(layout.page);
           refreshEpubToc();
           refreshEpubBands();
+          refreshEpubBookmarks();
           trackEpubPage(layout.page);
         })
         .catch((e) => showNotice(errorMessage(e)));
@@ -1140,25 +1150,51 @@ export function createReaderStore(host: ReaderHost) {
     /** EPUB table of contents with page indices for the current layout. */
     epubToc: () => epubTocSignal(),
     refreshEpubBookmarks,
-    addEpubBookmark: () => {
+    currentBookmarks,
+    isCurrentPageBookmarked: () => currentBookmarks().length > 0,
+    /** Adds a bookmark for the current page, or removes the bookmark(s) on the
+     * visible page(s) when one is already set. */
+    toggleBookmark: () => {
       const book = bookSignal();
       const info = infoSignal();
-      const page = pageSignal();
-      if (!book || !info || (!info.epub && info.format !== "pdf")) return;
+      if (!book || !info || (!info.epub && info.format !== "pdf") || bookmarkBusy) return;
+      bookmarkBusy = true;
+      const done = () => {
+        bookmarkBusy = false;
+      };
+      const existing = untracked(currentBookmarks);
+      if (existing.length > 0) {
+        void Promise.all(existing.map((bm) => book.removeEpubBookmark(bm.id)))
+          .then(() => {
+            if (bookSignal() !== book) return;
+            refreshEpubBookmarks();
+            showNotice(existing.length > 1 ? "Bookmarks removed" : "Bookmark removed");
+          })
+          .catch((e) => showNotice(errorMessage(e)))
+          .finally(done);
+        return;
+      }
+      const page = untracked(() => pageSignal());
       // EPUBs bookmark a stable text anchor; PDFs bookmark the page itself.
       const locator = info.epub
         ? book.epubAnchor(page)
         : Promise.resolve<string | null>(`page:${page}`);
       void locator
         .then(async (anchor) => {
-          if (!anchor) return;
-          const chapter = info.epub ? epubChapterSignal() : "";
+          if (bookSignal() !== book) return;
+          if (!anchor) {
+            showNotice("This page can't be bookmarked");
+            return;
+          }
+          const chapter = info.epub ? untracked(() => epubChapterSignal()) : "";
           const label = chapter ? `${chapter} · p. ${page + 1}` : `Page ${page + 1}`;
           await book.addEpubBookmark(label, anchor, page, page);
+          if (bookSignal() !== book) return;
           refreshEpubBookmarks();
           showNotice("Bookmark added");
         })
-        .catch((e) => showNotice(errorMessage(e)));
+        .catch((e) => showNotice(errorMessage(e)))
+        .finally(done);
     },
     removeEpubBookmark: (id: string) => {
       const book = bookSignal();
