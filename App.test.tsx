@@ -855,6 +855,77 @@ test("More actions opens the in-app menu with submenu, Escape ladder and actions
   await closeWindowFromKeyboard(app);
 });
 
+test("Windows uses styled in-app menus for reader right-click, More and Welcome cards", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "windows" });
+  try {
+    // `--target` runs on the host OS regardless of `platform`; only headless
+    // runs simulate Windows.
+    let realBackend = false;
+    try {
+      await app.screenshot(null);
+      realBackend = true;
+    } catch {}
+    if (realBackend) return;
+
+    await app.waitFor("id:app-root");
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
+
+    // Reader right-click opens the styled in-app context menu (not Win32's
+    // native popup), with cascading submenus and Escape unwinding.
+    await app.rightClick("id:reader-viewport");
+    await app.waitFor("Copy Page Image");
+    expect(app.menu()).toBeNull();
+    expect(app.shows("Layout")).toBe(true);
+    expect(app.shows("Show in File Manager")).toBe(true);
+
+    await app.press("Layout");
+    await app.waitFor("Single Page");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Single Page"));
+    await app.waitFor("Copy Page Image");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Copy Page Image"));
+    expect(app.windowIds().length).toBe(1);
+
+    // More (`⋯`) opens on Windows with the same in-app menu rows.
+    await holdHud(app);
+    await app.press("More actions");
+    await app.waitFor("Book Info & Notes…");
+    expect(app.menu()).toBeNull();
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Book Info & Notes…"));
+
+    await closeWindowFromKeyboard(app);
+
+    // Welcome Recent card right-click opens the styled in-app context menu
+    // at full width instead of a cramped Win32 popup.
+    await app.keyboard.press("mod+n");
+    await app.waitFor("Recent");
+    await app.rightClick("portrait, Page 1 of 6");
+    await app.waitFor("Open in New Window");
+    expect(app.menu()).toBeNull();
+    expect(app.shows("Show in File Manager")).toBe(true);
+    expect(app.shows("Remove from Recent")).toBe(true);
+
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Open in New Window"));
+    expect(app.windowIds().length).toBe(1);
+
+    await app.rightClick("portrait, Page 1 of 6");
+    await app.waitFor("Open in New Window");
+    const before = app.windowIds();
+    await app.press("Open in New Window");
+    await app.waitUntil(() => app.windowIds().length === before.length + 1);
+  } finally {
+    for (let guard = 0; app.windowIds().length > 0 && guard < 6; guard++) {
+      await app.keyboard.press("escape");
+      await app.wait(350);
+    }
+  }
+});
+
 test("opens an LHA archive in natural page order", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("sample.lzh")]);

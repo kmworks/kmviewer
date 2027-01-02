@@ -1,11 +1,12 @@
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
-import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
+import { currentWindow } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
 import { isSettingsOpenFor, preferences, setSettingsOpen } from "../store";
 import { Button, IconButton } from "../ui/Button";
+import { ContextActionMenu, type MenuEntry } from "../ui/Menu";
 import { enterMotion } from "../ui/Motion";
-import { curves, iconSvgUri, motion } from "../ui/tokens";
+import { curves, motion } from "../ui/tokens";
 import { WindowDragStrip } from "../ui/WindowDragStrip";
 import { ContinuousViewport } from "./ContinuousViewport";
 import { EpubContentsSheet } from "./EpubContentsSheet";
@@ -213,7 +214,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     onToggleBookmark: () => r.toggleBookmark(),
   };
 
-  const contextMenu = (): MenuItem[] => {
+  const contextMenu = (): MenuEntry[] => {
     const s = r.settings();
     const info = r.bookInfo();
     const total = info?.pageCount ?? 0;
@@ -221,38 +222,38 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     return [
       ...(selection
         ? [
-            { label: "Copy Text", icon: iconSvgUri("copy"), shortcut: "mod+c", onSelect: () => void r.copySelectedText() } as MenuItem,
-            { label: "Speak", icon: iconSvgUri("volume"), onSelect: r.speakSelectedText } as MenuItem,
-            { label: "Stop Speaking", icon: iconSvgUri("x"), onSelect: r.stopSpeaking } as MenuItem,
-            { type: "separator" } as MenuItem,
+            { label: "Copy Text", icon: "copy", shortcut: "mod+c", onSelect: () => void r.copySelectedText() } satisfies MenuEntry,
+            { label: "Speak", icon: "volume", onSelect: r.speakSelectedText } satisfies MenuEntry,
+            { label: "Stop Speaking", icon: "x", onSelect: r.stopSpeaking } satisfies MenuEntry,
+            { type: "separator" } satisfies MenuEntry,
           ]
         : []),
       {
         label: "Previous Page",
-        icon: iconSvgUri("chevronLeft"),
+        icon: "chevronLeft",
         shortcut: "pageup",
         disabled: r.currentPage() <= 0,
         onSelect: () => r.stepReading(-1),
       },
       {
         label: "Next Page",
-        icon: iconSvgUri("chevronRight"),
+        icon: "chevronRight",
         shortcut: "pagedown",
         disabled: r.currentPage() >= total - 1,
         onSelect: () => r.stepReading(1),
       },
-      { label: "Go to Page…", icon: iconSvgUri("hash"), shortcut: "mod+g", onSelect: () => r.setGoToOpen(true) },
+      { label: "Go to Page…", icon: "hash", shortcut: "mod+g", onSelect: () => r.setGoToOpen(true) },
       { type: "separator" },
       {
         label: "Layout",
-        icon: iconSvgUri("columns"),
-        submenu: [
-          { label: "Single Page", icon: iconSvgUri("file"), checked: s.layout === "single", onSelect: () => r.updateSettings({ layout: "single" }) },
-          { label: "Auto Page", icon: iconSvgUri("sparkles"), checked: s.layout === "auto", onSelect: () => r.updateSettings({ layout: "auto" }) },
-          { label: "Double Page", icon: iconSvgUri("columns"), checked: s.layout === "double", onSelect: () => r.updateSettings({ layout: "double" }) },
+        icon: "columns",
+        items: [
+          { label: "Single Page", icon: "file", checked: s.layout === "single", onSelect: () => r.updateSettings({ layout: "single" }) },
+          { label: "Auto Page", icon: "sparkles", checked: s.layout === "auto", onSelect: () => r.updateSettings({ layout: "auto" }) },
+          { label: "Double Page", icon: "columns", checked: s.layout === "double", onSelect: () => r.updateSettings({ layout: "double" }) },
           {
             label: "Continuous Scroll",
-            icon: iconSvgUri("scrollText"),
+            icon: "scrollText",
             checked: s.layout === "continuous",
             onSelect: () => r.updateSettings({ layout: "continuous" }),
           },
@@ -260,16 +261,16 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       },
       {
         label: "Direction",
-        icon: iconSvgUri("arrowLeftRight"),
-        submenu: [
-          { label: "Right to Left (Manga)", icon: iconSvgUri("arrowLeftRight"), checked: s.direction === "rtl", onSelect: () => r.updateSettings({ direction: "rtl" }) },
-          { label: "Left to Right", icon: iconSvgUri("arrowRightLeft"), checked: s.direction === "ltr", onSelect: () => r.updateSettings({ direction: "ltr" }) },
+        icon: "arrowLeftRight",
+        items: [
+          { label: "Right to Left (Manga)", icon: "arrowLeftRight", checked: s.direction === "rtl", onSelect: () => r.updateSettings({ direction: "rtl" }) },
+          { label: "Left to Right", icon: "arrowRightLeft", checked: s.direction === "ltr", onSelect: () => r.updateSettings({ direction: "ltr" }) },
         ],
       },
       {
         label: "Fit",
-        icon: iconSvgUri("fit"),
-        submenu: [
+        icon: "fit",
+        items: [
           { label: "Fit Page", checked: s.fit === "page", onSelect: () => r.updateSettings({ fit: "page" }) },
           { label: "Fit Width", checked: s.fit === "width", onSelect: () => r.updateSettings({ fit: "width" }) },
           { label: "Fit Height", checked: s.fit === "height", onSelect: () => r.updateSettings({ fit: "height" }) },
@@ -280,46 +281,46 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         ? [
             {
               label: "Filename Encoding",
-              icon: iconSvgUri("fileText"),
-              submenu: Comic.supportedEncodings().map((enc) => ({
+              icon: "fileText",
+              items: Comic.supportedEncodings().map((enc) => ({
                 label: enc.label,
                 checked: info.encoding === enc.id,
                 onSelect: () => void r.setEncoding(enc.id),
               })),
-            } as MenuItem,
+            } satisfies MenuEntry,
           ]
         : []),
       {
         label: "Rotate",
-        icon: iconSvgUri("rotateCw"),
-        submenu: [
-          { label: "Rotate Left", icon: iconSvgUri("rotateCcw"), shortcut: "mod+l", onSelect: r.rotateLeft },
-          { label: "Rotate Right", icon: iconSvgUri("rotateCw"), shortcut: "mod+r", onSelect: r.rotateRight },
+        icon: "rotateCw",
+        items: [
+          { label: "Rotate Left", icon: "rotateCcw", shortcut: "mod+l", onSelect: r.rotateLeft },
+          { label: "Rotate Right", icon: "rotateCw", shortcut: "mod+r", onSelect: r.rotateRight },
           { label: "No Rotation", disabled: s.rotation === 0, onSelect: r.resetRotation },
         ],
       },
       { type: "separator" },
-      { label: "Thumbnail Overview", icon: iconSvgUri("layoutGrid"), shortcut: "t", onSelect: r.toggleThumbnails },
-      { label: "Image Loupe", icon: iconSvgUri("zoomIn"), shortcut: "u", checked: r.isLoupeActive(), onSelect: r.toggleLoupe },
+      { label: "Thumbnail Overview", icon: "layoutGrid", shortcut: "t", onSelect: r.toggleThumbnails },
+      { label: "Image Loupe", icon: "zoomIn", shortcut: "u", checked: r.isLoupeActive(), onSelect: r.toggleLoupe },
       { type: "separator" },
-      ...(r.currentSpread()?.pages ?? [r.currentPage()]).map((p, _i, all) => ({
+      ...(r.currentSpread()?.pages ?? [r.currentPage()]).map((p, _i, all): MenuEntry => ({
         label: all.length > 1 ? `Export Page ${p + 1}…` : "Export Page…",
-        icon: iconSvgUri("download"),
+        icon: "download",
         shortcut: all.length > 1 ? undefined : "mod+s",
         onSelect: () => void r.exportPage(p),
       })),
       {
         label: "Copy Page Image",
-        icon: iconSvgUri("copy"),
+        icon: "copy",
         shortcut: "mod+shift+c",
         onSelect: () => void r.copyPageImage(r.currentSpread()?.pages[0] ?? r.currentPage()),
       },
-      { label: "Hide Page", icon: iconSvgUri("eyeOff"), shortcut: "mod+backspace", onSelect: r.hideCurrentPage },
+      { label: "Hide Page", icon: "eyeOff", shortcut: "mod+backspace", onSelect: r.hideCurrentPage },
       ...(r.hiddenPageSet().size > 0
-        ? [{ label: `Unhide All Pages (${r.hiddenPageSet().size})`, icon: iconSvgUri("eye"), onSelect: r.unhideAllPages }]
+        ? [{ label: `Unhide All Pages (${r.hiddenPageSet().size})`, icon: "eye", onSelect: r.unhideAllPages } satisfies MenuEntry]
         : []),
-      { label: "Book Info & Notes…", icon: iconSvgUri("info"), shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
-      { label: "Show in File Manager", icon: iconSvgUri("folderOpen"), onSelect: r.revealCurrentBook },
+      { label: "Book Info & Notes…", icon: "info", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
+      { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
     ];
   };
 
@@ -329,75 +330,80 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
   };
 
   return (
-    <View
-      class="flex-1 bg-reader-canvas"
-      style={{ cursor: r.hud.cursorHidden() ? "none" : "default" }}
-      accessibilityLabel={pageRange()}
-      onLayout={(e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
-      onContextMenu={(e) => void Menu.popup(contextMenu(), e.pagePosition)}
-      onMouseMove={(e) => r.hud.pointerMove(e.position.x, e.position.y, size().width, size().height)}
-      onMouseLeave={() => r.hud.pointerLeave()}
-    >
-      <ReaderBackdrop />
+    <ContextActionMenu
+      class="flex-1"
+      items={contextMenu}
+      trigger={
+        <View
+          class="flex-1 bg-reader-canvas"
+          style={{ cursor: r.hud.cursorHidden() ? "none" : "default" }}
+          accessibilityLabel={pageRange()}
+          onLayout={(e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+          onMouseMove={(e) => r.hud.pointerMove(e.position.x, e.position.y, size().width, size().height)}
+          onMouseLeave={() => r.hud.pointerLeave()}
+        >
+          <ReaderBackdrop />
 
-      {r.settings().layout === "continuous" ? <ContinuousViewport /> : <PagedViewport />}
+          {r.settings().layout === "continuous" ? <ContinuousViewport /> : <PagedViewport />}
 
-      {/* Below the HUD capsules so their buttons keep their presses. */}
-      <WindowDragStrip />
+          {/* Below the HUD capsules so their buttons keep their presses. */}
+          <WindowDragStrip />
 
-      <If when={!r.isThumbnailsOpen()}>
-        <ReaderHud epub={r.isEpub() ? epubHud : undefined} />
-      </If>
+          <If when={!r.isThumbnailsOpen()}>
+            <ReaderHud epub={r.isEpub() ? epubHud : undefined} />
+          </If>
 
-      {/* Quiet reading indicators shown only while controls are hidden. */}
-      <ReadingIndicators />
+          {/* Quiet reading indicators shown only while controls are hidden. */}
+          <ReadingIndicators />
 
-      <FootnoteBubble />
-      <LinkPreviewCard />
-      <ImageViewerOverlay />
+          <FootnoteBubble />
+          <LinkPreviewCard />
+          <ImageViewerOverlay />
 
-      <If when={r.isFindOpen()}>
-        <FindBar />
-      </If>
+          <If when={r.isFindOpen()}>
+            <FindBar />
+          </If>
 
-      <If when={r.textSelection() && !r.isTextDragging() && !r.isFindOpen()}>
-        <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "box-none" }}>
-          <View
-            style={[
-              {
-                borderRadius: 9999,
-                borderCurve: "continuous",
-                glassEffect: "regular",
-                backdropFilter: "blur(20px)",
-              },
-              enterMotion({ duration: motion.preview }),
-            ]}
-            class="flex-row items-center gap-1 border border-border/60 bg-popover/60 p-1 shadow-lg"
-          >
-            <Button label="Copy" icon="copy" variant="hud" size="sm" onPress={() => void r.copySelectedText()} />
-            <Button label="Speak" icon="volume" variant="hud" size="sm" onPress={r.speakSelectedText} />
-            <Button label="Clear" icon="x" variant="hud" size="sm" onPress={r.clearTextSelection} />
-          </View>
+          <If when={r.textSelection() && !r.isTextDragging() && !r.isFindOpen()}>
+            <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "box-none" }}>
+              <View
+                style={[
+                  {
+                    borderRadius: 9999,
+                    borderCurve: "continuous",
+                    glassEffect: "regular",
+                    backdropFilter: "blur(20px)",
+                  },
+                  enterMotion({ duration: motion.preview }),
+                ]}
+                class="flex-row items-center gap-1 border border-border/60 bg-popover/60 p-1 shadow-lg"
+              >
+                <Button label="Copy" icon="copy" variant="hud" size="sm" onPress={() => void r.copySelectedText()} />
+                <Button label="Speak" icon="volume" variant="hud" size="sm" onPress={r.speakSelectedText} />
+                <Button label="Clear" icon="x" variant="hud" size="sm" onPress={r.clearTextSelection} />
+              </View>
+            </View>
+          </If>
+
+          <If when={r.notice()}>
+            <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
+              <View
+                style={enterMotion({ duration: motion.toast })}
+                class="rounded-full border border-border/60 bg-popover/75 px-3.5 py-1.5 shadow-lg"
+              >
+                <Text class="text-xs text-popover-foreground">{r.notice()}</Text>
+              </View>
+            </View>
+          </If>
+
+          <If when={r.isThumbnailsOpen()}>
+            {r.isEpub() || r.isPdf() ? <EpubContentsSheet /> : <ThumbnailGrid />}
+          </If>
+
+          <GoToPageDialog />
         </View>
-      </If>
-
-      <If when={r.notice()}>
-        <View style={{ position: "absolute", bottom: 72, left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
-          <View
-            style={enterMotion({ duration: motion.toast })}
-            class="rounded-full border border-border/60 bg-popover/75 px-3.5 py-1.5 shadow-lg"
-          >
-            <Text class="text-xs text-popover-foreground">{r.notice()}</Text>
-          </View>
-        </View>
-      </If>
-
-      <If when={r.isThumbnailsOpen()}>
-        {r.isEpub() || r.isPdf() ? <EpubContentsSheet /> : <ThumbnailGrid />}
-      </If>
-
-      <GoToPageDialog />
-    </View>
+      }
+    />
   );
 }
 

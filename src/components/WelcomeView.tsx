@@ -1,5 +1,5 @@
 import { effect, Image, keymap, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { currentWindow, Menu, titleBar } from "nsh/desktop";
+import { currentWindow, titleBar } from "nsh/desktop";
 import { Comic, type RecentBook } from "kmviewer-native";
 import { useReader } from "../reader";
 import {
@@ -13,10 +13,10 @@ import {
 } from "../store";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
-import { shortcutHint } from "../ui/Menu";
+import { ContextActionMenu, type MenuEntry, shortcutHint } from "../ui/Menu";
 import { enterMotion } from "../ui/Motion";
 import { HudGlassButton } from "../ui/Surface";
-import { curves, iconSvgUri, motion, sizes } from "../ui/tokens";
+import { curves, motion, sizes } from "../ui/tokens";
 import { WindowDragStrip } from "../ui/WindowDragStrip";
 import { OpenProgress } from "./OpenProgress";
 
@@ -229,66 +229,67 @@ function RecentCard(props: { book: RecentBook; selected: boolean; onOpen: () => 
   const progress = () =>
     props.book.pageCount > 0 ? Math.min(1, (props.book.lastPage + 1) / props.book.pageCount) : 0;
   const subtitle = () => `Page ${props.book.lastPage + 1} of ${props.book.pageCount}`;
+  const menuItems = (): MenuEntry[] => [
+    { label: "Open", icon: "bookOpen", onSelect: props.onOpen },
+    { label: "Open in New Window", icon: "appWindow", onSelect: () => openNewWindow(props.book.path) },
+    ...(platform.desktop
+      ? [
+          {
+            label: "Show in File Manager",
+            icon: "folderOpen",
+            onSelect: () =>
+              void Comic.revealPath(props.book.path).catch((e) =>
+                r.showNotice(e instanceof Error ? e.message : String(e)),
+              ),
+          } satisfies MenuEntry,
+        ]
+      : []),
+    { type: "separator" },
+    { label: "Remove from Recent", icon: "trash", onSelect: () => void removeRecent(props.book.path) },
+  ];
 
   return (
-    <View
-      role="button"
-      accessibilityLabel={`${props.book.title}, ${subtitle()}`}
-      accessibilityState={{ selected: props.selected }}
-      onPress={props.onOpen}
-      onContextMenu={(e) =>
-        void Menu.popup(
-          [
-            { label: "Open", icon: iconSvgUri("bookOpen"), onSelect: props.onOpen },
-            { label: "Open in New Window", icon: iconSvgUri("appWindow"), onSelect: () => openNewWindow(props.book.path) },
-            ...(platform.desktop
-              ? [
-                  {
-                    label: "Show in File Manager",
-                    icon: iconSvgUri("folderOpen"),
-                    onSelect: () =>
-                      void Comic.revealPath(props.book.path).catch((e) =>
-                        r.showNotice(e instanceof Error ? e.message : String(e)),
-                      ),
-                  },
-                ]
-              : []),
-            { type: "separator" },
-            { label: "Remove from Recent", icon: iconSvgUri("trash"), onSelect: () => void removeRecent(props.book.path) },
-          ],
-          e.pagePosition,
-        )
-      }
-      class={`w-[124px] gap-2 rounded-(--radius) border-2 p-1.5 hover:bg-accent active:opacity-80 ${
-        props.selected ? "border-primary bg-accent" : "border-transparent"
-      }`}
-      style={{
-        transitionProperty: "background-color, border-color, opacity",
-        transitionDuration: 140,
-        transitionTimingFunction: curves.out,
-      }}
-    >
-      <View class="h-[168px] w-full items-center justify-center overflow-hidden rounded-[6px] border border-border bg-muted">
-        {props.book.coverPath ? (
-          <Image
-            src={props.book.coverPath}
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
-        ) : (
-          <Icon name="bookOpen" size={sizes.iconLg} tint={token("muted-foreground")} />
-        )}
-      </View>
-      <View class="gap-1 px-0.5">
-        <Text class="line-clamp-2 text-xs font-medium text-foreground">
-          {props.book.title}
-        </Text>
-        <Text class="text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-          {subtitle()}
-        </Text>
-        <View class="h-1 w-full overflow-hidden rounded-full bg-muted">
-          <View class="h-full rounded-full bg-primary" style={{ width: `${Math.round(progress() * 100)}%` }} />
+    <ContextActionMenu
+      class="self-start"
+      items={menuItems}
+      trigger={
+        <View
+          role="button"
+          accessibilityLabel={`${props.book.title}, ${subtitle()}`}
+          accessibilityState={{ selected: props.selected }}
+          onPress={props.onOpen}
+          class={`w-[124px] gap-2 rounded-(--radius) border-2 p-1.5 hover:bg-accent active:opacity-80 ${
+            props.selected ? "border-primary bg-accent" : "border-transparent"
+          }`}
+          style={{
+            transitionProperty: "background-color, border-color, opacity",
+            transitionDuration: 140,
+            transitionTimingFunction: curves.out,
+          }}
+        >
+          <View class="h-[168px] w-full items-center justify-center overflow-hidden rounded-[6px] border border-border bg-muted">
+            {props.book.coverPath ? (
+              <Image
+                src={props.book.coverPath}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              <Icon name="bookOpen" size={sizes.iconLg} tint={token("muted-foreground")} />
+            )}
+          </View>
+          <View class="gap-1 px-0.5">
+            <Text class="line-clamp-2 text-xs font-medium text-foreground">
+              {props.book.title}
+            </Text>
+            <Text class="text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {subtitle()}
+            </Text>
+            <View class="h-1 w-full overflow-hidden rounded-full bg-muted">
+              <View class="h-full rounded-full bg-primary" style={{ width: `${Math.round(progress() * 100)}%` }} />
+            </View>
+          </View>
         </View>
-      </View>
-    </View>
+      }
+    />
   );
 }
