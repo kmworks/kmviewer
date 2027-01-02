@@ -6,6 +6,7 @@ import { isSettingsOpenFor, preferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
 import { enterMotion } from "../ui/Motion";
 import { curves, motion } from "../ui/tokens";
+import { WindowDragStrip } from "../ui/WindowDragStrip";
 import { ContinuousViewport } from "./ContinuousViewport";
 import { EpubContentsSheet } from "./EpubContentsSheet";
 import { FootnoteBubble, ImageViewerOverlay, LinkPreviewCard } from "./EpubOverlays";
@@ -326,6 +327,9 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
       <ReaderBackdrop />
 
       {r.settings().layout === "continuous" ? <ContinuousViewport /> : <PagedViewport />}
+
+      {/* Below the HUD capsules so their buttons keep their presses. */}
+      <WindowDragStrip />
 
       <If when={!r.isThumbnailsOpen()}>
         <ReaderHud onClose={r.closeBook} epub={r.isEpub() ? epubHud : undefined} />
