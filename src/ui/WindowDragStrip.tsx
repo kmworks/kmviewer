@@ -8,6 +8,14 @@ export function useWindowDraggable(): () => boolean {
   return () => win.state()?.mode !== "fullScreen";
 }
 
+/** Top space reserved below the hidden title bar in windowed mode so pages
+ * stay clear of system window controls and the quiet title; `0` in full
+ * screen where the OS hides them. Call while rendering. */
+export function useReaderTopInset(): () => number {
+  const win = currentWindow();
+  return () => (win.state()?.mode === "fullScreen" ? 0 : Math.max(56, titleBar().height));
+}
+
 /** Top-edge drag region for a window with `titleBar: { style: "hidden" }`.
  * Hiding the system title bar leaves Windows and Linux with no caption to
  * grab, so the app must mark its own drag region; macOS only falls back to

@@ -1,5 +1,5 @@
 import { cleanup, Scroll, signal, Text, View } from "nsh";
-import { titleBar } from "nsh/desktop";
+import { currentWindow, titleBar } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import type { HudZone } from "../hud";
 import { useReader } from "../reader";
@@ -44,6 +44,8 @@ export interface EpubHudController {
  * chevrons, a slim bottom scrubber, and a persistent quiet title / page number. */
 export function ReaderHud(props: { epub?: EpubHudController }) {
   const r = useReader();
+  const win = currentWindow();
+  const fullScreen = () => win.state()?.mode === "fullScreen";
   // Unmounting under the thumbnail / contents sheet skips `onMouseLeave`, so
   // drop hover holds here or they would pin the controls visible on return.
   cleanup(() => r.hud.clearHolds());
@@ -305,31 +307,36 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
       </If>
 
       {/* Persistent quiet title, centered below the system title bar: stays
-          visible when the interactive controls hide (Apple Books style). */}
-      <View
-        testID="reader-title"
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          paddingTop: 12,
-          alignItems: "center",
-          pointerEvents: "none",
-        }}
-      >
-        <View class="max-w-[38%] items-center gap-0.5">
-          <Text class="line-clamp-1 text-center text-xs font-medium" style={{ color: backdropInk(), opacity: 0.85 }}>
-            {info()?.title ?? ""}
-          </Text>
-          <Text
-            class="line-clamp-1 text-center text-[11px]"
-            style={{ color: backdropInk(), opacity: 0.65, fontVariant: ["tabular-nums"] }}
-          >
-            {subtitle()}
-          </Text>
+          visible when the interactive controls hide (Apple Books style).
+          Hidden in full screen for comics and PDFs, whose full-bleed pages
+          have no top margin; windowed mode reserves a top band for it and
+          text EPUB cards carry their own internal margins. */}
+      <If when={isEpub() || !fullScreen()}>
+        <View
+          testID="reader-title"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            paddingTop: 12,
+            alignItems: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <View class="max-w-[38%] items-center gap-0.5">
+            <Text class="line-clamp-1 text-center text-xs font-medium" style={{ color: backdropInk(), opacity: 0.85 }}>
+              {info()?.title ?? ""}
+            </Text>
+            <Text
+              class="line-clamp-1 text-center text-[11px]"
+              style={{ color: backdropInk(), opacity: 0.65, fontVariant: ["tabular-nums"] }}
+            >
+              {subtitle()}
+            </Text>
+          </View>
         </View>
-      </View>
+      </If>
 
       {/* Top-left capsule: contents / thumbnails and display. Sits beside the
           system's window controls, centered on the same line. */}

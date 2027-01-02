@@ -1,5 +1,5 @@
 import { effect, mount, platform, Text, untracked, View } from "nsh";
-import { Application, currentWindow, displays, isAvailable, Menu, type MenuItem, Window } from "nsh/desktop";
+import { Application, currentWindow, displays, isAvailable, Menu, type MenuItem, titleBar, Window } from "nsh/desktop";
 import { promptForUpdate } from "nsh/updater";
 import { Comic } from "kmviewer-native";
 import { ReaderContext, useReader } from "./src/reader";
@@ -466,6 +466,9 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
       allDisplays[0]?.visibleBounds;
     if (!workArea) return;
     const settings = store.settings();
+    // The reader viewport reserves a top band below the hidden title bar in
+    // windowed mode, so include it in the vertical chrome when sizing to fit.
+    const topInset = Math.max(56, titleBar().height);
     const target = fitWindowToBook({
       pageWidth: pageSize.width,
       pageHeight: pageSize.height,
@@ -475,9 +478,12 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
       windowBounds: state.bounds,
       chrome: {
         width: state.bounds.size.width - state.contentBounds.size.width,
-        height: state.bounds.size.height - state.contentBounds.size.height,
+        height: state.bounds.size.height - state.contentBounds.size.height + topInset,
       },
-      minContent: READER_MIN_SIZE,
+      minContent: {
+        width: READER_MIN_SIZE.width,
+        height: READER_MIN_SIZE.height + topInset,
+      },
       growOnly,
     });
     if (target) win.setBounds(target);
@@ -502,9 +508,12 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
       minSize={READER_MIN_SIZE}
       restoreBounds={isMain}
       defaultPosition={isMain ? undefined : "center"}
-      // Hidden title bar with the traffic lights inset equally from the top and
-      // left edges (21pt), centering them at y=28 on the 36pt capsules (top: 10).
-      titleBar={{ style: "hidden", height: 56, controlsOffset: { x: 21, y: 21 } }}
+      // Hidden title bar: macOS insets traffic lights equally (21pt) to center
+      // them on the 36pt capsules; Windows keeps its caption buttons flush with
+      // the top-right corner so their hover fills stay full-height and native.
+      titleBar={
+        mac ? { style: "hidden", height: 56, controlsOffset: { x: 21, y: 21 } } : { style: "hidden", height: 56 }
+      }
     >
       <ReaderContext.Provider value={store}>
         <App windowId={props.id} />

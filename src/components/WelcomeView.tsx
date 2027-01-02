@@ -60,6 +60,9 @@ export function WelcomeView(props: { windowId: string }) {
         "shift+o": () => {
           if (idle()) void pickAndOpenFolder();
         },
+        "mod+,": () => {
+          if (idle()) setSettingsOpen(true);
+        },
         left: () => move(-1),
         right: () => move(1),
         up: () => move(-cols()),
