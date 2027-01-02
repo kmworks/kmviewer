@@ -1,35 +1,20 @@
 import { Image, View } from "nsh";
-import type { BackgroundStyle } from "kmviewer-native";
-import { epubThemeView } from "../epub";
 import { useReader } from "../reader";
+import { activeReaderTheme } from "../readerTheme";
 import { preferences } from "../store";
 import { curves, motion } from "../ui/tokens";
 
-/** Semantic canvas background class for a comic backdrop style. */
-export function readerCanvasClass(style: BackgroundStyle): string {
-  switch (style) {
-    case "black":
-      return "bg-reader-canvas-black";
-    case "gray":
-      return "bg-reader-canvas-gray";
-    case "white":
-      return "bg-reader-canvas-white";
-    case "sepia":
-      return "bg-reader-canvas-sepia";
-    case "blurred":
-      return "bg-transparent";
-    default:
-      return "bg-reader-canvas";
-  }
-}
-
-/** Backdrop behind the reader viewport: solid theme token (dark, black, gray,
- * white, sepia), a blurred dimmed fill of the current page, or EPUB paper. */
+/** Backdrop behind the reader viewport: the resolved reader theme's paper
+ * color across comics, PDFs and EPUBs, with an optional blurred, dimmed copy
+ * of the current page for image comics. */
 export function ReaderBackdrop() {
   const r = useReader();
-  const style = () => preferences().backgroundStyle;
+  const paper = () => {
+    const p = preferences();
+    return activeReaderTheme(p.readerTheme, p.colorScheme).paper;
+  };
   const fillPath = () => {
-    if (style() !== "blurred" || r.isEpub()) return "";
+    if (r.isEpub() || !preferences().blurredBackground) return "";
     const spread = r.currentSpread();
     const index = spread?.pages[0] ?? 0;
     return r.knownPagePath(index) ?? "";
@@ -45,12 +30,12 @@ export function ReaderBackdrop() {
         right: 0,
         bottom: 0,
         pointerEvents: "none",
-        backgroundColor: r.isEpub() ? epubThemeView(preferences().epubTheme).backdrop : undefined,
+        backgroundColor: paper(),
         transitionProperty: "background-color",
         transitionDuration: motion.backdrop,
         transitionTimingFunction: curves.standard,
       }}
-      class={`overflow-hidden ${r.isEpub() ? "" : readerCanvasClass(style())}`}
+      class="overflow-hidden"
     >
       <If when={fillPath()}>
         {(src) => (

@@ -1,21 +1,22 @@
-import { type JSX, signal, Text, View } from "nsh";
+import { type JSX, signal, Text, token, View } from "nsh";
 import type {
   AppPreferences,
-  BackgroundStyle,
   FitMode,
   LayoutMode,
   PageTransitionStyle,
   PreloadProfile,
   ReadingDirection,
 } from "kmviewer-native";
-import { EPUB_THEMES, epubFontLabel, epubThemeView } from "../epub";
+import { epubFontLabel } from "../epub";
 import { useReader } from "../reader";
+import { activeReaderTheme, COLOR_SCHEMES, READER_THEMES } from "../readerTheme";
 import { defaultSettings, preferences, updateDefaultSettings, updatePreferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { SegmentedControl, type SegmentOption } from "../ui/SegmentedControl";
 import { Slider } from "../ui/Slider";
 import { SwitchRow } from "../ui/Switch";
-import { curves } from "../ui/tokens";
+import { curves, type IconName, sizes } from "../ui/tokens";
 import { FontPickerDialog } from "./FontPickerDialog";
 
 const swatchTransition = {
@@ -25,22 +26,22 @@ const swatchTransition = {
 } as const;
 
 const DIRECTIONS: readonly SegmentOption<ReadingDirection>[] = [
-  { value: "rtl", label: "Right to Left" },
-  { value: "ltr", label: "Left to Right" },
+  { value: "rtl", label: "Right to Left", icon: "chevronLeft" },
+  { value: "ltr", label: "Left to Right", icon: "chevronRight" },
 ];
 
 const LAYOUTS: readonly SegmentOption<LayoutMode>[] = [
-  { value: "single", label: "Single" },
-  { value: "auto", label: "Auto" },
-  { value: "double", label: "Double" },
-  { value: "continuous", label: "Scroll" },
+  { value: "single", label: "Single", icon: "file" },
+  { value: "auto", label: "Auto", icon: "sparkles" },
+  { value: "double", label: "Double", icon: "columns" },
+  { value: "continuous", label: "Scroll", icon: "scrollText" },
 ];
 
 const FITS: readonly SegmentOption<FitMode>[] = [
-  { value: "page", label: "Page" },
-  { value: "width", label: "Width" },
-  { value: "height", label: "Height" },
-  { value: "original", label: "Original" },
+  { value: "page", label: "Page", icon: "square" },
+  { value: "width", label: "Width", icon: "moveHorizontal" },
+  { value: "height", label: "Height", icon: "arrowUpDown" },
+  { value: "original", label: "Original", icon: "image" },
 ];
 
 const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
@@ -51,30 +52,21 @@ const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
   { value: "none", label: "None", accessibilityLabel: "No transition" },
 ];
 
-const BACKGROUNDS: readonly { value: BackgroundStyle; label: string; swatch: string }[] = [
-  { value: "dark", label: "Dark", swatch: "bg-reader-canvas" },
-  { value: "black", label: "Black", swatch: "bg-reader-canvas-black" },
-  { value: "gray", label: "Gray", swatch: "bg-reader-canvas-gray" },
-  { value: "white", label: "White", swatch: "bg-reader-canvas-white" },
-  { value: "sepia", label: "Sepia", swatch: "bg-reader-canvas-sepia" },
-  { value: "blurred", label: "Blurred", swatch: "bg-reader-canvas-gray" },
-];
-
 const PRELOAD_PROFILES: readonly SegmentOption<PreloadProfile>[] = [
-  { value: "lowMemory", label: "Low Memory" },
-  { value: "balanced", label: "Balanced" },
-  { value: "fastTurns", label: "Fast Turns" },
+  { value: "lowMemory", label: "Low Memory", icon: "minimize" },
+  { value: "balanced", label: "Balanced", icon: "sliders" },
+  { value: "fastTurns", label: "Fast Turns", icon: "zap" },
 ];
 
 const FLOWS: readonly SegmentOption<"paged" | "scroll">[] = [
-  { value: "paged", label: "Paged" },
-  { value: "scroll", label: "Scroll" },
+  { value: "paged", label: "Paged", icon: "file" },
+  { value: "scroll", label: "Scroll", icon: "scrollText" },
 ];
 
 const COLUMNS: readonly SegmentOption<"single" | "auto" | "double">[] = [
-  { value: "single", label: "Single", accessibilityLabel: "Single page per view" },
-  { value: "auto", label: "Auto", accessibilityLabel: "Auto pages per view" },
-  { value: "double", label: "Double", accessibilityLabel: "Double page per view" },
+  { value: "single", label: "Single", icon: "file", accessibilityLabel: "Single page per view" },
+  { value: "auto", label: "Auto", icon: "sparkles", accessibilityLabel: "Auto pages per view" },
+  { value: "double", label: "Double", icon: "columns", accessibilityLabel: "Double page per view" },
 ];
 
 const ALIGNS: readonly SegmentOption<"auto" | "left" | "justify">[] = [
@@ -84,10 +76,13 @@ const ALIGNS: readonly SegmentOption<"auto" | "left" | "justify">[] = [
 ];
 
 /** Compact labeled row shared by the Display popover and Settings. */
-export function SettingRow(props: { label: string; children: JSX.Element }) {
+export function SettingRow(props: { label: string; icon?: IconName; children: JSX.Element }) {
   return (
     <View class="gap-1.5">
-      <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+      <View class="flex-row items-center gap-1.5">
+        {props.icon ? <Icon name={props.icon} size={sizes.iconSm} tint={token("muted-foreground")} /> : null}
+        <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+      </View>
       {props.children}
     </View>
   );
@@ -104,31 +99,46 @@ export function SettingSection(props: { title: string; children: JSX.Element }) 
   );
 }
 
-/** Six reader backdrop swatches backed by theme tokens. */
-export function BackgroundPicker() {
-  const current = () => preferences().backgroundStyle;
+/** App-wide color scheme (`System | Light | Dark`). */
+export function ColorSchemeControl() {
   return (
-    <View class="flex-row flex-wrap gap-1.5">
-      <Each of={BACKGROUNDS} key={(b) => b.value}>
-        {(b) => {
-          const active = () => current() === b().value;
+    <SegmentedControl
+      accessibilityLabel="Color scheme"
+      value={preferences().colorScheme}
+      options={COLOR_SCHEMES}
+      fullWidth={true}
+      onChange={(colorScheme) => updatePreferences({ colorScheme })}
+    />
+  );
+}
+
+/** Unified reader theme cards shared by comics, PDFs and EPUBs. Each card
+ * previews the palette for the active color scheme (light or dark). */
+export function ReaderThemePicker() {
+  const prefs = () => preferences();
+  return (
+    <View class="flex-row gap-2">
+      <Each of={READER_THEMES} key={(t) => t.value}>
+        {(t) => {
+          const active = () => prefs().readerTheme === t().value;
+          const theme = () => activeReaderTheme(t().value, prefs().colorScheme);
           return (
             <View
               role="button"
-              accessibilityLabel={b().label}
+              accessibilityLabel={`${t().label} theme`}
               accessibilityState={{ selected: active() }}
-              onPress={() => updatePreferences({ backgroundStyle: b().value })}
-              style={{ borderCurve: "continuous", width: "31.5%", ...swatchTransition }}
-              class={`items-center gap-1 rounded-(--radius) border-2 p-1 hover:scale-[1.03] active:scale-95 ${
+              onPress={() => updatePreferences({ readerTheme: t().value })}
+              style={{ backgroundColor: theme().paper, borderCurve: "continuous", ...swatchTransition }}
+              class={`flex-1 items-center gap-0.5 rounded-(--radius) border-2 py-1.5 hover:scale-[1.03] active:scale-95 ${
                 active() ? "border-primary" : "border-border"
               }`}
             >
-              <View class={`h-5 w-full rounded-[4px] border border-border/60 ${b().swatch} items-center justify-center overflow-hidden`}>
-                <If when={b().value === "blurred"}>
-                  <View class="size-3 rounded-full bg-primary/60" style={{ filter: "blur(3px)" }} />
-                </If>
-              </View>
-              <Text class="text-[10px] text-foreground">{b().label}</Text>
+              <Text class="text-sm font-semibold" style={{ color: theme().ink }}>
+                Aa
+              </Text>
+              <Text class="text-[10px]" style={{ color: theme().ink }}>
+                {t().label}
+              </Text>
             </View>
           );
         }}
@@ -137,12 +147,26 @@ export function BackgroundPicker() {
   );
 }
 
+/** Color scheme + dual-scheme reader theme controls shared across the app. */
+export function AppearanceControls() {
+  return (
+    <>
+      <SettingRow label="Color scheme" icon="contrast">
+        <ColorSchemeControl />
+      </SettingRow>
+      <SettingRow label="Theme" icon="palette">
+        <ReaderThemePicker />
+      </SettingRow>
+    </>
+  );
+}
+
 /** Page transition picker (Cover / Scroll / Refresh / Fade / None) + optional toggle. */
 export function PageTransitionControls(props: { showToggle?: boolean }) {
   const prefs = () => preferences();
   return (
     <View class="gap-2.5">
-      <SettingRow label="Page transition">
+      <SettingRow label="Page transition" icon="layers">
         <SegmentedControl
           accessibilityLabel="Page transition"
           value={prefs().pageTransition}
@@ -155,6 +179,7 @@ export function PageTransitionControls(props: { showToggle?: boolean }) {
       <If when={props.showToggle}>
         <SwitchRow
           label="Animate page turns"
+          icon="sparkles"
           description="Animate click and keyboard turns. Dragging the page always follows the pointer."
           checked={prefs().animatePageTurns}
           onChange={(animatePageTurns) => updatePreferences({ animatePageTurns })}
@@ -169,7 +194,7 @@ export function ContinuousScrollControls() {
   const prefs = () => preferences();
   return (
     <View class="gap-3">
-      <SettingRow label={`Page width · ${Math.round(prefs().webtoonPageWidth)}%`}>
+      <SettingRow label={`Page width · ${Math.round(prefs().webtoonPageWidth)}%`} icon="moveHorizontal">
         <Slider
           tone="surface"
           min={50}
@@ -180,7 +205,7 @@ export function ContinuousScrollControls() {
           onChange={(webtoonPageWidth) => updatePreferences({ webtoonPageWidth })}
         />
       </SettingRow>
-      <SettingRow label={`Gap between pages · ${Math.round(prefs().webtoonPageGap)} pt`}>
+      <SettingRow label={`Gap between pages · ${Math.round(prefs().webtoonPageGap)} pt`} icon="arrowUpDown">
         <Slider
           tone="surface"
           min={0}
@@ -210,7 +235,7 @@ export function PreloadControls() {
   };
   return (
     <View class="gap-2">
-      <SettingRow label="Image preloading">
+      <SettingRow label="Image preloading" icon="gauge">
         <SegmentedControl
           accessibilityLabel="Image preloading"
           value={prefs().preloadProfile}
@@ -226,6 +251,7 @@ export function PreloadControls() {
 
 function Stepper(props: {
   label: string;
+  icon?: IconName;
   value: string;
   onDecrease: () => void;
   onIncrease: () => void;
@@ -235,7 +261,10 @@ function Stepper(props: {
 }) {
   return (
     <View class="flex-row items-center justify-between gap-2">
-      <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+      <View class="flex-row items-center gap-1.5">
+        {props.icon ? <Icon name={props.icon} size={sizes.iconSm} tint={token("muted-foreground")} /> : null}
+        <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+      </View>
       <View class="flex-row items-center gap-1 rounded-full border border-border bg-secondary p-0.5">
         <IconButton icon="minus" label={`Decrease ${props.label.toLowerCase()}`} variant="ghost" disabled={props.decreaseDisabled} onPress={props.onDecrease} class="size-6" />
         <View
@@ -261,6 +290,7 @@ export function ZoomControl() {
   return (
     <Stepper
       label="Zoom"
+      icon="zoomIn"
       value={`${pct()}%`}
       decreaseDisabled={pct() <= 25}
       increaseDisabled={pct() >= 500}
@@ -283,7 +313,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
 
   return (
     <View class="gap-3.5">
-      <SettingRow label="Layout">
+      <SettingRow label="Layout" icon="layoutGrid">
         <SegmentedControl
           accessibilityLabel="Layout"
           value={current().layout}
@@ -292,7 +322,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           onChange={(layout) => update({ layout })}
         />
       </SettingRow>
-      <SettingRow label="Direction">
+      <SettingRow label="Direction" icon="arrowLeftRight">
         <SegmentedControl
           accessibilityLabel="Reading direction"
           value={current().direction}
@@ -301,8 +331,8 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           onChange={(direction) => update({ direction })}
         />
       </SettingRow>
-      <If when={current().layout !== "continuous"}>
-        <SettingRow label="Page transition">
+      <If when={isBook() && current().layout !== "continuous"}>
+        <SettingRow label="Page transition" icon="layers">
           <SegmentedControl
             accessibilityLabel="Page transition"
             value={preferences().pageTransition}
@@ -313,7 +343,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           />
         </SettingRow>
       </If>
-      <SettingRow label="Fit">
+      <SettingRow label="Fit" icon="fit">
         <SegmentedControl
           accessibilityLabel="Fit mode"
           value={current().fit}
@@ -326,19 +356,21 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
         <ZoomControl />
         <SwitchRow
           label="Show page number"
+          icon="hash"
           checked={preferences().showPageNumber}
           onChange={(showPageNumber) => updatePreferences({ showPageNumber })}
         />
       </If>
       <SwitchRow
         label="Cover stands alone"
+        icon="file"
         description={isBook() ? undefined : "Show the first page by itself in Auto and Double Page modes."}
         checked={current().coverAlone}
         disabled={!isDual()}
         onChange={(coverAlone) => update({ coverAlone })}
       />
       <If when={isBook()}>
-        <SettingRow label={`Rotation${rotation() ? ` · ${rotation()}°` : ""}`}>
+        <SettingRow label={`Rotation${rotation() ? ` · ${rotation()}°` : ""}`} icon="rotateCw">
           <View class="flex-row items-center gap-1.5">
             <Button label="Left" icon="rotateCcw" variant="secondary" size="sm" onPress={r.rotateLeft} />
             <Button label="Reset" variant="ghost" size="sm" disabled={rotation() === 0} onPress={r.resetRotation} />
@@ -346,21 +378,58 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           </View>
         </SettingRow>
       </If>
-      <SettingRow label="Background">
-        <BackgroundPicker />
-      </SettingRow>
+      <If when={isBook()}>
+        <AppearanceControls />
+        <SwitchRow
+          label="Blurred backdrop"
+          icon="image"
+          checked={preferences().blurredBackground}
+          onChange={(blurredBackground) => updatePreferences({ blurredBackground })}
+        />
+      </If>
     </View>
   );
 }
 
-/** Typography and theme controls for text EPUBs (shared by HUD popover and Settings). */
-export function EpubDisplayControls() {
+/** Flow, spread columns and page-turn transition for text EPUBs. In the HUD
+ * popover (`"popover"`) edits the open EPUB; in Settings (`"settings"`) edits
+ * the defaults for newly opened books. */
+export function EpubLayoutControls(props: { scope: "popover" | "settings" }) {
   const r = useReader();
-  const prefs = () => preferences();
-  const bookLayout = () => (r.isEpub() ? r.settings().layout : null);
+  const bookLayout = () => (props.scope === "popover" && r.isEpub() ? r.settings().layout : null);
   const layout = (): LayoutMode => bookLayout() ?? defaultSettings().layout;
   const setLayout = (mode: LayoutMode) =>
     bookLayout() !== null ? r.updateSettings({ layout: mode }) : updateDefaultSettings({ layout: mode });
+
+  return (
+    <View class="gap-3.5">
+      <SettingRow label="Flow" icon="bookOpen">
+        <SegmentedControl
+          accessibilityLabel="Reading flow"
+          value={layout() === "continuous" ? "scroll" : "paged"}
+          options={FLOWS}
+          onChange={(flow) => setLayout(flow === "scroll" ? "continuous" : "auto")}
+        />
+      </SettingRow>
+      <SettingRow label="Pages per view" icon="layoutGrid">
+        <SegmentedControl
+          accessibilityLabel="Pages per view"
+          disabled={layout() === "continuous"}
+          value={layout() === "continuous" ? "auto" : layout()}
+          options={COLUMNS}
+          onChange={(mode) => setLayout(mode)}
+        />
+      </SettingRow>
+      <If when={layout() !== "continuous"}>
+        <PageTransitionControls />
+      </If>
+    </View>
+  );
+}
+
+/** Font family, size, line height, margins and alignment for text EPUBs. */
+export function EpubTypographyControls() {
+  const prefs = () => preferences();
   const set = (patch: Partial<AppPreferences>) => updatePreferences(patch);
   const fontPickerOpen = signal(false);
   const quickFonts: readonly SegmentOption<string>[] = [
@@ -374,57 +443,9 @@ export function EpubDisplayControls() {
 
   return (
     <View class="gap-3.5">
-      <SettingRow label="Theme">
-        <View class="flex-row gap-2">
-          <Each of={EPUB_THEMES} key={(t) => t.id}>
-            {(t) => {
-              const active = () => prefs().epubTheme === t().id;
-              const view = () => epubThemeView(t().id);
-              return (
-                <View
-                  role="button"
-                  accessibilityLabel={`${t().label} theme`}
-                  accessibilityState={{ selected: active() }}
-                  onPress={() => set({ epubTheme: t().id })}
-                  style={{ backgroundColor: view().backdrop, borderCurve: "continuous", ...swatchTransition }}
-                  class={`flex-1 items-center gap-0.5 rounded-(--radius) border-2 py-1.5 hover:scale-[1.03] active:scale-95 ${
-                    active() ? "border-primary" : "border-border"
-                  }`}
-                >
-                  <Text class="text-sm font-semibold" style={{ color: view().ink }}>
-                    Aa
-                  </Text>
-                  <Text class="text-[10px]" style={{ color: view().ink }}>
-                    {t().label}
-                  </Text>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      </SettingRow>
-      <SettingRow label="Flow">
-        <SegmentedControl
-          accessibilityLabel="Reading flow"
-          value={layout() === "continuous" ? "scroll" : "paged"}
-          options={FLOWS}
-          onChange={(flow) => setLayout(flow === "scroll" ? "continuous" : "auto")}
-        />
-      </SettingRow>
-      <SettingRow label="Pages per view">
-        <SegmentedControl
-          accessibilityLabel="Pages per view"
-          disabled={layout() === "continuous"}
-          value={layout() === "continuous" ? "auto" : layout()}
-          options={COLUMNS}
-          onChange={(mode) => setLayout(mode)}
-        />
-      </SettingRow>
-      <If when={layout() !== "continuous"}>
-        <PageTransitionControls />
-      </If>
       <Stepper
         label="Font size"
+        icon="type"
         value={`${size()}%`}
         decreaseDisabled={size() <= 70}
         increaseDisabled={size() >= 200}
@@ -434,6 +455,7 @@ export function EpubDisplayControls() {
       />
       <Stepper
         label="Line height"
+        icon="arrowUpDown"
         value={lineHeight() <= 0 ? "Default" : lineHeight().toFixed(1)}
         decreaseDisabled={lineHeight() > 0 && lineHeight() <= 1.2}
         increaseDisabled={lineHeight() >= 2.2}
@@ -447,7 +469,7 @@ export function EpubDisplayControls() {
         }}
         onReset={lineHeight() > 0 ? () => set({ epubLineHeight: 0 }) : undefined}
       />
-      <SettingRow label={`Margins · ${Math.round(prefs().epubPageMargins)} pt`}>
+      <SettingRow label={`Margins · ${Math.round(prefs().epubPageMargins)} pt`} icon="moveHorizontal">
         <Slider
           tone="surface"
           min={8}
@@ -458,7 +480,7 @@ export function EpubDisplayControls() {
           onChange={(epubPageMargins) => set({ epubPageMargins })}
         />
       </SettingRow>
-      <SettingRow label="Font">
+      <SettingRow label="Font" icon="type">
         <View class="flex-row flex-wrap items-center gap-1.5">
           <SegmentedControl
             accessibilityLabel="Font family"
@@ -474,7 +496,7 @@ export function EpubDisplayControls() {
           />
         </View>
       </SettingRow>
-      <SettingRow label="Alignment">
+      <SettingRow label="Alignment" icon="alignLeft">
         <SegmentedControl
           accessibilityLabel="Text alignment"
           value={prefs().epubTextAlign as "auto" | "left" | "justify"}
@@ -483,6 +505,17 @@ export function EpubDisplayControls() {
         />
       </SettingRow>
       <FontPickerDialog open={fontPickerOpen()} onOpenChange={fontPickerOpen.set} />
+    </View>
+  );
+}
+
+/** Full theme, layout and typography controls for the in-reader EPUB Display popover. */
+export function EpubDisplayControls() {
+  return (
+    <View class="gap-3.5">
+      <AppearanceControls />
+      <EpubLayoutControls scope="popover" />
+      <EpubTypographyControls />
     </View>
   );
 }

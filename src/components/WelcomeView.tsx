@@ -1,5 +1,5 @@
 import { effect, Image, keymap, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { Menu, titleBar } from "nsh/desktop";
+import { currentWindow, Menu, titleBar } from "nsh/desktop";
 import { Comic, type RecentBook } from "kmviewer-native";
 import { useReader } from "../reader";
 import {
@@ -13,16 +13,18 @@ import {
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { enterMotion } from "../ui/Motion";
-import { curves, motion, sizes } from "../ui/tokens";
+import { curves, iconSvgUri, motion, sizes } from "../ui/tokens";
 import { WindowDragStrip } from "../ui/WindowDragStrip";
 
 const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "PDF", "EPUB", "Folders"];
 const CARD_STEP = 124 + 16;
 
-/** Landing screen: drop zone, file/folder pickers and recent books. Clears the
- * hidden title bar's window controls and stays fully keyboard-operable. */
+/** Placeholder screen shown when a window has no open book: drop zone,
+ * file/folder pickers and recent books. Clears the hidden title bar's window
+ * controls, stays fully keyboard-operable, and closes its window on Escape. */
 export function WelcomeView(props: { windowId: string }) {
   const r = useReader();
+  const win = currentWindow();
   const recents = () => recentBooks();
   const selected = signal(0);
   const listWidth = signal(0);
@@ -65,6 +67,14 @@ export function WelcomeView(props: { windowId: string }) {
         },
         enter: openSelected,
         space: openSelected,
+        escape: () => {
+          if (!idle()) return;
+          if (win.state()?.mode === "fullScreen") {
+            win.setMode("normal");
+            return;
+          }
+          win.close();
+        },
       },
       { when: "notEditing", overFocused: "pointer" },
     );
@@ -75,7 +85,7 @@ export function WelcomeView(props: { windowId: string }) {
   const errorEnter = enterMotion("drop", { duration: motion.toast });
 
   return (
-    <View class="flex-1 bg-background">
+    <View testID="welcome-root" class="flex-1 bg-background">
       <Scroll
         class="flex-1"
         contentStyle={{
@@ -161,9 +171,12 @@ export function WelcomeView(props: { windowId: string }) {
           <If when={recents().length > 0}>
             <View class="gap-3" style={recentEnter}>
               <View class="flex-row items-baseline justify-between gap-4">
-                <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">
-                  Recent
-                </Text>
+                <View class="flex-row items-center gap-1.5">
+                  <Icon name="history" size={sizes.iconSm} tint={token("foreground")} />
+                  <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">
+                    Recent
+                  </Text>
+                </View>
                 <Text class="shrink text-right text-[11px] text-muted-foreground">
                   {`${recents().length} ${recents().length === 1 ? "book" : "books"} · ← → select · Return open · O open file`}
                 </Text>
@@ -213,12 +226,13 @@ function RecentCard(props: { book: RecentBook; index: number; selected: boolean;
       onContextMenu={(e) =>
         void Menu.popup(
           [
-            { label: "Open", onSelect: props.onOpen },
-            { label: "Open in New Window", onSelect: () => openNewWindow(props.book.path) },
+            { label: "Open", icon: iconSvgUri("bookOpen"), onSelect: props.onOpen },
+            { label: "Open in New Window", icon: iconSvgUri("appWindow"), onSelect: () => openNewWindow(props.book.path) },
             ...(platform.desktop
               ? [
                   {
                     label: "Show in File Manager",
+                    icon: iconSvgUri("folderOpen"),
                     onSelect: () =>
                       void Comic.revealPath(props.book.path).catch((e) =>
                         r.showNotice(e instanceof Error ? e.message : String(e)),
@@ -227,7 +241,7 @@ function RecentCard(props: { book: RecentBook; index: number; selected: boolean;
                 ]
               : []),
             { type: "separator" },
-            { label: "Remove from Recent", onSelect: () => void removeRecent(props.book.path) },
+            { label: "Remove from Recent", icon: iconSvgUri("trash"), onSelect: () => void removeRecent(props.book.path) },
           ],
           e.pagePosition,
         )

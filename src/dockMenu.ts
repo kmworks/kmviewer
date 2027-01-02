@@ -3,6 +3,7 @@
 import type { MenuItem } from "nsh/desktop";
 import type { RecentBook } from "kmviewer-native";
 import { openInPreferredWindow, openNewWindow, pickAndOpenFile, pickAndOpenFolder } from "./store";
+import { iconSvgUri } from "./ui/tokens";
 
 export const DOCK_RECENT_LIMIT = 10;
 
@@ -29,9 +30,9 @@ export function dockMenuItems(
 ): MenuItem[] {
   const recent = recents.slice(0, DOCK_RECENT_LIMIT);
   return [
-    { label: "Open File…", onSelect: actions.openFile },
-    { label: "Open Folder…", onSelect: actions.openFolder },
-    { label: "New Window", onSelect: actions.newWindow },
+    { label: "Open File…", icon: iconSvgUri("file"), onSelect: actions.openFile },
+    { label: "Open Folder…", icon: iconSvgUri("folderOpen"), onSelect: actions.openFolder },
+    { label: "New Window", icon: iconSvgUri("appWindow"), onSelect: actions.newWindow },
     { type: "separator" },
     ...(recent.length > 0
       ? [
@@ -39,6 +40,7 @@ export function dockMenuItems(
           ...recent.map(
             (book): MenuItem => ({
               label: book.title,
+              icon: iconSvgUri("bookOpen"),
               onSelect: () => actions.openRecent(book.path),
             }),
           ),

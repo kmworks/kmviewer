@@ -68,12 +68,13 @@ export function EpubContentsSheet() {
   });
 
   const tabs = () => [
-    { value: "contents" as const, label: "Contents" },
+    { value: "contents" as const, label: "Contents", icon: "list" as const },
     {
       value: "bookmarks" as const,
       label: `Bookmarks${bookmarks().length ? ` (${bookmarks().length})` : ""}`,
+      icon: "bookmark" as const,
     },
-    { value: "pages" as const, label: "Pages" },
+    { value: "pages" as const, label: "Pages", icon: "layoutGrid" as const },
   ];
   const switchTab = (t: Tab) => {
     if (untracked(tab) === t) return;

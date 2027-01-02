@@ -41,6 +41,7 @@ export function GoToPageDialog() {
         r.setGoToOpen(open);
       }}
       title="Go to Page"
+      icon="hash"
       description={`This book has ${count()} pages.`}
       footer={
         <>

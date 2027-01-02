@@ -39,6 +39,10 @@ impl Default for StoredSettings {
     }
 }
 
+fn legacy_unset() -> String {
+    String::new()
+}
+
 /// App-wide preferences edited in the Settings window.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -50,6 +54,15 @@ pub struct StoredPreferences {
     pub always_show_hud_fullscreen: bool,
     pub loupe_diameter: u32,
     pub loupe_zoom: f64,
+    /// `"system"`, `"light"` or `"dark"` (`""` when loading a pre-0.11 file).
+    #[serde(default = "legacy_unset")]
+    pub color_scheme: String,
+    /// Unified reader theme choice (`""` when loading a pre-0.11 file).
+    #[serde(default = "legacy_unset")]
+    pub reader_theme: String,
+    /// Comic-only blurred page backdrop.
+    pub blurred_background: bool,
+    /// Legacy comic/PDF backdrop id, kept only to migrate pre-0.11 files.
     pub background_style: String,
     pub live_text: bool,
     pub reopen_windows: bool,
@@ -62,6 +75,7 @@ pub struct StoredPreferences {
     pub preload_profile: String,
     pub webtoon_page_width: f64,
     pub webtoon_page_gap: f64,
+    /// Legacy EPUB theme id, kept only to migrate pre-0.11 files.
     pub epub_theme: String,
     pub epub_font_family: String,
     pub epub_font_size: f64,
@@ -80,6 +94,9 @@ impl Default for StoredPreferences {
             always_show_hud_fullscreen: false,
             loupe_diameter: 200,
             loupe_zoom: 2.0,
+            color_scheme: "system".to_owned(),
+            reader_theme: "default".to_owned(),
+            blurred_background: false,
             background_style: "dark".to_owned(),
             live_text: true,
             reopen_windows: true,

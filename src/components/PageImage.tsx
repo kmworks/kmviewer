@@ -1,7 +1,7 @@
 import { Image, pixelRatio, resource, signal, Text, token, View } from "nsh";
 import type { MediaRect } from "kmviewer-native";
-import { epubPalette, pdfPalette } from "../epub";
 import { useReader } from "../reader";
+import { activeReaderTheme } from "../readerTheme";
 import { preferences } from "../store";
 import type { NormRect } from "../text";
 import { Button } from "../ui/Button";
@@ -75,11 +75,12 @@ export function PageImage(props: {
 
   const gpuColors = () => {
     const p = preferences();
-    if (gpuKind() === "pdf") {
-      const { palette, themed } = pdfPalette(p.backgroundStyle);
-      return themed ? palette : { paper: token("reader-canvas-white"), ink: "#000000" };
+    const theme = activeReaderTheme(p.readerTheme, p.colorScheme);
+    // PDFs on the default light theme keep their original black-on-white inks.
+    if (gpuKind() === "pdf" && theme.choice === "default" && !theme.isDark) {
+      return { paper: theme.paper, ink: token("reader-canvas-black") };
     }
-    return epubPalette(p.epubTheme);
+    return { paper: theme.paper, ink: theme.ink };
   };
 
   const page = resource(

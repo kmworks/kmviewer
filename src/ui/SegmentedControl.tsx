@@ -1,10 +1,13 @@
-import { Text } from "nsh";
+import { Text, token } from "nsh";
 import { Toggle, ToggleGroup } from "nsh/base";
-import { curves, motion } from "./tokens";
+import { Icon } from "./Icon";
+import { curves, type IconName, motion } from "./tokens";
 
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
+  /** Optional leading Lucide icon shown beside the label. */
+  icon?: IconName;
   /** Accessible name when `label` alone is ambiguous in context (defaults to `label`). */
   accessibilityLabel?: string;
 }
@@ -42,7 +45,7 @@ export function SegmentedControl<T extends string>(props: {
               onChange={({ pressed }) => {
                 if (pressed) props.onChange(option().value);
               }}
-              class={`h-6 items-center justify-center rounded-[6px] px-2 active:scale-[0.97] ${full() ? "flex-1" : ""} ${
+              class={`h-6 flex-row items-center justify-center gap-1.5 rounded-[6px] px-2 active:scale-[0.97] ${full() ? "flex-1" : ""} ${
                 active() ? "bg-background shadow-sm" : "hover:bg-accent/60"
               } disabled:opacity-40`}
               style={{
@@ -51,6 +54,13 @@ export function SegmentedControl<T extends string>(props: {
                 transitionTimingFunction: curves.standard,
               }}
             >
+              {option().icon ? (
+                <Icon
+                  name={option().icon!}
+                  size={13}
+                  tint={token(active() ? "foreground" : "muted-foreground")}
+                />
+              ) : null}
               <Text
                 class={`text-xs ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}
                 style={{

@@ -1,11 +1,14 @@
-import { type InputRef, type JSX, type KeyboardType, type StyleProp, Text, View, type ViewStyle } from "nsh";
+import { type InputRef, type JSX, type KeyboardType, type StyleProp, Text, token, View, type ViewStyle } from "nsh";
 import { Dialog as BaseDialog, Input } from "nsh/base";
+import { Icon } from "./Icon";
+import { type IconName, sizes } from "./tokens";
 
 /** App dialog built on `nsh/base`'s `Dialog`. */
 export function Dialog(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  icon?: IconName;
   description?: string;
   /** Dialog width in points (default 360). */
   width?: number;
@@ -26,9 +29,12 @@ export function Dialog(props: {
       style={props.width ? { width: props.width } : undefined}
     >
       <View class="gap-1">
-        <Text role="header" class="text-sm font-semibold text-popover-foreground">
-          {props.title}
-        </Text>
+        <View class="flex-row items-center gap-2">
+          {props.icon ? <Icon name={props.icon} size={sizes.iconMd} tint={token("muted-foreground")} /> : null}
+          <Text role="header" class="text-sm font-semibold text-popover-foreground">
+            {props.title}
+          </Text>
+        </View>
         <If when={props.description}>
           <Text class="text-xs text-muted-foreground">{props.description}</Text>
         </If>

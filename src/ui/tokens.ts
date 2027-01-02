@@ -251,6 +251,113 @@ export const lucidePaths = {
     { tag: "path", d: "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" },
     { tag: "path", d: "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" },
   ],
+  sun: [
+    { tag: "circle", cx: "12", cy: "12", r: "4" },
+    { tag: "path", d: "M12 2v2" },
+    { tag: "path", d: "M12 20v2" },
+    { tag: "path", d: "m4.93 4.93 1.41 1.41" },
+    { tag: "path", d: "m17.66 17.66 1.41 1.41" },
+    { tag: "path", d: "M2 12h2" },
+    { tag: "path", d: "M20 12h2" },
+    { tag: "path", d: "m6.34 17.66-1.41 1.41" },
+    { tag: "path", d: "m19.07 4.93-1.41 1.41" },
+  ],
+  moon: [{ tag: "path", d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" }],
+  monitor: [
+    { tag: "rect", width: "20", height: "14", x: "2", y: "3", rx: "2" },
+    { tag: "line", x1: "8", x2: "16", y1: "21", y2: "21" },
+    { tag: "line", x1: "12", x2: "12", y1: "17", y2: "21" },
+  ],
+  palette: [
+    { tag: "circle", cx: "13.5", cy: "6.5", r: ".5", fill: "currentColor" },
+    { tag: "circle", cx: "17.5", cy: "10.5", r: ".5", fill: "currentColor" },
+    { tag: "circle", cx: "8.5", cy: "7.5", r: ".5", fill: "currentColor" },
+    { tag: "circle", cx: "6.5", cy: "12.5", r: ".5", fill: "currentColor" },
+    { tag: "path", d: "M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" },
+  ],
+  sparkles: [
+    { tag: "path", d: "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" },
+    { tag: "path", d: "M20 3v4" },
+    { tag: "path", d: "M22 5h-4" },
+    { tag: "path", d: "M4 17v2" },
+    { tag: "path", d: "M5 18H3" },
+  ],
+  lock: [
+    { tag: "rect", width: "18", height: "11", x: "3", y: "11", rx: "2", ry: "2" },
+    { tag: "path", d: "M7 11V7a5 5 0 0 1 10 0v4" },
+  ],
+  hash: [
+    { tag: "line", x1: "4", x2: "20", y1: "9", y2: "9" },
+    { tag: "line", x1: "4", x2: "20", y1: "15", y2: "15" },
+    { tag: "line", x1: "10", x2: "8", y1: "3", y2: "21" },
+    { tag: "line", x1: "16", x2: "14", y1: "3", y2: "21" },
+  ],
+  scanText: [
+    { tag: "path", d: "M3 7V5a2 2 0 0 1 2-2h2" },
+    { tag: "path", d: "M17 3h2a2 2 0 0 1 2 2v2" },
+    { tag: "path", d: "M21 17v2a2 2 0 0 1-2 2h-2" },
+    { tag: "path", d: "M7 21H5a2 2 0 0 1-2-2v-2" },
+    { tag: "path", d: "M7 8h8" },
+    { tag: "path", d: "M7 12h10" },
+    { tag: "path", d: "M7 16h6" },
+  ],
+  mousePointer: [
+    { tag: "path", d: "M12.586 12.586 19 19" },
+    { tag: "path", d: "M3.688 3.037a.497.497 0 0 0-.651.651l6.5 15.999a.501.501 0 0 0 .947-.062l1.569-6.083a2 2 0 0 1 1.448-1.479l6.124-1.579a.5.5 0 0 0 .063-.947z" },
+  ],
+  moveHorizontal: [
+    { tag: "path", d: "m18 8 4 4-4 4" },
+    { tag: "path", d: "M2 12h20" },
+    { tag: "path", d: "m6 8-4 4 4 4" },
+  ],
+  alignLeft: [
+    { tag: "path", d: "M15 12H3" },
+    { tag: "path", d: "M17 18H3" },
+    { tag: "path", d: "M21 6H3" },
+  ],
+  arrowUpDown: [
+    { tag: "path", d: "m21 16-4 4-4-4" },
+    { tag: "path", d: "M17 20V4" },
+    { tag: "path", d: "m3 8 4-4 4 4" },
+    { tag: "path", d: "M7 4v16" },
+  ],
+  history: [
+    { tag: "path", d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" },
+    { tag: "path", d: "M3 3v5h5" },
+    { tag: "path", d: "M12 7v5l4 2" },
+  ],
+  file: [
+    { tag: "path", d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" },
+    { tag: "path", d: "M14 2v4a2 2 0 0 0 2 2h4" },
+  ],
+  image: [
+    { tag: "rect", width: "18", height: "18", x: "3", y: "3", rx: "2", ry: "2" },
+    { tag: "circle", cx: "9", cy: "9", r: "2" },
+    { tag: "path", d: "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" },
+  ],
+  download: [
+    { tag: "path", d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" },
+    { tag: "polyline", points: "7 10 12 15 17 10" },
+    { tag: "line", x1: "12", x2: "12", y1: "15", y2: "3" },
+  ],
+  appWindow: [
+    { tag: "rect", x: "2", y: "4", width: "20", height: "16", rx: "2" },
+    { tag: "path", d: "M10 4v4" },
+    { tag: "path", d: "M2 8h20" },
+    { tag: "path", d: "M6 4v4" },
+  ],
+  chevronFirst: [
+    { tag: "path", d: "m17 18-6-6 6-6" },
+    { tag: "path", d: "M7 6v12" },
+  ],
+  chevronLast: [
+    { tag: "path", d: "m7 18 6-6-6-6" },
+    { tag: "path", d: "M17 6v12" },
+  ],
+  contrast: [
+    { tag: "circle", cx: "12", cy: "12", r: "10" },
+    { tag: "path", d: "M12 18a6 6 0 0 0 0-12v12z" },
+  ],
 } as const satisfies Record<string, readonly LucideElement[]>;
 
 export type IconName = keyof typeof lucidePaths;

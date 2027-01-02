@@ -3,6 +3,7 @@ import { titleBar } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import type { HudZone } from "../hud";
 import { useReader } from "../reader";
+import { activeReaderTheme } from "../readerTheme";
 import { spreadLabel } from "../spread";
 import { preferences, setSettingsOpen } from "../store";
 import { IconButton } from "../ui/Button";
@@ -41,7 +42,7 @@ export interface EpubHudController {
 /** Floating reader controls shared by the image, PDF and EPUB readers,
  * arranged after Apple Books: top-left and top-right capsules, bare edge
  * chevrons, a slim bottom scrubber, and a persistent quiet title / page number. */
-export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController }) {
+export function ReaderHud(props: { epub?: EpubHudController }) {
   const r = useReader();
   // Unmounting under the thumbnail / contents sheet skips `onMouseLeave`, so
   // drop hover holds here or they would pin the controls visible on return.
@@ -58,13 +59,11 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
   const displayOpen = () => r.isDisplayOpen();
   const paged = () => r.settings().layout !== "continuous";
   // The persistent title and EPUB footer sit directly on the reading backdrop
-  // (not on glass), so their ink follows the backdrop's lightness.
-  const lightBackdrop = () =>
-    isEpub()
-      ? preferences().epubTheme !== "night"
-      : preferences().backgroundStyle === "white" || preferences().backgroundStyle === "sepia";
-  const titleInk = () => (lightBackdrop() ? "text-foreground/80" : "text-reader-foreground/80");
-  const subtitleInk = () => (lightBackdrop() ? "text-muted-foreground" : "text-reader-muted");
+  // (not on glass), so their ink comes straight from the resolved reader theme.
+  const backdropInk = () => {
+    const p = preferences();
+    return activeReaderTheme(p.readerTheme, p.colorScheme).ink;
+  };
 
   const pageText = () => {
     const s = scrub();
@@ -131,7 +130,6 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
         { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
         { type: "separator" },
         { label: "Settings…", icon: "settings", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
-        { label: "Close Book", icon: "x", onSelect: props.onClose },
       ];
     }
     return [
@@ -178,7 +176,6 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
       { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
       { type: "separator" },
       { label: "Settings…", icon: "settings", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
-      { label: "Close Book", icon: "x", onSelect: props.onClose },
     ];
   };
 
@@ -323,10 +320,12 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
         }}
       >
         <View class="max-w-[38%] items-center gap-0.5">
-          <Text class={`line-clamp-1 text-center text-xs font-medium ${titleInk()}`}>{info()?.title ?? ""}</Text>
+          <Text class="line-clamp-1 text-center text-xs font-medium" style={{ color: backdropInk(), opacity: 0.85 }}>
+            {info()?.title ?? ""}
+          </Text>
           <Text
-            class={`line-clamp-1 text-center text-[11px] ${subtitleInk()}`}
-            style={{ fontVariant: ["tabular-nums"] }}
+            class="line-clamp-1 text-center text-[11px]"
+            style={{ color: backdropInk(), opacity: 0.65, fontVariant: ["tabular-nums"] }}
           >
             {subtitle()}
           </Text>
@@ -337,7 +336,6 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
           system's window controls, centered on the same line. */}
       <View style={{ position: "absolute", top: 10, left: titleBar().left + 10, pointerEvents: "box-none" }}>
         <HudPill testID="reader-hud-nav" visible={r.hud.visible("top")} edge="top" {...pillHold("top", "nav")} class="p-1">
-          <IconButton icon="x" label="Close book" tooltipPlacement="bottom" onPress={props.onClose} />
           {isEpub() ? (
             <IconButton icon="list" label="Contents & bookmarks (T)" tooltipPlacement="bottom" onPress={openContents} />
           ) : r.isPdf() ? (
@@ -504,7 +502,10 @@ export function ReaderHud(props: { onClose: () => void; epub?: EpubHudController
           testID="reader-page-indicator"
           style={{ position: "absolute", left: 0, right: 0, bottom: 12, alignItems: "center", pointerEvents: "none" }}
         >
-          <Text class={`text-[11px] font-medium ${subtitleInk()}`} style={{ fontVariant: ["tabular-nums"] }}>
+          <Text
+            class="text-[11px] font-medium"
+            style={{ color: backdropInk(), opacity: 0.65, fontVariant: ["tabular-nums"] }}
+          >
             {epub().pageLabel()}
           </Text>
         </View>

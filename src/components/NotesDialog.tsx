@@ -21,6 +21,7 @@ export function NotesDialog() {
       open={r.isNotesOpen()}
       onOpenChange={r.setNotesOpen}
       title="Book Info & Notes"
+      icon="info"
       width={480}
       footer={<Button label="Done" variant="primary" size="sm" onPress={() => r.setNotesOpen(false)} />}
     >
