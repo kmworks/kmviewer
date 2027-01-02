@@ -682,6 +682,7 @@ export function PagedViewport() {
       <Each of={geometryFor(rowProps.spreadIdx).order} key={(index) => `${rowProps.spreadIdx}:${index}`}>
         {(index, i) => (
           <View
+            testID={rowProps.zoomed && i() === 0 ? "reader-page" : undefined}
             style={{
               position: "relative",
               width: Math.max(
@@ -690,6 +691,9 @@ export function PagedViewport() {
                   (geometryFor(rowProps.spreadIdx).aspects[i()] ?? DEFAULT_ASPECT),
               ),
               height: "100%",
+              // Multiply-blended pages need their own opaque paper sheet so
+              // blend turns never bleed through or tint after the turn ends.
+              backgroundColor: multiply() ? readerTheme().paper : undefined,
             }}
             class={rowProps.elevated && showShadow() ? "shadow-2xl" : showShadow() ? "shadow-md" : ""}
           >
@@ -750,7 +754,6 @@ export function PagedViewport() {
         vh,
         extent,
         bandPercent: clamp((band / extent) * 100, 4, 40),
-        prefs: preferences(),
       };
     };
 
@@ -787,11 +790,6 @@ export function PagedViewport() {
       return { t, x, opacity, zIndex, elevated, mask, active, animating };
     };
 
-    const slotOpaque = () => {
-      const p = pose();
-      return p.elevated && p.t?.style === "cover" && !r.isEpub();
-    };
-
     const slotStyle = (): ViewStyle => {
       const d = deck();
       const p = pose();
@@ -805,7 +803,6 @@ export function PagedViewport() {
         zIndex: p.zIndex,
         opacity: d.exists ? p.opacity : 0,
         pointerEvents: p.active ? "auto" : "none",
-        backgroundColor: slotOpaque() ? readerTheme().paper : undefined,
         transform: [{ translateX: p.x }],
         maskImage: p.mask,
         transitionProperty: active

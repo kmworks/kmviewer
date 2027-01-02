@@ -14,6 +14,16 @@ function sampleCbzUri(): string {
   return fixtureUri("sample.cbz");
 }
 
+/** True on a real platform host (`nsh test --target macos`); headless draws nothing. */
+async function onRealBackend(app: Awaited<ReturnType<typeof open>>): Promise<boolean> {
+  try {
+    await app.screenshot(null);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Reveals the auto-hiding reader controls by moving the pointer to the top edge
  * and waits for the native fade-in transition to settle before clicking. */
 async function showHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
@@ -251,6 +261,10 @@ test("full screen is remembered across windows and Escape closes the window dire
     expect(windowedBox).not.toBeNull();
     expect(windowedBox!.y).toBeGreaterThanOrEqual(56);
 
+    // Offscreen AppKit windows on CI have no WindowServer full-screen Space to
+    // leave; headless runs cover the full-screen state machine deterministically.
+    if (await onRealBackend(app)) return;
+
     await app.keyboard.press("f");
     await app.waitUntil(() => app.window("main").state()?.mode === "fullScreen", { timeout: 15000 });
 
@@ -438,12 +452,22 @@ test("color scheme and dual-scheme reader themes unify app chrome and reader bac
     await app.press("Sepia theme");
     await app.press("Done");
     await app.waitUntil(() => /^#382e25/i.test(app.viewStyle("id:reader-backdrop")?.backgroundColor ?? ""));
+    expect(app.viewStyle("id:reader-page")?.backgroundColor).toBeUndefined();
 
     await app.keyboard.press("mod+,");
     await app.waitFor("Settings");
     await app.press("Light");
     await app.press("Done");
     await app.waitUntil(() => /^#f4ecd8/i.test(app.viewStyle("id:reader-backdrop")?.backgroundColor ?? ""));
+    await app.waitUntil(() => /^#f4ecd8/i.test(app.viewStyle("id:reader-page")?.backgroundColor ?? ""));
+    expect(app.viewStyle("id:deck-slot-front")?.backgroundColor).toBeUndefined();
+
+    // Turning pages in Light Sepia keeps the opaque paper sheet on the page
+    // box and leaves the deck slot transparent so shadows and tint hold.
+    await app.keyboard.press("home");
+    await app.keyboard.press("space");
+    await app.waitUntil(() => /^#f4ecd8/i.test(app.viewStyle("id:reader-page")?.backgroundColor ?? ""));
+    expect(app.viewStyle("id:deck-slot-front")?.backgroundColor).toBeUndefined();
   } finally {
     if (app.windowIds().length > 0) {
       await app.keyboard.press("mod+,");
@@ -860,12 +884,7 @@ test("Windows uses styled in-app menus for reader right-click, More and Welcome 
   try {
     // `--target` runs on the host OS regardless of `platform`; only headless
     // runs simulate Windows.
-    let realBackend = false;
-    try {
-      await app.screenshot(null);
-      realBackend = true;
-    } catch {}
-    if (realBackend) return;
+    if (await onRealBackend(app)) return;
 
     await app.waitFor("id:app-root");
     await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
@@ -954,24 +973,25 @@ test("auto layout pairs pages in wide windows and falls back to single in narrow
     await app.keyboard.press("\\");
     await app.keyboard.press("home");
 
-    // Wide window (1120×840, aspect 1.33): cover stands alone, then pages pair.
+    // Wide window (960×720 fits 1024×768 CI displays): cover stands alone, then pages pair.
+    await app.setViewport(960, 720);
     await app.waitFor("1 / 6");
     await app.keyboard.press("space");
     await app.waitFor("2–3 / 6");
 
-    // Narrow portrait window (700×840, aspect 0.83): single page, same position.
-    await app.setViewport(700, 840);
+    // Narrow window (640×720, aspect < 1.15): single page, same position.
+    await app.setViewport(640, 720);
     await app.waitFor("2 / 6");
     await app.keyboard.press("space");
     await app.waitFor("3 / 6");
 
     // Widening again pairs spreads around the current page.
-    await app.setViewport(1280, 800);
+    await app.setViewport(960, 700);
     await app.waitFor("2–3 / 6");
     await app.keyboard.press("space");
     await app.waitFor("4–5 / 6");
   } finally {
-    await app.setViewport(1120, 840);
+    await app.setViewport(960, 720);
     await showHud(app);
     await closeWindowFromKeyboard(app);
   }
@@ -996,15 +1016,16 @@ test("text EPUB auto layout adapts pages per view to the window shape", async ()
       return box && box.height > 0 ? box.width / box.height : 0;
     };
 
-    // Wide window (1120×840): two A4 pages side by side.
+    // Wide window (960×720 fits 1024×768 CI displays): two A4 pages side by side.
+    await app.setViewport(960, 720);
     await app.waitUntil(() => frontAspect() > 1.2);
 
-    // Narrow portrait window (700×840): single centered page, no re-typeset.
-    await app.setViewport(700, 840);
+    // Narrow window (640×720): single centered page, no re-typeset.
+    await app.setViewport(640, 720);
     await app.waitUntil(() => frontAspect() > 0.5 && frontAspect() < 1);
 
     // Widening again restores the two-page spread.
-    await app.setViewport(1280, 800);
+    await app.setViewport(960, 700);
     await app.waitUntil(() => frontAspect() > 1.2);
 
     // Pages per view in the Display popover switches between Single and Auto.
@@ -1018,7 +1039,7 @@ test("text EPUB auto layout adapts pages per view to the window shape", async ()
     await app.keyboard.press("escape");
     await app.hover("id:app-root");
   } finally {
-    await app.setViewport(1120, 840);
+    await app.setViewport(960, 720);
     await showHud(app);
     await closeWindowFromKeyboard(app);
   }

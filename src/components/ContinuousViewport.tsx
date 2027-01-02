@@ -134,11 +134,11 @@ export function ContinuousViewport() {
     scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: true });
   };
 
-  const multiply = () => {
-    if (r.isEpub()) return false;
+  const readerTheme = () => {
     const p = preferences();
-    return activeReaderTheme(p.readerTheme, p.colorScheme).multiply;
+    return activeReaderTheme(p.readerTheme, p.colorScheme);
   };
+  const multiply = () => !r.isEpub() && readerTheme().multiply;
   const showShadow = () => preferences().showPageShadow && !r.isEpub() && columnWidth() < viewport().width;
 
   return (
@@ -189,6 +189,7 @@ export function ContinuousViewport() {
                   width: rowWidth(),
                   height: Math.max(1, metrics().heights[pos()] ?? 1),
                   marginBottom: isLast() ? 0 : pageGap(),
+                  backgroundColor: multiply() ? readerTheme().paper : undefined,
                 }}
                 class={showShadow() ? "shadow-md" : ""}
               >
