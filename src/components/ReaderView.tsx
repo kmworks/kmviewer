@@ -22,7 +22,6 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
   const r = useReader();
   const win = currentWindow();
   const size = signal({ width: 0, height: 0 });
-  const fullScreen = () => win.state()?.mode === "fullScreen";
 
   effect(() => {
     const stopMode = win.on("modeChange", () => r.hud.syncMode());
@@ -60,8 +59,10 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
   // advances in reading order. The thumbnail overview rebinds navigation keys
   // while open, so the rest stand down then.
   effect(() => {
+    const dialogOpen = () =>
+      r.isGoToOpen() || r.isNotesOpen() || r.passwordPrompt() !== null || isSettingsOpenFor(props.windowId);
     const idle = (fn: () => void) => () => {
-      if (!r.isThumbnailsOpen()) fn();
+      if (!r.isThumbnailsOpen() && !dialogOpen()) fn();
     };
     // Apple Books model: keyboard navigation hides the floating controls at once.
     const nav = (fn: () => void) =>
@@ -99,8 +100,8 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         "3": idle(() => r.updateSettings({ layout: "continuous" })),
         "4": idle(() => r.updateSettings({ layout: "auto" })),
         r: idle(r.toggleDirection),
-        t: r.toggleThumbnails,
-        "mod+t": r.toggleThumbnails,
+        t: idle(r.toggleThumbnails),
+        "mod+t": idle(r.toggleThumbnails),
         u: idle(r.toggleLoupe),
         "mod+u": idle(r.toggleLoupe),
         "mod+l": idle(r.rotateLeft),
@@ -121,10 +122,11 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         "mod+minus": idle(r.zoomOut),
         "mod+0": idle(r.resetZoom),
         f: idle(props.onToggleFullScreen),
-        // Escape unwinds one layer at a time: dialogs, popovers, overlays, text
-        // selection, full screen, and only then closes the window.
+        // Escape unwinds one layer at a time: dialogs (bound by `Dialog`),
+        // popovers, overlays, text selection, then closes the window in
+        // either windowed or full-screen mode.
         escape: () => {
-          if (r.isGoToOpen() || r.isNotesOpen() || r.passwordPrompt() || isSettingsOpenFor(props.windowId)) return;
+          if (dialogOpen()) return;
           if (r.imageViewer()) {
             r.closeImageViewer();
             return;
@@ -148,10 +150,6 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
           if (r.isThumbnailsOpen() || r.isFindOpen()) return;
           if (r.textSelection()) {
             r.clearTextSelection();
-            return;
-          }
-          if (fullScreen()) {
-            props.onToggleFullScreen();
             return;
           }
           win.close();

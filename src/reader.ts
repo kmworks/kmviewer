@@ -1376,6 +1376,7 @@ const FALLBACK_PREFERENCES: AppPreferences = {
   blurredBackground: false,
   liveText: true,
   reopenWindows: true,
+  fullScreen: false,
   pageTransition: "cover",
   animatePageTurns: true,
   showPageNumber: true,

@@ -19,6 +19,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   blurredBackground: false,
   liveText: true,
   reopenWindows: true,
+  fullScreen: false,
   pageTransition: "cover",
   animatePageTurns: true,
   showPageNumber: true,
@@ -309,6 +310,12 @@ export function updatePreferences(patch: Partial<AppPreferences>) {
   preferencesSignal.set(next);
   syncColorScheme(next);
   void Comic.savePreferences(next).catch(() => {});
+}
+
+/** Remembers whether reader windows should open in full screen. */
+export function rememberFullScreen(fullScreen: boolean) {
+  if (!readySignal() || preferencesSignal().fullScreen === fullScreen) return;
+  updatePreferences({ fullScreen });
 }
 
 export function updateDefaultSettings(patch: Partial<ReaderSettings>) {

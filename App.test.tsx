@@ -198,6 +198,85 @@ test("welcome placeholder shows open actions and closes on Escape", async () => 
   await app.waitUntil(() => app.windowIds().length === 0);
 });
 
+test("welcome settings button opens Settings and Escape closes only the dialog", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    await showPlaceholder(app);
+    await app.waitFor("id:welcome-settings");
+    await app.press("id:welcome-settings >> Settings (⌘,)");
+    await app.waitFor("Settings");
+
+    // Escape closes Settings without closing the placeholder window.
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Settings"));
+    expect(app.windowIds().length).toBe(1);
+    expect(app.shows("Open a comic to start reading")).toBe(true);
+
+    // Escape also closes Settings when opened over the reader.
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Settings"));
+    expect(app.windowIds().length).toBe(1);
+    expect(app.shows("id:reader-hud-tools")).toBe(true);
+  } finally {
+    if (app.windowIds().length > 0) await closeWindowFromKeyboard(app);
+  }
+});
+
+test("full screen is remembered across windows and Escape closes the window directly", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    await showPlaceholder(app);
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Reset to Defaults");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Settings"));
+
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.keyboard.press("f");
+    await app.waitUntil(() => app.window("main").state()?.mode === "fullScreen");
+
+    // A single Escape in full screen closes the window directly.
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => app.windowIds().length === 0);
+
+    // The next window remembers full screen.
+    await app.keyboard.press("mod+n");
+    await app.waitUntil(() => app.windowIds().length === 1);
+    const reopenedId = app.windowIds()[0];
+    await app.waitUntil(() => app.window(reopenedId).state()?.mode === "fullScreen");
+
+    // Leaving full screen with F remembers windowed mode for the next window.
+    await app.dropFiles(`id:window-${reopenedId} >> id:app-root`, [fixtureUri("portrait.cbz")]);
+    await app.waitFor(`id:window-${reopenedId} >> id:reader-hud-tools`);
+    await app.keyboard.press("f");
+    await app.waitUntil(() => app.window(reopenedId).state()?.mode === "normal");
+    await closeWindowFromKeyboard(app);
+
+    await app.keyboard.press("mod+n");
+    await app.waitUntil(() => app.windowIds().length === 1);
+    const windowedId = app.windowIds()[0];
+    await app.waitFor(`id:window-${windowedId} >> Open a comic to start reading`);
+    expect(app.window(windowedId).state()?.mode).toBe("normal");
+  } finally {
+    if (app.windowIds().length > 0) {
+      if (!app.shows("Settings")) {
+        await app.keyboard.press("mod+,");
+        await app.waitFor("Settings");
+      }
+      await app.press("Reset to Defaults");
+      await app.keyboard.press("escape");
+      await app.waitUntil(() => !app.shows("Settings"));
+      while (app.windowIds().length > 0) await closeWindowFromKeyboard(app);
+    }
+  }
+});
+
 test("opening a book in a new window sizes the window to fit the book", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   let secondId: string | undefined;

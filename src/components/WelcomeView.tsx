@@ -9,10 +9,13 @@ import {
   pickAndOpenFolder,
   recentBooks,
   removeRecent,
+  setSettingsOpen,
 } from "../store";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { shortcutHint } from "../ui/Menu";
 import { enterMotion } from "../ui/Motion";
+import { HudGlassButton } from "../ui/Surface";
 import { curves, iconSvgUri, motion, sizes } from "../ui/tokens";
 import { WindowDragStrip } from "../ui/WindowDragStrip";
 import { OpenProgress } from "./OpenProgress";
@@ -21,8 +24,9 @@ const FORMATS = ["CBZ", "CBR", "CB7", "CBT", "ZIP", "RAR", "7Z", "TAR", "LHA", "
 const CARD_STEP = 124 + 16;
 
 /** Placeholder screen shown when a window has no open book: drop zone,
- * file/folder pickers and recent books. Clears the hidden title bar's window
- * controls, stays fully keyboard-operable, and closes its window on Escape. */
+ * file/folder pickers, recent books and a top-right Settings button. Clears
+ * the hidden title bar's window controls, stays fully keyboard-operable, and
+ * closes its window on Escape. */
 export function WelcomeView(props: { windowId: string }) {
   const r = useReader();
   const win = currentWindow();
@@ -70,10 +74,6 @@ export function WelcomeView(props: { windowId: string }) {
         space: openSelected,
         escape: () => {
           if (!idle()) return;
-          if (win.state()?.mode === "fullScreen") {
-            win.setMode("normal");
-            return;
-          }
           win.close();
         },
       },
@@ -191,6 +191,26 @@ export function WelcomeView(props: { windowId: string }) {
         </View>
       </Scroll>
       <WindowDragStrip />
+
+      {/* Above the drag strip, on the reader HUD's 10pt inset and clear of
+          the system caption buttons on Windows and Linux. */}
+      <View
+        style={{
+          position: "absolute",
+          top: 10,
+          right: titleBar().right + 10,
+          pointerEvents: "box-none",
+        }}
+      >
+        <HudGlassButton testID="welcome-settings" visible={true} class="size-9 p-1">
+          <IconButton
+            icon="settings"
+            label={`Settings (${shortcutHint("mod+,")})`}
+            tooltipPlacement="bottom"
+            onPress={() => setSettingsOpen(true)}
+          />
+        </HudGlassButton>
+      </View>
     </View>
   );
 }
