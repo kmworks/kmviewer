@@ -28,6 +28,7 @@ import {
   updatePreferences,
 } from "./src/store";
 import { dockMenuItems } from "./src/dockMenu";
+import { KeyboardShortcutsOverlay } from "./src/components/KeyboardShortcutsOverlay";
 import { NotesDialog } from "./src/components/NotesDialog";
 import { OpenProgress } from "./src/components/OpenProgress";
 import { PasswordDialog } from "./src/components/PasswordDialog";
@@ -61,6 +62,10 @@ function closeActiveWindow() {
   }
   if (r.passwordPrompt()) {
     r.cancelPassword();
+    return;
+  }
+  if (r.isShortcutsOpen()) {
+    r.setShortcutsOpen(false);
     return;
   }
   Window.get(id)?.close();
@@ -334,6 +339,15 @@ function Root() {
           { label: "Thumbnail Overview", icon: iconSvgUri("layoutGrid"), shortcut: "mod+t", disabled: !open, onSelect: r.toggleThumbnails },
           { label: "Image Loupe", icon: iconSvgUri("search"), shortcut: "mod+u", checked: open && r.isLoupeActive(), disabled: !open, onSelect: r.toggleLoupe },
           { type: "separator" },
+          {
+            label: "Keyboard Shortcuts",
+            icon: iconSvgUri("keyboard"),
+            shortcut: "shift+/",
+            when: "notEditing",
+            disabled: list.length === 0,
+            onSelect: r.toggleShortcuts,
+          },
+          { type: "separator" },
           { role: "toggleFullScreen" },
         ],
       },
@@ -590,6 +604,7 @@ function App(props: { windowId: string }) {
         </View>
       </If>
 
+      <KeyboardShortcutsOverlay />
       <SettingsDialog open={isSettingsOpenFor(props.windowId)} onOpenChange={setSettingsOpen} />
       <PasswordDialog />
       <NotesDialog />

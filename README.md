@@ -43,7 +43,7 @@ Desktop installs check for signed updates on launch and from **Check for Updates
 - **Text selection & Find**: text PDFs use their own text layer on macOS, Windows and Linux (no OCR); comic archives and scanned PDFs use Apple's on-device Vision OCR on macOS. Click or drag on the page to copy or read text aloud, and search the whole book with Find in Book (`⌘F`).
 - **Quick Look on macOS**: bundled Finder thumbnail and spacebar preview extensions for CBZ and CBT archives (installed with `KMViewer.app`).
 - **Multiple windows**: read several books side by side (`⌘N`), and reopen the books from your last session on launch. On macOS, right-click the Dock icon to open a file or folder, open a new window, or jump back into a recent book.
-- **Quiet chrome**: a compact floating bar (Liquid Glass on macOS) that appears at the window edges or on a center click and stays out of the way while you read. One **Display** popover gathers layout, direction, fit, rotation and backdrop for comics, or theme and typography for EPUBs; a **More** menu holds page actions, book info and file-manager actions. Native title bar in windowed mode, full screen with optional idle pointer hiding, native menus and a right-click menu.
+- **Quiet chrome**: compact floating capsules (Liquid Glass on macOS) that appear when the pointer touches a window edge and hide again as you read or turn pages from the keyboard. One **Display** popover gathers layout, direction, fit, rotation and backdrop for comics, or theme and typography for EPUBs; a **More** menu holds page actions, book info, file-manager actions and the keyboard shortcut cheat sheet. Hidden title bar with system window controls, full screen with optional idle pointer hiding, native menus and a right-click menu.
 - **Settings (`⌘,`)**: organized into **General**, **Comics & PDF** and **Books (EPUB)**.
 - **Pick up where you left off**: per-book page, reader settings, rotation, spread alignment, hidden pages and filename encoding are remembered locally, with cover thumbnails and progress on the placeholder window when no book is open.
 - **Fast by design**: opening only indexes entry names; pages extract on demand into a bounded disk cache with background prefetching, while images decode natively (ImageIO, WIC, glycin).
@@ -64,7 +64,7 @@ Text EPUB typesetting builds on vendored [`mareader-epub` and `mareader-reflow`]
 | Go to page | `⌘G` (`Ctrl+G`) |
 | Thumbnail overview (comics) / Contents & bookmarks (EPUB) | `T` or `⌘T` |
 | Image loupe | `U` or `⌘U` |
-| Single / double / continuous | `1` / `2` / `3` |
+| Single / double / continuous / auto | `1` / `2` / `3` / `4` |
 | Toggle reading direction | `R` |
 | Rotate left / right / reset | `⌘L` / `⌘R` / `\` (also `[` / `]`) |
 | Zoom in / out / reset | `⌘+` / `⌘-` / `⌘0` (`Ctrl` on Windows/Linux) |
@@ -73,10 +73,10 @@ Text EPUB typesetting builds on vendored [`mareader-epub` and `mareader-reflow`]
 | Book info & notes | `⌘I` (`Ctrl+I`) |
 | Find in book (PDF & EPUB everywhere; comics on macOS) | `⌘F` (`Ctrl+F`) |
 | Copy selected text | `⌘C` (`Ctrl+C`) |
-| Show / hide controls | `H`, `Tab`, or click the center of the page |
+| Keyboard shortcuts cheat sheet | `?` or `H` (also **More → Keyboard Shortcuts** and **View → Keyboard Shortcuts**) |
 | Full screen | `F` (or `⌃⌘F` / `F11`); remembered for the next window |
-| Close window | `Esc` or `⌘W` (`Ctrl+W` on Windows/Linux) |
-| Placeholder window | `O` / `⇧O` open file / folder, arrow keys + `Return` open a recent book, top-right button or `⌘,` opens Settings, `Esc` close window |
+| Close window / dismiss overlay | `Esc` or `⌘W` (`Ctrl+W` on Windows/Linux) |
+| Placeholder window | `O` / `⇧O` open file / folder, arrow keys + `Return` open a recent book, top-right button or `⌘,` opens Settings, `?` / `H` shortcut help, `Esc` close window |
 
 ## Build from source
 

@@ -131,6 +131,7 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
         { label: "Book Info & Notes…", icon: "info", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
         { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
         { type: "separator" },
+        { label: "Keyboard Shortcuts", icon: "keyboard", shortcut: "shift+/", onSelect: () => r.setShortcutsOpen(true) },
         { label: "Settings…", icon: "settings", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
       ];
     }
@@ -177,6 +178,7 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
       { label: "Book Info & Notes…", icon: "info", shortcut: "mod+i", onSelect: () => r.setNotesOpen(true) },
       { label: "Show in File Manager", icon: "folderOpen", onSelect: r.revealCurrentBook },
       { type: "separator" },
+      { label: "Keyboard Shortcuts", icon: "keyboard", shortcut: "shift+/", onSelect: () => r.setShortcutsOpen(true) },
       { label: "Settings…", icon: "settings", shortcut: "mod+,", onSelect: () => setSettingsOpen(true) },
     ];
   };

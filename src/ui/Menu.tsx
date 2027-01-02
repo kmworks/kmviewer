@@ -34,6 +34,7 @@ const MAC_GLYPHS: Record<string, string> = {
   delete: "⌦",
   enter: "↩",
   escape: "⎋",
+  tab: "⇥",
   left: "←",
   right: "→",
   up: "↑",
@@ -42,22 +43,55 @@ const MAC_GLYPHS: Record<string, string> = {
   minus: "−",
 };
 
+const KEY_NAMES: Record<string, string> = {
+  space: "Space",
+  pageup: "PgUp",
+  pagedown: "PgDn",
+  home: "Home",
+  end: "End",
+  enter: "Enter",
+  escape: "Esc",
+  backspace: "Backspace",
+  delete: "Del",
+  tab: "Tab",
+  plus: "+",
+  minus: "-",
+};
+
+const MODIFIERS = ["ctrl", "alt", "shift", "mod"];
+
+// Shifted punctuation reads as the character it types (`?`, not `⇧/`).
+const SHIFTED_CHARS: Record<string, string> = {
+  "/": "?",
+  ",": "<",
+  ".": ">",
+  ";": ":",
+  "'": "\"",
+  "[": "{",
+  "]": "}",
+  "\\": "|",
+};
+
 /** Formats a `keymap` chord for display (`"mod+shift+c"` → `"⇧⌘C"` on macOS, `"Ctrl+Shift+C"` elsewhere). */
 export function shortcutHint(chord: string): string {
   const parts = chord.split("+");
+  const mods = MODIFIERS.filter((m) => parts.includes(m));
+  const keys = parts.filter((p) => !MODIFIERS.includes(p));
+  if (keys.length === 1 && mods.length === 1 && mods[0] === "shift" && SHIFTED_CHARS[keys[0]]) {
+    return SHIFTED_CHARS[keys[0]];
+  }
   if (platform.os === "macos") {
     // Apple HIG modifier order: Control, Option, Shift, Command, then the key.
-    const order = ["ctrl", "alt", "shift", "mod"];
-    const mods = order.filter((m) => parts.includes(m)).map((m) => MAC_GLYPHS[m]);
-    const keys = parts.filter((p) => !order.includes(p)).map((p) => MAC_GLYPHS[p] ?? p.toUpperCase());
-    return [...mods, ...keys].join("");
+    const glyphs = mods.map((m) => MAC_GLYPHS[m]);
+    const labels = keys.map((p) => MAC_GLYPHS[p] ?? KEY_NAMES[p] ?? p.toUpperCase());
+    return [...glyphs, ...labels].join("");
   }
   return parts
     .map((p) => {
-      if (p === "mod") return "Ctrl";
+      if (p === "mod" || p === "ctrl") return "Ctrl";
       if (p === "alt") return "Alt";
       if (p === "shift") return "Shift";
-      return MAC_GLYPHS[p] ?? p.charAt(0).toUpperCase() + p.slice(1);
+      return KEY_NAMES[p] ?? MAC_GLYPHS[p] ?? p.charAt(0).toUpperCase() + p.slice(1);
     })
     .join("+");
 }

@@ -62,7 +62,11 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
     const dialogOpen = () =>
       r.isGoToOpen() || r.isNotesOpen() || r.passwordPrompt() !== null || isSettingsOpenFor(props.windowId);
     const idle = (fn: () => void) => () => {
-      if (!r.isThumbnailsOpen() && !dialogOpen()) fn();
+      if (!r.isThumbnailsOpen() && !r.isShortcutsOpen() && !dialogOpen()) fn();
+    };
+    // `?` / `H` toggle the cheat sheet, so they stay live while it is open.
+    const toggleHelp = () => {
+      if (!dialogOpen()) r.toggleShortcuts();
     };
     // Apple Books model: keyboard navigation hides the floating controls at once.
     const nav = (fn: () => void) =>
@@ -123,11 +127,14 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         "mod+minus": idle(r.zoomOut),
         "mod+0": idle(r.resetZoom),
         f: idle(props.onToggleFullScreen),
+        h: toggleHelp,
+        "shift+/": toggleHelp,
         // Escape unwinds one layer at a time: dialogs (bound by `Dialog`),
+        // the shortcuts overlay (bound by `KeyboardShortcutsOverlay`),
         // popovers, overlays, text selection, then closes the window in
         // either windowed or full-screen mode.
         escape: () => {
-          if (dialogOpen()) return;
+          if (dialogOpen() || r.isShortcutsOpen()) return;
           if (r.imageViewer()) {
             r.closeImageViewer();
             return;

@@ -63,6 +63,12 @@ export function WelcomeView(props: { windowId: string }) {
         "mod+,": () => {
           if (idle()) setSettingsOpen(true);
         },
+        h: () => {
+          if (idle()) r.toggleShortcuts();
+        },
+        "shift+/": () => {
+          if (idle()) r.toggleShortcuts();
+        },
         left: () => move(-1),
         right: () => move(1),
         up: () => move(-cols()),
@@ -76,7 +82,7 @@ export function WelcomeView(props: { windowId: string }) {
         enter: openSelected,
         space: openSelected,
         escape: () => {
-          if (!idle()) return;
+          if (!idle() || untracked(r.isShortcutsOpen)) return;
           win.close();
         },
       },

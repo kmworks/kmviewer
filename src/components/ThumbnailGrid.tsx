@@ -63,7 +63,7 @@ export function ThumbnailGrid() {
   };
 
   effect(() => {
-    if (!r.isThumbnailsOpen()) return;
+    if (!r.isThumbnailsOpen() || r.isShortcutsOpen()) return;
     const move = (delta: number) => {
       const next = Math.max(0, Math.min(count() - 1, selected() + delta));
       selected.set(next);
