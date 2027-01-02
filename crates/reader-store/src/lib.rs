@@ -29,7 +29,7 @@ impl Default for StoredSettings {
     fn default() -> Self {
         Self {
             direction: "rtl".to_owned(),
-            layout: "single".to_owned(),
+            layout: "auto".to_owned(),
             fit: "page".to_owned(),
             cover_alone: true,
             rotation: 0,

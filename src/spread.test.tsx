@@ -62,3 +62,36 @@ test("auto layout pairs only pages confirmed portrait", () => {
   expect(buildSpreads(8, sizes, "auto", true).map((s) => s.pages)).toEqual([[0], [1], [2], [3, 4], [5], [6, 7]]);
   expect(buildSpreads(8, sizes, "double", true).map((s) => s.pages)).toEqual([[0], [1, 2], [3, 4], [5], [6, 7]]);
 });
+
+test("auto layout adapts to the viewport aspect ratio", () => {
+  const sizes = [portrait, portrait, portrait, portrait, landscape, portrait, portrait];
+  // Wide landscape viewport (e.g. 1600×900): pairs portrait pages, wide page alone.
+  expect(buildSpreads(7, sizes, "auto", true, false, undefined, 0, 16 / 9).map((s) => s.pages)).toEqual([
+    [0],
+    [1, 2],
+    [3],
+    [4],
+    [5, 6],
+  ]);
+  // Narrow / portrait viewport (e.g. 700×900) or square (1.0): single page so
+  // pages never shrink to half size.
+  for (const aspect of [700 / 900, 1, 0]) {
+    expect(buildSpreads(7, sizes, "auto", true, false, undefined, 0, aspect).map((s) => s.pages)).toEqual([
+      [0],
+      [1],
+      [2],
+      [3],
+      [4],
+      [5],
+      [6],
+    ]);
+  }
+  // Explicit double mode ignores the viewport and still pairs.
+  expect(buildSpreads(7, sizes, "double", true, false, undefined, 0, 0.7).map((s) => s.pages)).toEqual([
+    [0],
+    [1, 2],
+    [3],
+    [4],
+    [5, 6],
+  ]);
+});

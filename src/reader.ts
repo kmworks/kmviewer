@@ -42,7 +42,7 @@ export const ocrAvailable = Comic.ocrAvailable();
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
   direction: "rtl",
-  layout: "single",
+  layout: "auto",
   fit: "page",
   coverAlone: true,
   rotation: 0,
@@ -147,6 +147,7 @@ export function createReaderStore(host: ReaderHost) {
   const sizesSignal = signal<PageSize[]>([]);
   const pathsSignal = signal<Record<number, string>>({});
   const settingsSignal = signal<ReaderSettings>(DEFAULT_SETTINGS);
+  const viewportSignal = signal({ width: 0, height: 0 });
   const zoomSignal = signal(1);
   const hud = createHudController({ isFullScreen: host.isFullScreen, preferences: host.preferences });
   const goToOpenSignal = signal(false);
@@ -216,6 +217,7 @@ export function createReaderStore(host: ReaderHost) {
       spreadOffset: boolean,
       hidden: Set<number>,
       rotation: number,
+      viewportAspect: number,
     ) =>
       info
         ? buildSpreads(
@@ -226,11 +228,15 @@ export function createReaderStore(host: ReaderHost) {
             spreadOffset,
             hidden,
             rotation,
+            viewportAspect,
           )
         : [],
   );
   const spreadList = () => {
     const s = settingsSignal();
+    const { width, height } = viewportSignal();
+    // Before the viewport is measured (aspect 0), `auto` shows a single page.
+    const viewportAspect = width > 0 && height > 0 ? width / height : 0;
     return spreads(
       infoSignal(),
       sizesSignal(),
@@ -239,6 +245,7 @@ export function createReaderStore(host: ReaderHost) {
       s.spreadOffset,
       hiddenPages(),
       s.rotation,
+      viewportAspect,
     );
   };
   const currentSpreadIndex = () => spreadIndexOf(spreadList(), pageSignal());
@@ -477,10 +484,12 @@ export function createReaderStore(host: ReaderHost) {
   }
 
   /** Whether spreads pair from page 0, which is when mareader's spine gutter
-   * (`book_layout`) lands on the spine rather than the outer edge. */
+   * (`book_layout`) lands on the spine rather than the outer edge. Only
+   * explicit Double enables it: Auto keeps symmetric margins so falling back
+   * to a single page in narrow windows stays centered without re-typesetting. */
   function epubBookLayout(): boolean {
     const s = settingsSignal();
-    return (s.layout === "double" || s.layout === "auto") && !s.coverAlone;
+    return s.layout === "double" && !s.coverAlone;
   }
 
   /** Re-typesets the open EPUB when typography preferences or the spread
@@ -1024,6 +1033,10 @@ export function createReaderStore(host: ReaderHost) {
     pageSizes: () => sizesSignal(),
     loadedPaths: () => pathsSignal(),
     settings: () => settingsSignal(),
+    setViewportSize: (width: number, height: number) => {
+      const cur = untracked(viewportSignal);
+      if (cur.width !== width || cur.height !== height) viewportSignal.set({ width, height });
+    },
     zoom: () => zoomSignal(),
     hud,
     isGoToOpen: () => goToOpenSignal(),
@@ -1037,20 +1050,20 @@ export function createReaderStore(host: ReaderHost) {
       if (untracked(displayOpenSignal) !== open) animatePresence({ enter: motion.popover });
       if (open && untracked(moreOpenSignal)) {
         moreOpenSignal.set(false);
-        hud.hold("menu", false);
+        hud.hold("top", "menu", false);
       }
       displayOpenSignal.set(open);
-      hud.hold("display", open);
+      hud.hold("top", "display", open);
     },
     isMoreOpen: () => moreOpenSignal(),
     setMoreOpen: (open: boolean) => {
       if (open && untracked(displayOpenSignal)) {
         animatePresence({ enter: motion.popover });
         displayOpenSignal.set(false);
-        hud.hold("display", false);
+        hud.hold("top", "display", false);
       }
       moreOpenSignal.set(open);
-      hud.hold("menu", open);
+      hud.hold("top", "menu", open);
     },
     passwordPrompt: () => passwordPromptSignal(),
     notice: () => noticeSignal(),

@@ -26,11 +26,38 @@ async function showHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
   await app.wait(220);
 }
 
+/** Reveals the paired left/right edge chevrons by moving the pointer to a side edge. */
+async function showSideHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
+  const p = scope ? `${scope} >> ` : "";
+  const id = `${p}id:reader-hud-edge-left`;
+  if (app.viewStyle(id)?.opacity !== 1) {
+    await app.hover(id);
+    await app.waitUntil(() => app.viewStyle(id)?.opacity === 1);
+  }
+  await app.wait(220);
+}
+
+/** Reveals the bottom scrubber by moving the pointer to the bottom edge. */
+async function showBottomHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
+  const p = scope ? `${scope} >> ` : "";
+  const id = `${p}id:reader-hud-scrubber`;
+  if (app.viewStyle(id)?.opacity !== 1) {
+    await app.hover(id);
+    await app.waitUntil(() => app.viewStyle(id)?.opacity === 1);
+  }
+  await app.wait(220);
+}
+
 /** Moves the pointer to the page center so edge-revealed controls fade out. */
 async function hideHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
   const p = scope ? `${scope} >> ` : "";
   await app.hover(`${p}id:app-root`);
-  await app.waitUntil(() => app.viewStyle(`${p}id:reader-hud-tools`)?.opacity === 0);
+  await app.waitUntil(
+    () =>
+      app.viewStyle(`${p}id:reader-hud-tools`)?.opacity === 0 &&
+      app.viewStyle(`${p}id:reader-hud-edge-left`)?.opacity === 0 &&
+      app.viewStyle(`${p}id:reader-hud-scrubber`)?.opacity === 0,
+  );
 }
 
 /** Reveals the controls and rests the pointer on a HUD pill so auto-hide holds. */
@@ -405,18 +432,18 @@ test("RTL mirrors scrubber paging buttons", async () => {
   await app.waitFor("1 / 6");
   await setDirection(app, "rtl");
 
-  // In RTL, Next sits left of the scrubber and advances in reading order.
-  await showHud(app);
-  await app.hover("Page");
+  // In RTL, Next sits on the left edge and advances in reading order; the
+  // bottom scrubber's jump buttons mirror with it.
+  await showSideHud(app);
   await app.press("Next page");
   await app.waitFor("2 / 6");
-  await app.hover("Page");
+  await showSideHud(app);
   await app.press("Previous page");
   await app.waitFor("1 / 6");
-  await app.hover("Page");
+  await showBottomHud(app);
   await app.press("Last page (End)");
   await app.waitFor("6 / 6");
-  await app.hover("Page");
+  await showBottomHud(app);
   await app.press("First page (Home)");
   await app.waitFor("1 / 6");
   await app.hover("id:app-root");
@@ -429,6 +456,7 @@ test("searches a text PDF through its embedded text layer", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
   await app.dropFiles("id:app-root", [fixtureUri("text.pdf")]);
   await app.waitFor("id:reader-hud-tools");
+  await setLayout(app, "Single");
   await app.keyboard.press("home");
   await app.waitFor("1 / 2");
 
@@ -602,6 +630,7 @@ test("opens an LHA archive in natural page order", async () => {
   await app.dropFiles("id:app-root", [fixtureUri("sample.lzh")]);
   await app.waitFor("id:reader-hud-tools");
   await app.waitFor("sample");
+  await setLayout(app, "Single");
   await app.keyboard.press("home");
   await app.waitFor("1 / 2");
   await app.keyboard.press("end");
@@ -609,6 +638,92 @@ test("opens an LHA archive in natural page order", async () => {
   await showHud(app);
   await closeBookFromKeyboard(app);
   await app.wait(400);
+});
+
+test("auto layout pairs pages in wide windows and falls back to single in narrow ones", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    await app.waitFor("id:app-root");
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
+    // Auto is the default; press `4` anyway so earlier runs' saved per-book
+    // progress cannot pin another layout.
+    await app.keyboard.press("4");
+    await setDirection(app, "ltr");
+    await app.keyboard.press("\\");
+    await app.keyboard.press("home");
+
+    // Wide window (1120×840, aspect 1.33): cover stands alone, then pages pair.
+    await app.waitFor("1 / 6");
+    await app.keyboard.press("space");
+    await app.waitFor("2–3 / 6");
+
+    // Narrow portrait window (700×840, aspect 0.83): single page, same position.
+    await app.setViewport(700, 840);
+    await app.waitFor("2 / 6");
+    await app.keyboard.press("space");
+    await app.waitFor("3 / 6");
+
+    // Widening again pairs spreads around the current page.
+    await app.setViewport(1280, 800);
+    await app.waitFor("2–3 / 6");
+    await app.keyboard.press("space");
+    await app.waitFor("4–5 / 6");
+  } finally {
+    await app.setViewport(1120, 840);
+    await showHud(app);
+    await closeBookFromKeyboard(app);
+    await app.wait(400);
+  }
+});
+
+test("text EPUB auto layout adapts pages per view to the window shape", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    await app.waitFor("id:app-root");
+    await app.dropFiles("id:app-root", [fixtureUri("novel.epub")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("Novel EPUB");
+    // Auto is the default; press `4` so earlier runs' saved progress cannot pin another layout.
+    await app.keyboard.press("4");
+    await app.keyboard.press("home");
+    await app.wait(400);
+
+    // Aspect of the front spread row: two A4 pages side by side read ~1.41,
+    // a single A4 page reads ~0.71.
+    const frontAspect = () => {
+      const box = app.layout("id:deck-slot-front >> id:reader-spread");
+      return box && box.height > 0 ? box.width / box.height : 0;
+    };
+
+    // Wide window (1120×840): two A4 pages side by side.
+    await app.waitUntil(() => frontAspect() > 1.2);
+
+    // Narrow portrait window (700×840): single centered page, no re-typeset.
+    await app.setViewport(700, 840);
+    await app.waitUntil(() => frontAspect() > 0.5 && frontAspect() < 1);
+
+    // Widening again restores the two-page spread.
+    await app.setViewport(1280, 800);
+    await app.waitUntil(() => frontAspect() > 1.2);
+
+    // Pages per view in the Display popover switches between Single and Auto.
+    await holdHud(app);
+    await app.press("Display options");
+    await app.waitFor("Typography & Theme");
+    await app.press("Single page per view");
+    await app.waitUntil(() => frontAspect() > 0.5 && frontAspect() < 1);
+    await app.press("Auto pages per view");
+    await app.waitUntil(() => frontAspect() > 1.2);
+    await app.keyboard.press("escape");
+    await app.hover("id:app-root");
+  } finally {
+    await app.setViewport(1120, 840);
+    await showHud(app);
+    await closeBookFromKeyboard(app);
+    await app.wait(400);
+  }
 });
 
 /** Closes any open book in windowed mode with a single `escape`. */
@@ -654,6 +769,9 @@ test("edge hover reveals controls, keyboard hides them; Escape closes and Welcom
   await app.keyboard.press("home");
   await app.waitFor("1 / 6");
   const hudOpacity = () => app.viewStyle("id:reader-hud-tools")?.opacity;
+  const leftEdgeOpacity = () => app.viewStyle("id:reader-hud-edge-left")?.opacity;
+  const rightEdgeOpacity = () => app.viewStyle("id:reader-hud-edge-right")?.opacity;
+  const scrubberOpacity = () => app.viewStyle("id:reader-hud-scrubber")?.opacity;
   await showHud(app);
   expect(hudOpacity()).toBe(1);
 
@@ -669,15 +787,36 @@ test("edge hover reveals controls, keyboard hides them; Escape closes and Welcom
   await app.waitFor("1 / 6");
   expect(hudOpacity()).toBe(0);
 
-  // Edge hover reveals them again; keyboard paging hides them immediately.
+  // Each edge strip reveals only its own zone: top capsules, paired side
+  // chevrons, or bottom scrubber.
+  await showHud(app);
+  expect(hudOpacity()).toBe(1);
+  expect(leftEdgeOpacity()).toBe(0);
+  expect(rightEdgeOpacity()).toBe(0);
+  expect(scrubberOpacity()).toBe(0);
+
+  await showSideHud(app);
+  expect(leftEdgeOpacity()).toBe(1);
+  expect(rightEdgeOpacity()).toBe(1);
+  expect(scrubberOpacity()).toBe(0);
+  await app.waitUntil(() => hudOpacity() === 0);
+
+  await showBottomHud(app);
+  expect(scrubberOpacity()).toBe(1);
+  expect(hudOpacity()).toBe(0);
+  await app.waitUntil(() => leftEdgeOpacity() === 0 && rightEdgeOpacity() === 0);
+
+  // Keyboard paging hides every zone immediately.
   await showHud(app);
   expect(hudOpacity()).toBe(1);
   await app.keyboard.press("space");
   await app.waitFor("2 / 6");
   await app.waitUntil(() => hudOpacity() === 0);
+  expect(leftEdgeOpacity()).toBe(0);
+  expect(scrubberOpacity()).toBe(0);
 
-  // Edge tab turns pages while controls are revealed.
-  await showHud(app);
+  // Edge tab turns pages while the side zone is revealed.
+  await showSideHud(app);
   await app.press("Previous page");
   await app.waitFor("1 / 6");
 

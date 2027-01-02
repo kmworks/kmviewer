@@ -64,7 +64,8 @@ impl ReadingDirection {
 pub enum LayoutMode {
     /// One page at a time.
     Single,
-    /// Two-page spreads only when both pages are known to be portrait.
+    /// Two-page spreads of known portrait pages when the viewport is wide
+    /// enough; falls back to a single page in narrow or portrait windows.
     Auto,
     /// Two-page spreads; wide pages and optionally the cover stand alone.
     Double,
@@ -1870,8 +1871,10 @@ impl ComicBook {
         if first_open && is_epub {
             settings.cover_alone = false;
         }
-        let book_layout = matches!(settings.layout, LayoutMode::Double | LayoutMode::Auto)
-            && !settings.cover_alone;
+        // Only explicit Double bakes in mareader's alternating spine gutter;
+        // Auto keeps symmetric margins so its single-page fallback in narrow
+        // windows stays centered without re-typesetting on resize.
+        let book_layout = matches!(settings.layout, LayoutMode::Double) && !settings.cover_alone;
         let epub = if is_epub {
             let language = archive
                 .epub()

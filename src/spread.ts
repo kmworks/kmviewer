@@ -13,6 +13,12 @@ export interface Spread {
 export type Direction = "ltr" | "rtl";
 export type PagedLayout = "single" | "auto" | "double";
 
+/** Viewport width / height at or above which `auto` pairs two portrait pages
+ * side by side. Narrower (square or portrait) viewports show one page so
+ * pairing never shrinks pages to half size; at 1.15 two 2:3 pages still render
+ * at ~86% of full height. */
+export const AUTO_SPREAD_MIN_ASPECT = 1.15;
+
 /** Pixel size after applying a clockwise rotation of `0 | 90 | 180 | 270`. */
 export function rotatedSize(size: PageSize | undefined, rotation: number): PageSize {
   if (!size) return { width: 0, height: 0 };
@@ -47,8 +53,10 @@ export function visiblePageIndices(pageCount: number, hidden?: ReadonlySet<numbe
 
 /** Groups visible pages into spreads.
  * - `single` (`false`): one page per spread.
- * - `auto`: pairs two pages only when both are known to be portrait (wide
- *   screens avoid pairing unknown or landscape pages).
+ * - `auto`: adapts to the viewport and page sizes — pairs two known-portrait
+ *   pages only when the viewport is wide enough (`viewportAspect >=
+ *   AUTO_SPREAD_MIN_ASPECT`), and falls back to one page per spread in narrow
+ *   or portrait windows. Unknown or landscape pages always stand alone.
  * - `double` (`true`): pairs pages unless either is known to be landscape.
  * In dual modes the cover optionally stands alone, and `spreadOffset` leaves
  * the first paired page alone to fix misaligned spreads. */
@@ -60,8 +68,11 @@ export function buildSpreads(
   spreadOffset = false,
   hidden?: ReadonlySet<number>,
   rotation = 0,
+  viewportAspect = Number.POSITIVE_INFINITY,
 ): Spread[] {
-  const mode: PagedLayout = layout === true ? "double" : layout === false ? "single" : layout;
+  const requested: PagedLayout = layout === true ? "double" : layout === false ? "single" : layout;
+  const mode: PagedLayout =
+    requested === "auto" && viewportAspect < AUTO_SPREAD_MIN_ASPECT ? "single" : requested;
   const visible = visiblePageIndices(pageCount, hidden);
   const spreads: Spread[] = [];
   if (mode === "single") {

@@ -21,7 +21,7 @@ export const motion = {
   overlay: 160,
   /** Floating popovers and bars (Display, Find, footnote) entering (ms). */
   popover: 200,
-  /** Toasts, quiet indicators and hint pills entering (ms). */
+  /** Toasts and quiet indicators entering (ms). */
   toast: 180,
   /** Welcome screen block entrance (ms). */
   welcome: 260,

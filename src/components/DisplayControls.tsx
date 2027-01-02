@@ -71,9 +71,10 @@ const FLOWS: readonly SegmentOption<"paged" | "scroll">[] = [
   { value: "scroll", label: "Scroll" },
 ];
 
-const COLUMNS: readonly SegmentOption<"single" | "double">[] = [
-  { value: "single", label: "Single" },
-  { value: "double", label: "Double" },
+const COLUMNS: readonly SegmentOption<"single" | "auto" | "double">[] = [
+  { value: "single", label: "Single", accessibilityLabel: "Single page per view" },
+  { value: "auto", label: "Auto", accessibilityLabel: "Auto pages per view" },
+  { value: "double", label: "Double", accessibilityLabel: "Double page per view" },
 ];
 
 const ALIGNS: readonly SegmentOption<"auto" | "left" | "justify">[] = [
@@ -407,14 +408,14 @@ export function EpubDisplayControls() {
           accessibilityLabel="Reading flow"
           value={layout() === "continuous" ? "scroll" : "paged"}
           options={FLOWS}
-          onChange={(flow) => setLayout(flow === "scroll" ? "continuous" : "single")}
+          onChange={(flow) => setLayout(flow === "scroll" ? "continuous" : "auto")}
         />
       </SettingRow>
       <SettingRow label="Pages per view">
         <SegmentedControl
           accessibilityLabel="Pages per view"
           disabled={layout() === "continuous"}
-          value={layout() === "double" ? "double" : "single"}
+          value={layout() === "continuous" ? "auto" : layout()}
           options={COLUMNS}
           onChange={(mode) => setLayout(mode)}
         />
