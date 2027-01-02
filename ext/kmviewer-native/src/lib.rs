@@ -392,6 +392,8 @@ pub struct AppPreferences {
     pub live_text: bool,
     /// Reopen the books that were open when the app last quit.
     pub reopen_windows: bool,
+    /// Open new reader windows in full screen (remembers the last window mode).
+    pub full_screen: bool,
     /// Page turn transition style in paged layouts.
     pub page_transition: PageTransitionStyle,
     /// Animate click and keyboard page turns.
@@ -453,6 +455,7 @@ impl From<StoredPreferences> for AppPreferences {
             blurred_background: p.blurred_background || p.background_style == "blurred",
             live_text: p.live_text,
             reopen_windows: p.reopen_windows,
+            full_screen: p.full_screen,
             page_transition: PageTransitionStyle::parse(&p.page_transition),
             animate_page_turns: p.animate_page_turns,
             show_page_number: p.show_page_number,
@@ -496,6 +499,7 @@ impl From<AppPreferences> for StoredPreferences {
             .to_owned(),
             live_text: p.live_text,
             reopen_windows: p.reopen_windows,
+            full_screen: p.full_screen,
             page_transition: p.page_transition.as_str().to_owned(),
             animate_page_turns: p.animate_page_turns,
             show_page_number: p.show_page_number,
@@ -531,6 +535,7 @@ impl From<AppPreferences> for StoredPreferences {
             .to_owned(),
             live_text: clamped.live_text,
             reopen_windows: clamped.reopen_windows,
+            full_screen: clamped.full_screen,
             page_transition: clamped.page_transition.as_str().to_owned(),
             animate_page_turns: clamped.animate_page_turns,
             show_page_number: clamped.show_page_number,
@@ -2341,6 +2346,14 @@ mod tests {
         assert_eq!(prefs.color_scheme, ColorSchemePreference::System);
         assert_eq!(prefs.reader_theme, ReaderThemeChoice::Default);
         assert!(!prefs.blurred_background);
+        assert!(!prefs.full_screen);
+
+        let stored = StoredPreferences {
+            full_screen: true,
+            ..StoredPreferences::default()
+        };
+        let round_trip: StoredPreferences = AppPreferences::from(stored).into();
+        assert!(round_trip.full_screen);
     }
 
     #[test]

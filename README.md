@@ -74,9 +74,9 @@ Text EPUB typesetting builds on vendored [`mareader-epub` and `mareader-reflow`]
 | Find in book (PDF & EPUB everywhere; comics on macOS) | `⌘F` (`Ctrl+F`) |
 | Copy selected text | `⌘C` (`Ctrl+C`) |
 | Show / hide controls | `H`, `Tab`, or click the center of the page |
-| Full screen | `F` (or `⌃⌘F` / `F11`); `Esc` exits full screen |
-| Close window | `Esc` (windowed) or `⌘W` (`Ctrl+W` on Windows/Linux) |
-| Placeholder window | `O` / `⇧O` open file / folder, arrow keys + `Return` open a recent book, `Esc` close window |
+| Full screen | `F` (or `⌃⌘F` / `F11`); remembered for the next window |
+| Close window | `Esc` or `⌘W` (`Ctrl+W` on Windows/Linux) |
+| Placeholder window | `O` / `⇧O` open file / folder, arrow keys + `Return` open a recent book, top-right button or `⌘,` opens Settings, `Esc` close window |
 
 ## Build from source
 

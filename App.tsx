@@ -1,4 +1,4 @@
-import { effect, mount, platform, Text, View } from "nsh";
+import { effect, mount, platform, Text, untracked, View } from "nsh";
 import { Application, currentWindow, displays, isAvailable, Menu, type MenuItem, Window } from "nsh/desktop";
 import { promptForUpdate } from "nsh/updater";
 import { Comic } from "kmviewer-native";
@@ -20,6 +20,7 @@ import {
   preferences,
   readerWindows,
   recentBooks,
+  rememberFullScreen,
   reopenMainWindow,
   resolveLaunchPath,
   setActiveWindow,
@@ -398,6 +399,24 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
   let fitDone = isMain && startsAsReader;
   let fitBook: unknown = null;
   let fitStartSize: { width: number; height: number } | null = null;
+  let modeSettled = false;
+
+  // Applies the remembered full-screen preference once preferences load
+  // (overriding a stale `restoreBounds` mode), then lets `onModeChange`
+  // record later user toggles.
+  effect(() => {
+    if (modeSettled || !isAppReady()) return;
+    const win = Window.get(props.id);
+    const mode = win?.state()?.mode;
+    if (!win || !mode) return;
+    if (untracked(preferences).fullScreen) {
+      if (mode === "fullScreen") modeSettled = true;
+      else win.setMode("fullScreen");
+    } else {
+      if (mode === "fullScreen") win.setMode("normal");
+      else modeSettled = true;
+    }
+  });
 
   // Opens the window's starting book once it is known (immediately for new
   // windows, after session restore for `main`). Deferred out of the effect run.
@@ -474,8 +493,12 @@ function ReaderWindow(props: { id: string; initialPath: string | null }) {
       onFocusChange={({ focused }) => {
         if (focused) setActiveWindow(props.id);
       }}
+      onModeChange={({ mode }) => {
+        if (modeSettled) rememberFullScreen(mode === "fullScreen");
+      }}
       title="KMViewer"
       defaultSize={{ width: 1120, height: 840 }}
+      defaultMode={isAppReady() && preferences().fullScreen ? "fullScreen" : undefined}
       minSize={READER_MIN_SIZE}
       restoreBounds={isMain}
       defaultPosition={isMain ? undefined : "center"}

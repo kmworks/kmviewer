@@ -1,4 +1,15 @@
-import { type InputRef, type JSX, type KeyboardType, type StyleProp, Text, token, View, type ViewStyle } from "nsh";
+import {
+  effect,
+  type InputRef,
+  type JSX,
+  keymap,
+  type KeyboardType,
+  type StyleProp,
+  Text,
+  token,
+  View,
+  type ViewStyle,
+} from "nsh";
 import { Dialog as BaseDialog, Input } from "nsh/base";
 import { Icon } from "./Icon";
 import { type IconName, sizes } from "./tokens";
@@ -15,6 +26,13 @@ export function Dialog(props: {
   children: JSX.Element;
   footer: JSX.Element;
 }) {
+  // Window keymaps run before the native modal's Escape handling, so bind
+  // Escape while open to keep the topmost dialog closable from any focus.
+  effect(() => {
+    if (!props.open) return;
+    keymap.bind({ escape: () => props.onOpenChange(false) }, { when: "always", overFocused: true });
+  });
+
   return (
     <BaseDialog
       open={props.open}
