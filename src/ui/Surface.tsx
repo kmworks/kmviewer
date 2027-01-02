@@ -2,9 +2,9 @@ import { type JSX, View } from "nsh";
 import { curves, motion } from "./tokens";
 
 /** Shared Liquid Glass material for floating reader chrome. Untinted so it
- * follows the system appearance like Apple Books (light frosted glass in light
- * mode, smoked glass in dark mode); `popover/45` + blur is the fallback where
- * glass is unavailable. */
+ * follows the app's color scheme (light frosted glass in light mode, smoked
+ * glass in dark mode); `popover/45` + blur is the fallback where glass is
+ * unavailable. */
 const glassStyle = {
   borderCurve: "continuous" as const,
   glassEffect: "regular" as const,

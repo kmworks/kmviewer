@@ -3,6 +3,7 @@ import { titleBar } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import type { HudZone } from "../hud";
 import { useReader } from "../reader";
+import { activeReaderTheme } from "../readerTheme";
 import { spreadLabel } from "../spread";
 import { preferences, setSettingsOpen } from "../store";
 import { IconButton } from "../ui/Button";
@@ -58,13 +59,11 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
   const displayOpen = () => r.isDisplayOpen();
   const paged = () => r.settings().layout !== "continuous";
   // The persistent title and EPUB footer sit directly on the reading backdrop
-  // (not on glass), so their ink follows the backdrop's lightness.
-  const lightBackdrop = () =>
-    isEpub()
-      ? preferences().epubTheme !== "night"
-      : preferences().backgroundStyle === "white" || preferences().backgroundStyle === "sepia";
-  const titleInk = () => (lightBackdrop() ? "text-foreground/80" : "text-reader-foreground/80");
-  const subtitleInk = () => (lightBackdrop() ? "text-muted-foreground" : "text-reader-muted");
+  // (not on glass), so their ink comes straight from the resolved reader theme.
+  const backdropInk = () => {
+    const p = preferences();
+    return activeReaderTheme(p.readerTheme, p.colorScheme).ink;
+  };
 
   const pageText = () => {
     const s = scrub();
@@ -321,10 +320,12 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
         }}
       >
         <View class="max-w-[38%] items-center gap-0.5">
-          <Text class={`line-clamp-1 text-center text-xs font-medium ${titleInk()}`}>{info()?.title ?? ""}</Text>
+          <Text class="line-clamp-1 text-center text-xs font-medium" style={{ color: backdropInk(), opacity: 0.85 }}>
+            {info()?.title ?? ""}
+          </Text>
           <Text
-            class={`line-clamp-1 text-center text-[11px] ${subtitleInk()}`}
-            style={{ fontVariant: ["tabular-nums"] }}
+            class="line-clamp-1 text-center text-[11px]"
+            style={{ color: backdropInk(), opacity: 0.65, fontVariant: ["tabular-nums"] }}
           >
             {subtitle()}
           </Text>
@@ -501,7 +502,10 @@ export function ReaderHud(props: { epub?: EpubHudController }) {
           testID="reader-page-indicator"
           style={{ position: "absolute", left: 0, right: 0, bottom: 12, alignItems: "center", pointerEvents: "none" }}
         >
-          <Text class={`text-[11px] font-medium ${subtitleInk()}`} style={{ fontVariant: ["tabular-nums"] }}>
+          <Text
+            class="text-[11px] font-medium"
+            style={{ color: backdropInk(), opacity: 0.65, fontVariant: ["tabular-nums"] }}
+          >
             {epub().pageLabel()}
           </Text>
         </View>

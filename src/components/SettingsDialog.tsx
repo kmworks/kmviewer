@@ -8,6 +8,7 @@ import { Slider } from "../ui/Slider";
 import { SwitchRow } from "../ui/Switch";
 import { curves, type IconName, motion, sizes } from "../ui/tokens";
 import {
+  AppearanceControls,
   ComicDisplayControls,
   ContinuousScrollControls,
   EpubDisplayControls,
@@ -87,6 +88,9 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
         <Scroll class="flex-1" contentStyle={{ gap: 18, paddingRight: 6, paddingBottom: 8 }}>
           {tab() === "general" ? (
             <>
+              <SettingSection title="Appearance">
+                <AppearanceControls />
+              </SettingSection>
               <SettingSection title="Windows">
                 <SwitchRow
                   label="Reopen books from last session"

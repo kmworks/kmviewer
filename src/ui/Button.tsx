@@ -13,7 +13,7 @@ const containerClasses: Record<ButtonVariant, string> = {
   ghost:
     "flex-row items-center justify-center gap-1.5 rounded-(--radius) hover:bg-accent active:opacity-80 disabled:opacity-40",
   // Capsule highlights match the fully rounded glass pills they sit inside,
-  // and follow the system appearance like the glass itself.
+  // and follow the app's color scheme like the glass itself.
   hud:
     "flex-row items-center justify-center gap-1.5 rounded-full hover:bg-accent active:bg-accent/80 disabled:opacity-40",
   hudActive:

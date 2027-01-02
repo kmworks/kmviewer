@@ -126,44 +126,115 @@ impl FitMode {
     }
 }
 
-/// Reader backdrop style behind pages.
+/// App-wide light/dark appearance preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum BackgroundStyle {
-    /// Theme reader canvas (near-black).
+pub enum ColorSchemePreference {
+    /// Follow the operating system's appearance.
+    System,
+    /// Always use light mode.
+    Light,
+    /// Always use dark mode.
     Dark,
-    /// Pure black.
-    Black,
-    /// Neutral mid gray.
-    Gray,
-    /// Pure white.
-    White,
-    /// Warm paper sepia (pages multiply onto the paper tone).
-    Sepia,
-    /// Blurred, dimmed copy of the current page filling the window.
-    Blurred,
 }
 
-impl BackgroundStyle {
+impl ColorSchemePreference {
     fn as_str(self) -> &'static str {
         match self {
+            Self::System => "system",
+            Self::Light => "light",
             Self::Dark => "dark",
-            Self::Black => "black",
-            Self::Gray => "gray",
-            Self::White => "white",
-            Self::Sepia => "sepia",
-            Self::Blurred => "blurred",
         }
     }
 
     fn parse(s: &str) -> Self {
         match s {
-            "black" => Self::Black,
-            "gray" => Self::Gray,
-            "white" => Self::White,
-            "sepia" => Self::Sepia,
-            "blurred" => Self::Blurred,
-            _ => Self::Dark,
+            "light" => Self::Light,
+            "dark" => Self::Dark,
+            _ => Self::System,
         }
+    }
+}
+
+/// Unified reader theme choice across comics, PDFs and EPUBs; each choice
+/// resolves to a light or dark paper/ink palette following the color scheme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ReaderThemeChoice {
+    /// Crisp white paper in light mode, deep near-black in dark mode.
+    Default,
+    /// Soft off-white paper in light mode, muted charcoal in dark mode.
+    Quiet,
+    /// Warm sepia paper in light mode, warm dark brown in dark mode.
+    Sepia,
+    /// Soft eye-care green in light mode, deep forest green in dark mode.
+    Green,
+}
+
+impl ReaderThemeChoice {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Quiet => "quiet",
+            Self::Sepia => "sepia",
+            Self::Green => "green",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "quiet" => Self::Quiet,
+            "sepia" => Self::Sepia,
+            "green" => Self::Green,
+            _ => Self::Default,
+        }
+    }
+}
+
+fn migrate_color_scheme(p: &StoredPreferences) -> ColorSchemePreference {
+    if !p.color_scheme.is_empty() {
+        return ColorSchemePreference::parse(&p.color_scheme);
+    }
+    match p.background_style.as_str() {
+        "white" | "sepia" => ColorSchemePreference::Light,
+        _ => ColorSchemePreference::Dark,
+    }
+}
+
+fn migrate_reader_theme(p: &StoredPreferences) -> ReaderThemeChoice {
+    if !p.reader_theme.is_empty() {
+        return ReaderThemeChoice::parse(&p.reader_theme);
+    }
+    match p.background_style.as_str() {
+        "sepia" => ReaderThemeChoice::Sepia,
+        "gray" => ReaderThemeChoice::Quiet,
+        _ => match p.epub_theme.as_str() {
+            "sepia" => ReaderThemeChoice::Sepia,
+            _ => ReaderThemeChoice::Default,
+        },
+    }
+}
+
+fn legacy_background_style(
+    theme: ReaderThemeChoice,
+    scheme: ColorSchemePreference,
+    blurred: bool,
+) -> &'static str {
+    if blurred {
+        return "blurred";
+    }
+    match (theme, scheme) {
+        (ReaderThemeChoice::Sepia, _) => "sepia",
+        (ReaderThemeChoice::Quiet, _) => "gray",
+        (_, ColorSchemePreference::Light) => "white",
+        _ => "dark",
+    }
+}
+
+fn legacy_epub_theme(theme: ReaderThemeChoice, scheme: ColorSchemePreference) -> &'static str {
+    match (theme, scheme) {
+        (ReaderThemeChoice::Sepia, ColorSchemePreference::Dark) => "night",
+        (ReaderThemeChoice::Sepia, _) => "sepia",
+        (_, ColorSchemePreference::Light) => "day",
+        _ => "night",
     }
 }
 
@@ -307,8 +378,12 @@ pub struct AppPreferences {
     pub loupe_diameter: u32,
     /// Loupe magnification factor (1.5–4.0).
     pub loupe_zoom: f64,
-    /// Backdrop behind pages.
-    pub background_style: BackgroundStyle,
+    /// App-wide color scheme (`"system"`, `"light"` or `"dark"`).
+    pub color_scheme: ColorSchemePreference,
+    /// Unified reader theme across comics, PDFs and EPUBs (`"default"`, `"quiet"`, `"sepia"` or `"green"`).
+    pub reader_theme: ReaderThemeChoice,
+    /// Fill the comic reader backdrop with a blurred, dimmed copy of the current page.
+    pub blurred_background: bool,
     /// Recognize text on pages for selection and search (macOS).
     pub live_text: bool,
     /// Reopen the books that were open when the app last quit.
@@ -331,8 +406,6 @@ pub struct AppPreferences {
     pub webtoon_page_width: f64,
     /// Vertical gap between pages in continuous scroll, in points (0–32).
     pub webtoon_page_gap: f64,
-    /// EPUB reading theme: `"publisher"`, `"day"`, `"sepia"` or `"night"`.
-    pub epub_theme: String,
     /// EPUB font family (`""` publisher default, `"serif"`, `"sans"`, or a custom font URL).
     pub epub_font_family: String,
     /// EPUB font size multiplier (0.7–2.0; 1.0 keeps the publisher size).
@@ -371,7 +444,9 @@ impl From<StoredPreferences> for AppPreferences {
             always_show_hud_fullscreen: p.always_show_hud_fullscreen,
             loupe_diameter: p.loupe_diameter.clamp(120, 320),
             loupe_zoom: finite_or(p.loupe_zoom, 1.5, 4.0, 2.0),
-            background_style: BackgroundStyle::parse(&p.background_style),
+            color_scheme: migrate_color_scheme(&p),
+            reader_theme: migrate_reader_theme(&p),
+            blurred_background: p.blurred_background || p.background_style == "blurred",
             live_text: p.live_text,
             reopen_windows: p.reopen_windows,
             page_transition: PageTransitionStyle::parse(&p.page_transition),
@@ -383,11 +458,6 @@ impl From<StoredPreferences> for AppPreferences {
             preload_profile: PreloadProfile::parse(&p.preload_profile),
             webtoon_page_width: finite_or(p.webtoon_page_width, 50.0, 100.0, 100.0),
             webtoon_page_gap: finite_or(p.webtoon_page_gap, 0.0, 32.0, 0.0),
-            epub_theme: one_of(
-                &p.epub_theme,
-                &["publisher", "day", "sepia", "night"],
-                "night",
-            ),
             epub_font_family: p.epub_font_family,
             epub_font_size: finite_or(p.epub_font_size, 0.7, 2.0, 1.0),
             epub_line_height: if p.epub_line_height <= 0.0 {
@@ -411,7 +481,15 @@ impl From<AppPreferences> for StoredPreferences {
             always_show_hud_fullscreen: p.always_show_hud_fullscreen,
             loupe_diameter: p.loupe_diameter,
             loupe_zoom: p.loupe_zoom,
-            background_style: p.background_style.as_str().to_owned(),
+            color_scheme: p.color_scheme.as_str().to_owned(),
+            reader_theme: p.reader_theme.as_str().to_owned(),
+            blurred_background: p.blurred_background,
+            background_style: legacy_background_style(
+                p.reader_theme,
+                p.color_scheme,
+                p.blurred_background,
+            )
+            .to_owned(),
             live_text: p.live_text,
             reopen_windows: p.reopen_windows,
             page_transition: p.page_transition.as_str().to_owned(),
@@ -423,7 +501,7 @@ impl From<AppPreferences> for StoredPreferences {
             preload_profile: p.preload_profile.as_str().to_owned(),
             webtoon_page_width: p.webtoon_page_width,
             webtoon_page_gap: p.webtoon_page_gap,
-            epub_theme: p.epub_theme,
+            epub_theme: legacy_epub_theme(p.reader_theme, p.color_scheme).to_owned(),
             epub_font_family: p.epub_font_family,
             epub_font_size: p.epub_font_size,
             epub_line_height: p.epub_line_height,
@@ -438,7 +516,15 @@ impl From<AppPreferences> for StoredPreferences {
             always_show_hud_fullscreen: clamped.always_show_hud_fullscreen,
             loupe_diameter: clamped.loupe_diameter,
             loupe_zoom: clamped.loupe_zoom,
-            background_style: clamped.background_style.as_str().to_owned(),
+            color_scheme: clamped.color_scheme.as_str().to_owned(),
+            reader_theme: clamped.reader_theme.as_str().to_owned(),
+            blurred_background: clamped.blurred_background,
+            background_style: legacy_background_style(
+                clamped.reader_theme,
+                clamped.color_scheme,
+                clamped.blurred_background,
+            )
+            .to_owned(),
             live_text: clamped.live_text,
             reopen_windows: clamped.reopen_windows,
             page_transition: clamped.page_transition.as_str().to_owned(),
@@ -450,7 +536,7 @@ impl From<AppPreferences> for StoredPreferences {
             preload_profile: clamped.preload_profile.as_str().to_owned(),
             webtoon_page_width: clamped.webtoon_page_width,
             webtoon_page_gap: clamped.webtoon_page_gap,
-            epub_theme: clamped.epub_theme,
+            epub_theme: legacy_epub_theme(clamped.reader_theme, clamped.color_scheme).to_owned(),
             epub_font_family: clamped.epub_font_family,
             epub_font_size: clamped.epub_font_size,
             epub_line_height: clamped.epub_line_height,
@@ -2139,7 +2225,8 @@ fn fs_create_dir(path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::prefetch_order;
+    use super::{AppPreferences, ColorSchemePreference, ReaderThemeChoice, prefetch_order};
+    use crate::store::StoredPreferences;
 
     #[test]
     fn prefetch_order_walks_forward_before_backward_and_clamps() {
@@ -2147,5 +2234,29 @@ mod tests {
         assert_eq!(prefetch_order(0, 4, 3, 5), vec![0, 1, 2, 3]);
         assert_eq!(prefetch_order(9, 10, 2, 3), vec![9, 8, 7]);
         assert!(prefetch_order(0, 0, 3, 3).is_empty());
+    }
+
+    #[test]
+    fn fresh_preferences_follow_the_system_color_scheme() {
+        let prefs = AppPreferences::from(StoredPreferences::default());
+        assert_eq!(prefs.color_scheme, ColorSchemePreference::System);
+        assert_eq!(prefs.reader_theme, ReaderThemeChoice::Default);
+        assert!(!prefs.blurred_background);
+    }
+
+    #[test]
+    fn legacy_preferences_migrate_to_color_scheme_and_reader_theme() {
+        let legacy: StoredPreferences =
+            serde_json::from_str(r#"{"backgroundStyle":"sepia","epubTheme":"night"}"#).unwrap();
+        let migrated = AppPreferences::from(legacy);
+        assert_eq!(migrated.color_scheme, ColorSchemePreference::Light);
+        assert_eq!(migrated.reader_theme, ReaderThemeChoice::Sepia);
+
+        let blurred: StoredPreferences =
+            serde_json::from_str(r#"{"backgroundStyle":"blurred","epubTheme":"day"}"#).unwrap();
+        let migrated = AppPreferences::from(blurred);
+        assert_eq!(migrated.color_scheme, ColorSchemePreference::Dark);
+        assert_eq!(migrated.reader_theme, ReaderThemeChoice::Default);
+        assert!(migrated.blurred_background);
     }
 }

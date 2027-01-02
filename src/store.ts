@@ -1,7 +1,7 @@
 // App-level store: recent books, preferences, new-book defaults, the Settings
 // dialog, and the list of reader windows (each owning its own `ReaderStore`).
 
-import { batch, signal } from "nsh";
+import { batch, setColorScheme, signal } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { Comic, type AppPreferences, type ReaderSettings, type RecentBook } from "kmviewer-native";
 import { createReaderStore, DEFAULT_SETTINGS, type ReaderStore } from "./reader";
@@ -14,7 +14,9 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   alwaysShowHudFullscreen: false,
   loupeDiameter: 200,
   loupeZoom: 2,
-  backgroundStyle: "dark",
+  colorScheme: "system",
+  readerTheme: "default",
+  blurredBackground: false,
   liveText: true,
   reopenWindows: true,
   pageTransition: "cover",
@@ -26,7 +28,6 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   preloadProfile: "balanced",
   webtoonPageWidth: 100,
   webtoonPageGap: 0,
-  epubTheme: "night",
   epubFontFamily: "",
   epubFontSize: 1,
   epubLineHeight: 0,
@@ -248,6 +249,7 @@ export function flushAllSessions() {
  * main lightweight placeholder window). Resolves once the initial windows are declared. */
 export async function bootstrapApp() {
   await Promise.all([refreshRecent(), loadPreferences()]);
+  syncColorScheme(preferencesSignal());
   let restored: string[] = [];
   if (preferencesSignal().reopenWindows) {
     restored = await Comic.openBooks().catch(() => []);
@@ -295,9 +297,17 @@ export async function loadPreferences() {
   }
 }
 
+/** Applies the user's app-wide color scheme (`system`, `light` or `dark`) so
+ * the placeholder window, HUD glass, sheets, dialogs and native controls match
+ * the resolved reader theme. */
+function syncColorScheme(prefs: AppPreferences) {
+  setColorScheme(prefs.colorScheme);
+}
+
 export function updatePreferences(patch: Partial<AppPreferences>) {
   const next = { ...preferencesSignal(), ...patch };
   preferencesSignal.set(next);
+  syncColorScheme(next);
   void Comic.savePreferences(next).catch(() => {});
 }
 
@@ -312,6 +322,7 @@ export function resetAllSettings() {
     preferencesSignal.set(DEFAULT_PREFERENCES);
     defaultSettingsSignal.set(DEFAULT_SETTINGS);
   });
+  syncColorScheme(DEFAULT_PREFERENCES);
   void Comic.savePreferences(DEFAULT_PREFERENCES).catch(() => {});
   void Comic.saveDefaultSettings(DEFAULT_SETTINGS).catch(() => {});
 }

@@ -128,7 +128,7 @@ test("page transitions and keyboard-hidden controls", async () => {
     await app.drag("id:reader-viewport", { x: -280, y: 0 });
     await app.wait(250);
     await app.waitFor("1 / 6");
-    await app.press("Page 1", { position: { x: 1000, y: 400 } });
+    await app.press("Page 1", { position: { x: 400, y: 400 } });
     await app.wait(250);
     await app.waitFor("1 / 6");
 
@@ -290,12 +290,64 @@ test("settings dialog edits preferences and resets to defaults", async () => {
 
   await app.keyboard.press("mod+,");
   await app.waitFor("Settings");
+  await app.press("Dark");
+  await app.press("Sepia theme");
   await app.press("Comics & PDF");
   await app.press("Constrain scaling to original resolution");
-  await app.press("Black");
   await app.press("Reset to Defaults");
   await app.press("Done");
   await app.waitFor("Open a comic to start reading");
+});
+
+test("color scheme and dual-scheme reader themes unify app chrome and reader backdrop", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    await showPlaceholder(app);
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Reset to Defaults");
+    await app.press("Done");
+    await app.waitFor("Open a comic to start reading");
+
+    // System scheme follows the OS appearance.
+    await app.setColorScheme("light");
+    await app.waitUntil(() => /^#f6f6f8/i.test(app.viewStyle("id:welcome-root")?.backgroundColor ?? ""));
+    await app.setColorScheme("dark");
+    await app.waitUntil(() => /^#0d0d10/i.test(app.viewStyle("id:welcome-root")?.backgroundColor ?? ""));
+
+    // Explicit Dark scheme keeps the app dark even when the OS reports light.
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Dark");
+    await app.press("Done");
+    await app.setColorScheme("light");
+    await app.wait(150);
+    expect(app.viewStyle("id:welcome-root")?.backgroundColor).toMatch(/^#0d0d10/i);
+
+    // Sepia resolves to two distinct palettes: Dark Sepia in Dark scheme and
+    // Light Sepia in Light scheme, shared by the reader backdrop.
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Sepia theme");
+    await app.press("Done");
+    await app.waitUntil(() => /^#382e25/i.test(app.viewStyle("id:reader-backdrop")?.backgroundColor ?? ""));
+
+    await app.keyboard.press("mod+,");
+    await app.waitFor("Settings");
+    await app.press("Light");
+    await app.press("Done");
+    await app.waitUntil(() => /^#f4ecd8/i.test(app.viewStyle("id:reader-backdrop")?.backgroundColor ?? ""));
+  } finally {
+    if (app.windowIds().length > 0) {
+      await app.keyboard.press("mod+,");
+      await app.waitFor("Settings");
+      await app.press("Reset to Defaults");
+      await app.press("Done");
+      await closeWindowFromKeyboard(app);
+    }
+  }
 });
 
 test("thumbnail overview, scrubber preview and rotation", async () => {
@@ -636,7 +688,7 @@ test("More actions opens the in-app menu with submenu, Escape ladder and actions
   // Escape unwinds one level at a time: submenu, then menu, before touching the book.
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("Automatic"));
-  expect(app.shows("Copy Page Image")).toBe(true);
+  await app.waitFor("Copy Page Image");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("Copy Page Image"));
   expect(app.shows("id:reader-hud-tools")).toBe(true);
@@ -824,7 +876,7 @@ test("edge hover reveals controls, keyboard hides them; Escape closes the window
   await app.press("Page 1");
   await app.wait(250);
   expect(hudOpacity()).toBe(0);
-  await app.press("Page 1", { position: { x: 1000, y: 400 } });
+  await app.press("Page 1", { position: { x: 400, y: 400 } });
   await app.wait(250);
   await app.waitFor("1 / 6");
   expect(hudOpacity()).toBe(0);

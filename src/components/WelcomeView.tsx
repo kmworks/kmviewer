@@ -85,7 +85,7 @@ export function WelcomeView(props: { windowId: string }) {
   const errorEnter = enterMotion("drop", { duration: motion.toast });
 
   return (
-    <View class="flex-1 bg-background">
+    <View testID="welcome-root" class="flex-1 bg-background">
       <Scroll
         class="flex-1"
         contentStyle={{

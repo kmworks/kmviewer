@@ -1,15 +1,15 @@
 import { type JSX, signal, Text, View } from "nsh";
 import type {
   AppPreferences,
-  BackgroundStyle,
   FitMode,
   LayoutMode,
   PageTransitionStyle,
   PreloadProfile,
   ReadingDirection,
 } from "kmviewer-native";
-import { EPUB_THEMES, epubFontLabel, epubThemeView } from "../epub";
+import { epubFontLabel } from "../epub";
 import { useReader } from "../reader";
+import { activeReaderTheme, COLOR_SCHEMES, READER_THEMES } from "../readerTheme";
 import { defaultSettings, preferences, updateDefaultSettings, updatePreferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
 import { SegmentedControl, type SegmentOption } from "../ui/SegmentedControl";
@@ -49,15 +49,6 @@ const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
   { value: "refresh", label: "Refresh", accessibilityLabel: "Refresh transition" },
   { value: "fade", label: "Fade", accessibilityLabel: "Fade transition" },
   { value: "none", label: "None", accessibilityLabel: "No transition" },
-];
-
-const BACKGROUNDS: readonly { value: BackgroundStyle; label: string; swatch: string }[] = [
-  { value: "dark", label: "Dark", swatch: "bg-reader-canvas" },
-  { value: "black", label: "Black", swatch: "bg-reader-canvas-black" },
-  { value: "gray", label: "Gray", swatch: "bg-reader-canvas-gray" },
-  { value: "white", label: "White", swatch: "bg-reader-canvas-white" },
-  { value: "sepia", label: "Sepia", swatch: "bg-reader-canvas-sepia" },
-  { value: "blurred", label: "Blurred", swatch: "bg-reader-canvas-gray" },
 ];
 
 const PRELOAD_PROFILES: readonly SegmentOption<PreloadProfile>[] = [
@@ -104,36 +95,65 @@ export function SettingSection(props: { title: string; children: JSX.Element }) 
   );
 }
 
-/** Six reader backdrop swatches backed by theme tokens. */
-export function BackgroundPicker() {
-  const current = () => preferences().backgroundStyle;
+/** App-wide color scheme (`System | Light | Dark`). */
+export function ColorSchemeControl() {
   return (
-    <View class="flex-row flex-wrap gap-1.5">
-      <Each of={BACKGROUNDS} key={(b) => b.value}>
-        {(b) => {
-          const active = () => current() === b().value;
+    <SegmentedControl
+      accessibilityLabel="Color scheme"
+      value={preferences().colorScheme}
+      options={COLOR_SCHEMES}
+      fullWidth={true}
+      onChange={(colorScheme) => updatePreferences({ colorScheme })}
+    />
+  );
+}
+
+/** Unified reader theme cards shared by comics, PDFs and EPUBs. Each card
+ * previews the palette for the active color scheme (light or dark). */
+export function ReaderThemePicker() {
+  const prefs = () => preferences();
+  return (
+    <View class="flex-row gap-2">
+      <Each of={READER_THEMES} key={(t) => t.value}>
+        {(t) => {
+          const active = () => prefs().readerTheme === t().value;
+          const theme = () => activeReaderTheme(t().value, prefs().colorScheme);
           return (
             <View
               role="button"
-              accessibilityLabel={b().label}
+              accessibilityLabel={`${t().label} theme`}
               accessibilityState={{ selected: active() }}
-              onPress={() => updatePreferences({ backgroundStyle: b().value })}
-              style={{ borderCurve: "continuous", width: "31.5%", ...swatchTransition }}
-              class={`items-center gap-1 rounded-(--radius) border-2 p-1 hover:scale-[1.03] active:scale-95 ${
+              onPress={() => updatePreferences({ readerTheme: t().value })}
+              style={{ backgroundColor: theme().paper, borderCurve: "continuous", ...swatchTransition }}
+              class={`flex-1 items-center gap-0.5 rounded-(--radius) border-2 py-1.5 hover:scale-[1.03] active:scale-95 ${
                 active() ? "border-primary" : "border-border"
               }`}
             >
-              <View class={`h-5 w-full rounded-[4px] border border-border/60 ${b().swatch} items-center justify-center overflow-hidden`}>
-                <If when={b().value === "blurred"}>
-                  <View class="size-3 rounded-full bg-primary/60" style={{ filter: "blur(3px)" }} />
-                </If>
-              </View>
-              <Text class="text-[10px] text-foreground">{b().label}</Text>
+              <Text class="text-sm font-semibold" style={{ color: theme().ink }}>
+                Aa
+              </Text>
+              <Text class="text-[10px]" style={{ color: theme().ink }}>
+                {t().label}
+              </Text>
             </View>
           );
         }}
       </Each>
     </View>
+  );
+}
+
+/** Color scheme + dual-scheme reader theme controls shared across the app. */
+export function AppearanceControls() {
+  return (
+    <>
+      <SettingRow label="Color scheme">
+        <ColorSchemeControl />
+      </SettingRow>
+      <SettingRow label="Theme">
+        <ReaderThemePicker />
+      </SettingRow>
+    </>
   );
 }
 
@@ -346,9 +366,12 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
           </View>
         </SettingRow>
       </If>
-      <SettingRow label="Background">
-        <BackgroundPicker />
-      </SettingRow>
+      <AppearanceControls />
+      <SwitchRow
+        label="Blurred backdrop"
+        checked={preferences().blurredBackground}
+        onChange={(blurredBackground) => updatePreferences({ blurredBackground })}
+      />
     </View>
   );
 }
@@ -374,35 +397,7 @@ export function EpubDisplayControls() {
 
   return (
     <View class="gap-3.5">
-      <SettingRow label="Theme">
-        <View class="flex-row gap-2">
-          <Each of={EPUB_THEMES} key={(t) => t.id}>
-            {(t) => {
-              const active = () => prefs().epubTheme === t().id;
-              const view = () => epubThemeView(t().id);
-              return (
-                <View
-                  role="button"
-                  accessibilityLabel={`${t().label} theme`}
-                  accessibilityState={{ selected: active() }}
-                  onPress={() => set({ epubTheme: t().id })}
-                  style={{ backgroundColor: view().backdrop, borderCurve: "continuous", ...swatchTransition }}
-                  class={`flex-1 items-center gap-0.5 rounded-(--radius) border-2 py-1.5 hover:scale-[1.03] active:scale-95 ${
-                    active() ? "border-primary" : "border-border"
-                  }`}
-                >
-                  <Text class="text-sm font-semibold" style={{ color: view().ink }}>
-                    Aa
-                  </Text>
-                  <Text class="text-[10px]" style={{ color: view().ink }}>
-                    {t().label}
-                  </Text>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      </SettingRow>
+      <AppearanceControls />
       <SettingRow label="Flow">
         <SegmentedControl
           accessibilityLabel="Reading flow"

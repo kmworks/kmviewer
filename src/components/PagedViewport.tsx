@@ -2,6 +2,7 @@ import { batch, cleanup, computed, effect, pixelRatio, signal, untracked, View }
 import type { MouseEvent, PinchEvent, PressEvent, ViewStyle, WheelEvent } from "nsh";
 import type { EpubLink, PageTransitionStyle, ReadingDirection } from "kmviewer-native";
 import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, useReader } from "../reader";
+import { activeReaderTheme } from "../readerTheme";
 import { preferences } from "../store";
 import { rotatedAspect, rotatedSize, type Spread, visualOrder } from "../spread";
 import { type NormRect, normalizeRect, type TextPosition } from "../text";
@@ -10,7 +11,6 @@ import { motion } from "../ui/tokens";
 import { PageBadge } from "./PageBadge";
 import { PageImage } from "./PageImage";
 import { PageTextLayer } from "./PageTextLayer";
-import { readerCanvasClass } from "./ReaderBackdrop";
 
 const DEFAULT_ASPECT = 2 / 3;
 const DRAG_SLOP = 5;
@@ -645,7 +645,11 @@ export function PagedViewport() {
     height: Math.max(1, g.baseH),
   });
 
-  const multiply = () => !r.isEpub() && preferences().backgroundStyle === "sepia";
+  const readerTheme = () => {
+    const p = preferences();
+    return activeReaderTheme(p.readerTheme, p.colorScheme);
+  };
+  const multiply = () => !r.isEpub() && readerTheme().multiply;
   const showShadow = () => preferences().showPageShadow && !r.isEpub();
 
   /** One spread's page row. A component (not a render helper) so deck slots
@@ -781,11 +785,9 @@ export function PagedViewport() {
       return { t, x, opacity, zIndex, elevated, mask, active, animating };
     };
 
-    const slotClass = () => {
-      const d = deck();
+    const slotOpaque = () => {
       const p = pose();
-      const opaque = p.elevated && p.t?.style === "cover" && !r.isEpub();
-      return `items-center justify-center overflow-hidden ${opaque ? readerCanvasClass(d.prefs.backgroundStyle) : "bg-transparent"}`;
+      return p.elevated && p.t?.style === "cover" && !r.isEpub();
     };
 
     const slotStyle = (): ViewStyle => {
@@ -801,6 +803,7 @@ export function PagedViewport() {
         zIndex: p.zIndex,
         opacity: d.exists ? p.opacity : 0,
         pointerEvents: p.active ? "auto" : "none",
+        backgroundColor: slotOpaque() ? readerTheme().paper : undefined,
         transform: [{ translateX: p.x }],
         maskImage: p.mask,
         transitionProperty: active
@@ -819,7 +822,7 @@ export function PagedViewport() {
       <View
         testID={`deck-slot-${deck().role}`}
         accessibilityElementsHidden={!pose().active}
-        class={slotClass()}
+        class="items-center justify-center overflow-hidden bg-transparent"
         style={slotStyle()}
       >
         <If when={deck().exists && deck().vh > 0}>

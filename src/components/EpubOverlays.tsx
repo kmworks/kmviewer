@@ -1,6 +1,6 @@
 import { Image, Overlay, resource, Text, View } from "nsh";
 import { titleBar } from "nsh/desktop";
-import { epubPalette } from "../epub";
+import { activeReaderTheme } from "../readerTheme";
 import { useReader } from "../reader";
 import { preferences } from "../store";
 import { Button, IconButton } from "../ui/Button";
@@ -98,7 +98,10 @@ export function LinkPreviewCard() {
           return s && s.width > 0 && s.height > 0 ? s.height / s.width : 1.4;
         };
         const thumbH = () => Math.min(120, Math.round(84 * aspect()));
-        const palette = () => epubPalette(preferences().epubTheme);
+        const palette = () => {
+          const p = preferences();
+          return activeReaderTheme(p.readerTheme, p.colorScheme);
+        };
         return (
           <Overlay anchor={{ x: p().x, y: p().y }} placement="top" align="center" offset={12} margin={16}>
             <View

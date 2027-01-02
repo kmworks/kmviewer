@@ -1,6 +1,7 @@
 import { computed, effect, Scroll, type ScrollRef, signal, untracked, View } from "nsh";
 import type { PressEvent } from "nsh";
 import { DOUBLE_CLICK_ZOOM, useReader } from "../reader";
+import { activeReaderTheme } from "../readerTheme";
 import { preferences } from "../store";
 import { rotatedAspect } from "../spread";
 import { PageBadge } from "./PageBadge";
@@ -131,7 +132,11 @@ export function ContinuousViewport() {
     scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: true });
   };
 
-  const multiply = () => !r.isEpub() && preferences().backgroundStyle === "sepia";
+  const multiply = () => {
+    if (r.isEpub()) return false;
+    const p = preferences();
+    return activeReaderTheme(p.readerTheme, p.colorScheme).multiply;
+  };
   const showShadow = () => preferences().showPageShadow && !r.isEpub() && columnWidth() < viewport().width;
 
   return (
