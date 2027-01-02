@@ -27,6 +27,8 @@ export const motion = {
   glide: 110,
   /** Backdrop / theme color cross-fade (ms). */
   backdrop: 240,
+  /** Opening progress bar indeterminate sweep (ms per pass). */
+  indeterminate: 1100,
 } as const;
 
 /** Shared easing curves for style transitions and entrance motions. */

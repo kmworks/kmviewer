@@ -1569,10 +1569,12 @@ dependencies = [
  "hayro",
  "imagesize",
  "kmviewer-core",
+ "libc",
  "roxmltree",
  "sevenz-rust2",
  "tar",
  "unrar",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
@@ -1606,6 +1608,7 @@ dependencies = [
  "objc2-image-io",
  "objc2-vision",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

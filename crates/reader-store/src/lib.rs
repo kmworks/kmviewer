@@ -289,13 +289,14 @@ pub fn set_encoding(key: &str, encoding: Option<String>) {
 pub fn record_open(key: &str, path: &str, title: &str, format: &str, page_count: u32, page: u32) {
     with_store(|s| {
         let now = now_secs();
-        s.recent.retain(|r| r.key != key && r.path != path);
+        // Read the existing cover before removing the older entry for this book.
         let cover = s
             .recent
             .iter()
-            .find(|r| r.path == path)
+            .find(|r| r.key == key || r.path == path)
             .map(|r| r.cover_path.clone())
             .unwrap_or_default();
+        s.recent.retain(|r| r.key != key && r.path != path);
         s.recent.insert(
             0,
             StoredRecent {
@@ -329,6 +330,19 @@ pub fn save_progress(key: &str, progress: StoredProgress, cover_path: Option<&st
             }
         }
         persist(s);
+    });
+}
+
+/// Records the locally cached cover image for `key`'s recent-books entry.
+pub fn set_cover(key: &str, cover_path: &str) {
+    if cover_path.is_empty() {
+        return;
+    }
+    with_store(|s| {
+        if let Some(item) = s.recent.iter_mut().find(|r| r.key == key) {
+            item.cover_path = cover_path.to_owned();
+            persist(s);
+        }
     });
 }
 

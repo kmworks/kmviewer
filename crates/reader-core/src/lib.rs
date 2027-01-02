@@ -98,3 +98,49 @@ pub struct TextSearchBatch {
     /// Whether the whole book has been scanned.
     pub done: bool,
 }
+
+/// Stage of an in-flight `Comic.openBook` call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum OpenStage {
+    /// Streaming a remote (network-volume) file into the local cache.
+    Copy,
+    /// Reading file bytes from disk (PDF, EPUB).
+    Read,
+    /// Scanning archive entries or metadata.
+    Index,
+    /// Typesetting an EPUB.
+    Layout,
+}
+
+/// Progress reported while opening a book (`Comic.openBook`).
+#[derive(Debug, Clone, Copy, PartialEq, JsObject)]
+pub struct OpenProgress {
+    /// Current stage of the open pipeline.
+    pub stage: OpenStage,
+    /// Bytes processed so far when the stage is byte-based (`"copy"`,
+    /// `"read"`, or sequential archive indexing); `null` when indeterminate.
+    pub bytes_done: Option<f64>,
+    /// Total bytes expected when the stage is byte-based; `null` when
+    /// indeterminate.
+    pub bytes_total: Option<f64>,
+}
+
+impl OpenProgress {
+    /// An indeterminate update for `stage`.
+    pub fn indeterminate(stage: OpenStage) -> Self {
+        Self {
+            stage,
+            bytes_done: None,
+            bytes_total: None,
+        }
+    }
+
+    /// A determinate byte-based update for `stage`.
+    pub fn bytes(stage: OpenStage, done: u64, total: u64) -> Self {
+        Self {
+            stage,
+            bytes_done: Some(done as f64),
+            bytes_total: Some(total as f64),
+        }
+    }
+}

@@ -7,7 +7,7 @@
 
 use crate::gpu_page::{MAX_PICTURE_RECTS, RasterImage};
 use crate::{AppPreferences, EpubLink, EpubTocItem};
-use kmviewer_core::{TextBlock, TextChar, TextSearchBatch, TextSearchHit};
+use kmviewer_core::{OpenProgress, OpenStage, TextBlock, TextChar, TextSearchBatch, TextSearchHit};
 use mareader_epub::{Book, Destination};
 use mareader_reflow::{Anchor, Content, Design, Faces, Family, Kind, Typography};
 use std::path::Path;
@@ -103,15 +103,31 @@ pub fn typography_for(
 impl EpubBook {
     /// Opens and lays out the whole book once. `language` comes from the OPF
     /// already parsed by `ComicArchive`, avoiding a second layout pass.
+    #[cfg(test)]
     pub fn open(
         path: &Path,
         prefs: &AppPreferences,
         language: Option<&str>,
         book_layout: bool,
     ) -> Result<Self, String> {
-        let bytes = std::sync::Arc::new(
-            std::fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?,
-        );
+        Self::open_with_progress(path, prefs, language, book_layout, &|_| {})
+    }
+
+    /// Opens and lays out the whole book once, reporting file-read and
+    /// typesetting progress. `language` comes from the OPF already parsed by
+    /// `ComicArchive`, avoiding a second layout pass.
+    pub fn open_with_progress(
+        path: &Path,
+        prefs: &AppPreferences,
+        language: Option<&str>,
+        book_layout: bool,
+        on_progress: &dyn Fn(OpenProgress),
+    ) -> Result<Self, String> {
+        let bytes = std::sync::Arc::new(kmviewer_archive::read_file_with_progress(
+            path,
+            &|done, total| on_progress(OpenProgress::bytes(OpenStage::Read, done, total)),
+        )?);
+        on_progress(OpenProgress::indeterminate(OpenStage::Layout));
         let typo = typography_for(prefs, language, book_layout);
         let book =
             Book::open(bytes.clone(), &typo).map_err(|e| format!("Could not open EPUB: {e}"))?;

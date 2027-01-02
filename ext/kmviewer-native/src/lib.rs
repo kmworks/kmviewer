@@ -7,10 +7,12 @@ mod gpu_page;
 mod ocr;
 
 use kmviewer_archive as archive;
-pub use kmviewer_core::{PageText, TextBlock, TextSearchBatch, TextSearchHit};
+pub use kmviewer_core::{
+    OpenProgress, OpenStage, PageText, TextBlock, TextSearchBatch, TextSearchHit,
+};
 use kmviewer_store as store;
 
-use archive::{ComicArchive, ERR_INVALID_PASSWORD, ERR_PASSWORD_REQUIRED, prune_cache};
+use archive::{ComicArchive, prune_cache, touch_dir};
 use nsh_core::access::file_url_path;
 use nsh_core::element::pick_paths;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
@@ -26,6 +28,8 @@ const DEFAULT_PREFETCH_BEFORE: usize = 3;
 const DEFAULT_PREFETCH_AFTER: usize = 5;
 const MAX_PREFETCH_REACH: usize = 12;
 const MAX_CACHE_BYTES: u64 = 512 * 1024 * 1024;
+/// Local copies of books opened from network volumes (LRU-bounded).
+const MAX_STAGED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// What the nshm exports to TSX, imported from `kmviewer-native`.
 #[native_module("kmviewer-native")]
@@ -877,15 +881,37 @@ impl Comic {
     /// Opens a comic archive or image folder and returns a session handle.
     /// Pass `password` to open an encrypted archive; errors starting with
     /// `ERR_PASSWORD_REQUIRED` or `ERR_INVALID_PASSWORD` ask for one.
+    /// `on_progress` hears stage and byte updates while the book opens (for
+    /// example while a network-volume file is copied into the local cache).
     pub async fn open_book(
         path_or_uri: String,
         password: Option<String>,
+        on_progress: Option<Callback<OpenProgress>>,
     ) -> Result<ComicBook, String> {
         let path = normalize_path(&path_or_uri);
         let cache_root = cache_root_dir();
-        blocking(move || ComicBook::open_blocking(path, cache_root, password))
-            .await
-            .map_err(|e| format!("Failed to open book: {e}"))?
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<OpenProgress>();
+        let mut work = std::pin::pin!(blocking(move || {
+            ComicBook::open_blocking(path, cache_root, password, &|progress| {
+                let _ = tx.send(progress);
+            })
+        }));
+        let post = |progress: OpenProgress| {
+            if let Some(cb) = &on_progress {
+                cb.post(progress);
+            }
+        };
+        let result = loop {
+            tokio::select! {
+                biased;
+                result = &mut work => break result,
+                Some(progress) = rx.recv() => post(progress),
+            }
+        };
+        while let Ok(progress) = rx.try_recv() {
+            post(progress);
+        }
+        result.map_err(|e| format!("Failed to open book: {e}"))?
     }
 
     /// The books read recently, newest first (missing files are skipped).
@@ -1010,6 +1036,36 @@ impl ComicBook {
     #[getter]
     pub fn info(&self) -> BookInfo {
         self.info.clone()
+    }
+
+    /// Builds the book's cover image in the background for the Recent list
+    /// and blurred backdrop, so opening never waits on archive decompression
+    /// (notably solid 7z) or CPU PDF rasterization. Resolves with the local
+    /// cover path, or `""` when the book has none.
+    pub async fn ensure_cover(this: Instance<Self>) -> Result<String, String> {
+        if this.is_disposed() {
+            return Err("Book is closed".to_owned());
+        }
+        let (archive, book_cache, key, existing) = this.with(|book| {
+            (
+                book.current_archive(),
+                book.book_cache.clone(),
+                book.key.clone(),
+                book.info.cover_path.clone(),
+            )
+        });
+        if !existing.is_empty() && Path::new(&existing).is_file() {
+            return Ok(existing);
+        }
+        blocking(move || {
+            let cover = build_cover(&archive, &book_cache).unwrap_or_default();
+            if !cover.is_empty() {
+                store::set_cover(&key, &cover);
+            }
+            cover
+        })
+        .await
+        .map_err(|e| format!("Failed to build cover: {e}"))
     }
 
     /// Extracts image-comic page `index` if needed and resolves with its local
@@ -1766,10 +1822,6 @@ async fn extract_page_with_sizes(
     .map_err(|e| format!("Failed to load page {}: {e}", index + 1))?
 }
 
-fn is_password_error(message: &str) -> bool {
-    message.starts_with(ERR_PASSWORD_REQUIRED) || message.starts_with(ERR_INVALID_PASSWORD)
-}
-
 fn image_mime(ext: &str) -> &'static str {
     match ext {
         "jpg" | "jpeg" => "image/jpeg",
@@ -1840,6 +1892,24 @@ fn page_text_blocks(
     let page = archive.extract_page(index as usize)?;
     let cache_file = book_cache.join("ocr").join(format!("page-{index:05}.json"));
     ocr::recognize_page(index, &page.path, &cache_file)
+}
+
+/// Writes the book's cover image into `book_cache` (EPUB declared cover, or
+/// page 1 rendered / extracted) and returns its local path.
+fn build_cover(archive: &ComicArchive, book_cache: &Path) -> Option<String> {
+    if let Some(path) = archive.cached_cover_path() {
+        return Some(path.to_string_lossy().into_owned());
+    }
+    if let Some(path) = extract_epub_cover(archive, book_cache) {
+        return Some(path);
+    }
+    if archive.is_epub_reader() {
+        return None;
+    }
+    archive
+        .extract_page(0)
+        .ok()
+        .map(|p| p.path.to_string_lossy().into_owned())
 }
 
 /// Writes an EPUB's declared cover image into the book cache.
@@ -1918,19 +1988,37 @@ impl ComicBook {
         path: PathBuf,
         cache_root: PathBuf,
         password: Option<String>,
+        on_progress: &dyn Fn(OpenProgress),
     ) -> Result<Self, String> {
+        // Progress, recents and session restore stay keyed to the user's
+        // original path even when a network file is read from a local copy.
         let key = store::book_key(&path);
         let book_cache = cache_root.join("books").join(&key);
         fs_create_dir(&book_cache)?;
+        let staged_dir = if path.is_file() && archive::is_network_path(&path) {
+            let dir = cache_root.join("staged").join(&key);
+            archive::stage_remote_file(&path, &dir, &|done, total| {
+                on_progress(OpenProgress::bytes(OpenStage::Copy, done, total));
+            })?;
+            Some(dir)
+        } else {
+            None
+        };
+        let source_path = staged_dir
+            .as_ref()
+            .and_then(|dir| path.file_name().map(|name| dir.join(name)))
+            .unwrap_or_else(|| path.clone());
+
         let saved_encoding = store::progress_for(&key).and_then(|p| p.encoding);
         let encoding = saved_encoding
             .as_deref()
             .and_then(archive::resolve_encoding);
-        let archive = Arc::new(ComicArchive::open(
-            &path,
+        let archive = Arc::new(ComicArchive::open_with_progress(
+            &source_path,
             book_cache.clone(),
             password.as_deref(),
             encoding,
+            on_progress,
         )?);
         archive.validate_access()?;
         let prefs: AppPreferences = store::preferences().into();
@@ -1965,11 +2053,12 @@ impl ComicBook {
             let language = archive
                 .epub()
                 .and_then(|(pkg, _)| pkg.metadata.language.clone());
-            Some(Arc::new(epub_book::EpubBook::open(
-                &path,
+            Some(Arc::new(epub_book::EpubBook::open_with_progress(
+                &source_path,
                 &prefs,
                 language.as_deref(),
                 book_layout,
+                on_progress,
             )?))
         } else {
             None
@@ -2010,13 +2099,11 @@ impl ComicBook {
             .or(saved_locator);
         // PDFs rasterize on the GPU at any scale; sizes stay in PDF points so
         // zoom re-rasterizes sharply instead of stretching a fixed bitmap.
-        let pdf = if archive.format() == "pdf" {
-            Some(Arc::new(archive::PdfDocument::open(
-                &path,
-                password.as_deref(),
-            )?))
-        } else {
-            None
+        // The document parsed by `ComicArchive` is shared, so the file is
+        // read and parsed only once.
+        let pdf = match archive.pdf_shared() {
+            Some(doc) => Some(Arc::new(archive::PdfDocument::from_pdf(doc)?)),
+            None => None,
         };
         let sizes: Vec<PageSize> = match (&epub, &pdf) {
             (Some(book), _) => book
@@ -2034,15 +2121,13 @@ impl ComicBook {
                 .collect(),
             (None, None) => initial_sizes(&archive, &book_cache, count),
         };
-        let cover_path = match extract_epub_cover(&archive, &book_cache) {
-            Some(path) => path,
-            None if epub.is_some() => String::new(),
-            None => match archive.extract_page(0) {
-                Ok(p) => p.path.to_string_lossy().into_owned(),
-                Err(e) if is_password_error(&e) => return Err(e),
-                Err(_) => String::new(),
-            },
-        };
+        // Only reuse a cover already on disk: extracting page 1 here would
+        // unpack whole solid 7z archives or rasterize PDFs on the CPU before
+        // the reader appears. `ComicBook.ensureCover` fills it in afterwards.
+        let cover_path = archive
+            .cached_cover_path()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
         // On first open, honor ComicInfo.xml / OPF reading direction (skipped
         // for 7z, where reading one entry means a second archive pass).
         let declared_rtl = epub.as_ref().map(|b| b.rtl()).or_else(|| {
@@ -2067,35 +2152,32 @@ impl ComicBook {
             count as u32,
             initial_page,
         );
-        if !cover_path.is_empty() {
-            store::save_progress(
-                &key,
-                StoredProgress {
-                    page: initial_page,
-                    direction: settings.direction.as_str().to_owned(),
-                    layout: settings.layout.as_str().to_owned(),
-                    fit: settings.fit.as_str().to_owned(),
-                    cover_alone: settings.cover_alone,
-                    rotation: settings.rotation,
-                    spread_offset: settings.spread_offset,
-                    hidden_pages: settings.hidden_pages.clone(),
-                    encoding: saved_encoding.clone(),
-                    locator: initial_locator.clone(),
-                    updated_at: 0.0,
-                },
-                Some(&cover_path),
-            );
-        }
+        store::save_progress(
+            &key,
+            StoredProgress {
+                page: initial_page,
+                direction: settings.direction.as_str().to_owned(),
+                layout: settings.layout.as_str().to_owned(),
+                fit: settings.fit.as_str().to_owned(),
+                cover_alone: settings.cover_alone,
+                rotation: settings.rotation,
+                spread_offset: settings.spread_offset,
+                hidden_pages: settings.hidden_pages.clone(),
+                encoding: saved_encoding.clone(),
+                locator: initial_locator.clone(),
+                updated_at: 0.0,
+            },
+            Some(&cover_path),
+        );
 
-        // Mark this book's cache as recently used (renaming inside the folder
-        // bumps its mtime on every platform) and bound total cache size.
-        let stamp_tmp = book_cache.join(".opened.tmp");
-        if std::fs::write(&stamp_tmp, []).is_ok() {
-            let _ = std::fs::rename(&stamp_tmp, book_cache.join(".opened"));
-        }
+        touch_dir(&book_cache);
         let books_root = cache_root.join("books");
         let keep = book_cache.clone();
         std::thread::spawn(move || prune_cache(&books_root, MAX_CACHE_BYTES, &keep));
+        if let Some(keep_staged) = staged_dir {
+            let staged_root = cache_root.join("staged");
+            std::thread::spawn(move || prune_cache(&staged_root, MAX_STAGED_BYTES, &keep_staged));
+        }
 
         let prefetch_gen = Arc::new(AtomicU64::new(0));
         let content_epoch = Arc::new(AtomicU64::new(0));
@@ -2225,8 +2307,25 @@ fn fs_create_dir(path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppPreferences, ColorSchemePreference, ReaderThemeChoice, prefetch_order};
+    use super::{
+        AppPreferences, ColorSchemePreference, ComicArchive, ReaderThemeChoice, build_cover,
+        prefetch_order,
+    };
     use crate::store::StoredPreferences;
+    use std::path::{Path, PathBuf};
+
+    fn temp_cache(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "kmviewer-cover-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     #[test]
     fn prefetch_order_walks_forward_before_backward_and_clamps() {
@@ -2258,5 +2357,31 @@ mod tests {
         assert_eq!(migrated.color_scheme, ColorSchemePreference::Dark);
         assert_eq!(migrated.reader_theme, ReaderThemeChoice::Default);
         assert!(migrated.blurred_background);
+    }
+
+    #[test]
+    fn cover_is_built_after_open_and_then_found_in_cache() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+
+        // Comic archive: nothing is extracted during open; the cover is built
+        // afterwards from page 1 and then found in the cache directly.
+        let cache = temp_cache("cbz");
+        let cbz =
+            ComicArchive::open(&fixtures.join("sample.cbz"), cache.clone(), None, None).unwrap();
+        assert!(cbz.cached_cover_path().is_none());
+        let cover = build_cover(&cbz, &cache).expect("comic cover");
+        assert!(Path::new(&cover).is_file());
+        assert_eq!(cbz.cached_cover_path().as_deref(), Some(Path::new(&cover)));
+        let _ = std::fs::remove_dir_all(&cache);
+
+        // Text EPUB: uses the OPF-declared cover image.
+        let cache = temp_cache("epub");
+        let epub =
+            ComicArchive::open(&fixtures.join("novel.epub"), cache.clone(), None, None).unwrap();
+        assert!(epub.cached_cover_path().is_none());
+        let cover = build_cover(&epub, &cache).expect("epub cover");
+        assert!(Path::new(&cover).is_file());
+        assert_eq!(epub.cached_cover_path().as_deref(), Some(Path::new(&cover)));
+        let _ = std::fs::remove_dir_all(&cache);
     }
 }

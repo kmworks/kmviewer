@@ -7,21 +7,24 @@ pub mod epub;
 mod natural;
 pub mod pdf_gpu;
 mod pdf_text;
+mod staging;
 
 pub use pdf_gpu::{PdfDocument, PdfLink, PdfOutlineItem, PdfRaster};
+pub use staging::{is_network_path, stage_remote_file, touch_dir};
 
 use crate::epub::{EpubKind, EpubPackage};
 use crate::natural::compare_natural;
+use crate::staging::ProgressThrottle;
 use encoding_rs::Encoding;
-use kmviewer_core::TextBlock;
 pub use kmviewer_core::{
     ComicInfoData, ERR_INVALID_PASSWORD, ERR_PASSWORD_REQUIRED, ExtractedPage,
 };
+use kmviewer_core::{OpenProgress, OpenStage, TextBlock};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// Best-effort MIME type for an archive entry path (used when an EPUB's OPF
 /// omits a manifest declaration).
@@ -258,7 +261,7 @@ enum Backend {
         note_spans: Vec<(String, u64, u64)>,
     },
     Pdf {
-        pdf: hayro::hayro_syntax::Pdf,
+        pdf: Arc<hayro::hayro_syntax::Pdf>,
         scale: f32,
         sizes: Vec<(u32, u32)>,
     },
@@ -383,6 +386,35 @@ fn decode_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+/// Reads `path` fully into memory in chunks, reporting `(read, total)` bytes
+/// through `on_progress` (rate-limited; always reports completion).
+pub fn read_file_with_progress(
+    path: &Path,
+    on_progress: &dyn Fn(u64, u64),
+) -> Result<Vec<u8>, String> {
+    const CHUNK: usize = 1024 * 1024;
+    let mut file =
+        File::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+    let total = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(total.min(64 * 1024 * 1024) as usize);
+    let mut buf = vec![0_u8; CHUNK];
+    let mut throttle = ProgressThrottle::new();
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        let done = bytes.len() as u64;
+        if throttle.ready(done, total) {
+            on_progress(done, total.max(done));
+        }
+    }
+    Ok(bytes)
+}
+
 /// An opened comic book ready to serve pages by index.
 pub struct ComicArchive {
     backend: Backend,
@@ -403,7 +435,18 @@ impl ComicArchive {
         password: Option<&str>,
         encoding: Option<&'static Encoding>,
     ) -> Result<Self, String> {
-        let mut archive = Self::open_inner(path, book_cache_dir, password, encoding)?;
+        Self::open_with_progress(path, book_cache_dir, password, encoding, &|_| {})
+    }
+
+    /// Like [`ComicArchive::open`], reporting reading and indexing progress.
+    pub fn open_with_progress(
+        path: &Path,
+        book_cache_dir: PathBuf,
+        password: Option<&str>,
+        encoding: Option<&'static Encoding>,
+        on_progress: &dyn Fn(OpenProgress),
+    ) -> Result<Self, String> {
+        let mut archive = Self::open_inner(path, book_cache_dir, password, encoding, on_progress)?;
         archive.encoding = encoding;
         Ok(archive)
     }
@@ -413,8 +456,10 @@ impl ComicArchive {
         book_cache_dir: PathBuf,
         password: Option<&str>,
         encoding: Option<&'static Encoding>,
+        on_progress: &dyn Fn(OpenProgress),
     ) -> Result<Self, String> {
         if path.is_dir() {
+            on_progress(OpenProgress::indeterminate(OpenStage::Index));
             return Self::open_folder(path, book_cache_dir);
         }
         if !path.is_file() {
@@ -426,14 +471,16 @@ impl ComicArchive {
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
         match ext.as_str() {
-            "cbz" | "zip" => Self::open_zip(path, book_cache_dir, password, encoding),
-            "cbr" | "rar" | "r00" => Self::open_rar(path, book_cache_dir, password, encoding),
-            "cb7" | "7z" => Self::open_7z(path, book_cache_dir, password),
-            "cbt" | "tar" => Self::open_tar(path, book_cache_dir, encoding),
-            "lha" | "lzh" => Self::open_lha(path, book_cache_dir, encoding),
-            "pdf" => Self::open_pdf(path, book_cache_dir, password),
-            "epub" => Self::open_epub(path, book_cache_dir, password, encoding),
-            _ => Self::open_by_magic(path, book_cache_dir, password, encoding),
+            "cbz" | "zip" => Self::open_zip(path, book_cache_dir, password, encoding, on_progress),
+            "cbr" | "rar" | "r00" => {
+                Self::open_rar(path, book_cache_dir, password, encoding, on_progress)
+            }
+            "cb7" | "7z" => Self::open_7z(path, book_cache_dir, password, on_progress),
+            "cbt" | "tar" => Self::open_tar(path, book_cache_dir, encoding, on_progress),
+            "lha" | "lzh" => Self::open_lha(path, book_cache_dir, encoding, on_progress),
+            "pdf" => Self::open_pdf(path, book_cache_dir, password, on_progress),
+            "epub" => Self::open_epub(path, book_cache_dir, password, encoding, on_progress),
+            _ => Self::open_by_magic(path, book_cache_dir, password, encoding, on_progress),
         }
     }
 
@@ -454,6 +501,7 @@ impl ComicArchive {
         cache_dir: PathBuf,
         password: Option<&str>,
         encoding: Option<&'static Encoding>,
+        on_progress: &dyn Fn(OpenProgress),
     ) -> Result<Self, String> {
         let mut head = [0_u8; 8];
         let n = File::open(path)
@@ -461,17 +509,17 @@ impl ComicArchive {
             .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
         let head = &head[..n];
         if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
-            Self::open_zip(path, cache_dir, password, encoding)
+            Self::open_zip(path, cache_dir, password, encoding, on_progress)
         } else if head.starts_with(b"Rar!\x1a\x07") {
-            Self::open_rar(path, cache_dir, password, encoding)
+            Self::open_rar(path, cache_dir, password, encoding, on_progress)
         } else if head.starts_with(b"7z\xbc\xaf\x27\x1c") {
-            Self::open_7z(path, cache_dir, password)
+            Self::open_7z(path, cache_dir, password, on_progress)
         } else if head.starts_with(b"%PDF-") {
-            Self::open_pdf(path, cache_dir, password)
+            Self::open_pdf(path, cache_dir, password, on_progress)
         } else if looks_like_lha(head) {
-            Self::open_lha(path, cache_dir, encoding)
+            Self::open_lha(path, cache_dir, encoding, on_progress)
         } else {
-            Self::open_tar(path, cache_dir, encoding)
+            Self::open_tar(path, cache_dir, encoding, on_progress)
                 .map_err(|_| format!("Unsupported comic format: {}", path.display()))
         }
     }
@@ -505,7 +553,9 @@ impl ComicArchive {
         cache_dir: PathBuf,
         password: Option<&str>,
         encoding: Option<&'static Encoding>,
+        on_progress: &dyn Fn(OpenProgress),
     ) -> Result<Self, String> {
+        on_progress(OpenProgress::indeterminate(OpenStage::Index));
         let file =
             File::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
         let mut archive =
@@ -561,7 +611,9 @@ impl ComicArchive {
         cache_dir: PathBuf,
         password: Option<&str>,
         encoding: Option<&'static Encoding>,
+        on_progress: &dyn Fn(OpenProgress),
     ) -> Result<Self, String> {
+        on_progress(OpenProgress::indeterminate(OpenStage::Index));
         let pw = password.map(str::to_owned);
         // Opening a later volume of a multi-part RAR jumps to the first one.
         let mut resolved = path.to_path_buf();
@@ -635,7 +687,9 @@ impl ComicArchive {
         path: &Path,
         cache_dir: PathBuf,
         encoding: Option<&'static Encoding>,
+        on_progress: &dyn Fn(OpenProgress),
     ) -> Result<Self, String> {
+        on_progress(OpenProgress::indeterminate(OpenStage::Index));
         let mut reader =
             delharc::parse_file(path).map_err(|e| format!("Could not open LHA archive: {e}"))?;
         let mut pages = Vec::new();
@@ -676,7 +730,13 @@ impl ComicArchive {
         })
     }
 
-    fn open_7z(path: &Path, cache_dir: PathBuf, password: Option<&str>) -> Result<Self, String> {
+    fn open_7z(
+        path: &Path,
+        cache_dir: PathBuf,
+        password: Option<&str>,
+        on_progress: &dyn Fn(OpenProgress),
+    ) -> Result<Self, String> {
+        on_progress(OpenProgress::indeterminate(OpenStage::Index));
         let reader = sevenz_rust2::ArchiveReader::open(path, sevenz_password(password))
             .map_err(|e| map_7z_error(e, "Could not open 7z archive"))?;
         let mut notes = NotesIndex::default();
@@ -720,9 +780,13 @@ impl ComicArchive {
         path: &Path,
         cache_dir: PathBuf,
         encoding: Option<&'static Encoding>,
+        on_progress: &dyn Fn(OpenProgress),
     ) -> Result<Self, String> {
+        on_progress(OpenProgress::indeterminate(OpenStage::Index));
         let mut file =
             File::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+        let file_size = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut throttle = ProgressThrottle::new();
         let mut entries: Vec<(String, u64, u64)> = Vec::new();
         let mut note_spans: Vec<(String, u64, u64)> = Vec::new();
         let mut notes = NotesIndex::default();
@@ -744,6 +808,9 @@ impl ComicArchive {
                 });
                 let size = entry.header().size().unwrap_or(0);
                 let offset = entry.raw_file_position();
+                if throttle.ready(offset, file_size) {
+                    on_progress(OpenProgress::bytes(OpenStage::Index, offset, file_size));
+                }
                 if is_image_entry(&name) {
                     entries.push((name, offset, size));
                 } else if size <= MAX_NOTE_BYTES {
@@ -784,10 +851,16 @@ impl ComicArchive {
         })
     }
 
-    fn open_pdf(path: &Path, cache_dir: PathBuf, password: Option<&str>) -> Result<Self, String> {
+    fn open_pdf(
+        path: &Path,
+        cache_dir: PathBuf,
+        password: Option<&str>,
+        on_progress: &dyn Fn(OpenProgress),
+    ) -> Result<Self, String> {
         use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
-        let bytes =
-            fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        let bytes = read_file_with_progress(path, &|done, total| {
+            on_progress(OpenProgress::bytes(OpenStage::Read, done, total));
+        })?;
         let pdf = Pdf::new_with_password(bytes, password.unwrap_or("")).map_err(|e| match e {
             LoadPdfError::Decryption(DecryptionError::PasswordProtected) => {
                 if password.is_none() {
@@ -828,7 +901,11 @@ impl ComicArchive {
             .collect();
         let pages = (1..=count).map(|i| format!("page-{i:05}.png")).collect();
         Ok(Self {
-            backend: Backend::Pdf { pdf, scale, sizes },
+            backend: Backend::Pdf {
+                pdf: Arc::new(pdf),
+                scale,
+                sizes,
+            },
             pages,
             notes: NotesIndex::default(),
             cache_dir,
@@ -837,12 +914,39 @@ impl ComicArchive {
         })
     }
 
+    /// The already-parsed PDF document, shared with the GPU renderer so
+    /// opening a PDF reads and parses the file only once.
+    pub fn pdf_shared(&self) -> Option<Arc<hayro::hayro_syntax::Pdf>> {
+        match &self.backend {
+            Backend::Pdf { pdf, .. } => Some(pdf.clone()),
+            _ => None,
+        }
+    }
+
     /// Page sizes known up front without extracting pages (PDF only).
     pub fn known_sizes(&self) -> Option<&[(u32, u32)]> {
         match &self.backend {
             Backend::Pdf { sizes, .. } => Some(sizes),
             _ => None,
         }
+    }
+
+    /// Cover image already present in the book cache from an earlier read
+    /// (EPUB cover or extracted first page), checked without archive I/O.
+    pub fn cached_cover_path(&self) -> Option<PathBuf> {
+        if let Some((pkg, _)) = self.epub() {
+            let ext = pkg
+                .cover
+                .as_deref()
+                .and_then(|c| Path::new(c).extension())
+                .and_then(|e| e.to_str())?
+                .to_ascii_lowercase();
+            let dest = self.cache_dir.join(format!("cover.{ext}"));
+            return dest.is_file().then_some(dest);
+        }
+        let ext = extension_of(self.pages.first()?);
+        let dest = self.cache_dir.join(format!("page-00000.{ext}"));
+        dest.is_file().then_some(dest)
     }
 
     /// Embedded text lines of PDF page `index` (`None` for non-PDF sources).
@@ -905,7 +1009,9 @@ impl ComicArchive {
         cache_dir: PathBuf,
         password: Option<&str>,
         encoding: Option<&'static Encoding>,
+        on_progress: &dyn Fn(OpenProgress),
     ) -> Result<Self, String> {
+        on_progress(OpenProgress::indeterminate(OpenStage::Index));
         let file =
             File::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
         let mut archive =
@@ -1797,6 +1903,43 @@ mod tests {
         assert_eq!((page.width, page.height), sizes[1]);
         let probed = imagesize::size(&page.path).unwrap();
         assert!(probed.width > 0 && probed.height > 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pdf_shares_parsed_document_reports_read_progress_and_finds_cached_cover() {
+        let dir = temp_dir("pdf-shared");
+        let pdf_path = dir.join("comic.pdf");
+        let bytes = minimal_pdf(&[(200, 300), (400, 200)]);
+        fs::write(&pdf_path, &bytes).unwrap();
+        let cache = dir.join("cache");
+
+        let events = std::cell::RefCell::new(Vec::new());
+        let archive =
+            ComicArchive::open_with_progress(&pdf_path, cache.clone(), None, None, &|p| {
+                events.borrow_mut().push(p)
+            })
+            .unwrap();
+        let events = events.borrow();
+        assert!(events.iter().all(|e| e.stage == OpenStage::Read));
+        assert_eq!(
+            events.last().and_then(|e| e.bytes_done),
+            Some(bytes.len() as f64)
+        );
+
+        // No cover before page 1 is extracted; once extracted it is found
+        // without touching the archive again.
+        assert!(archive.cached_cover_path().is_none());
+        let shared = archive.pdf_shared().expect("parsed PDF shared");
+        let gpu_doc = PdfDocument::from_pdf(shared).unwrap();
+        assert_eq!(gpu_doc.page_count(), 2);
+        assert_eq!(gpu_doc.sizes()[0], (200.0, 300.0));
+
+        let cover = archive.extract_page(0).unwrap();
+        assert_eq!(
+            archive.cached_cover_path().as_deref(),
+            Some(cover.path.as_path())
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

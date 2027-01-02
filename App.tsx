@@ -28,6 +28,7 @@ import {
 } from "./src/store";
 import { dockMenuItems } from "./src/dockMenu";
 import { NotesDialog } from "./src/components/NotesDialog";
+import { OpenProgress } from "./src/components/OpenProgress";
 import { PasswordDialog } from "./src/components/PasswordDialog";
 import { ReaderView } from "./src/components/ReaderView";
 import { SettingsDialog } from "./src/components/SettingsDialog";
@@ -551,8 +552,8 @@ function App(props: { windowId: string }) {
           style={[{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }, enterMotion()]}
           class="items-center justify-center bg-reader-canvas/50"
         >
-          <View class="rounded-(--radius) bg-popover px-4 py-2 shadow-lg">
-            <Text class="text-xs text-popover-foreground">Opening…</Text>
+          <View class="w-[300px] rounded-(--radius) border border-border bg-popover px-4 py-3 shadow-lg">
+            <OpenProgress tone="reader" testID="open-progress" />
           </View>
         </View>
       </If>
