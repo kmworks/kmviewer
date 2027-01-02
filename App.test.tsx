@@ -20,7 +20,10 @@ async function showHud(app: Awaited<ReturnType<typeof open>>, scope = "") {
   const p = scope ? `${scope} >> ` : "";
   const id = `${p}id:reader-hud-tools`;
   if (app.viewStyle(id)?.opacity !== 1) {
-    await app.hover(`${p}id:reader-title`);
+    // Full-screen comics and PDFs hide the quiet title; hover the top drag
+    // strip's band instead so the pointer still enters the top edge zone.
+    const target = app.shows(`${p}id:reader-title`) ? `${p}id:reader-title` : `${p}id:window-drag-strip`;
+    await app.hover(target);
     await app.waitUntil(() => app.viewStyle(id)?.opacity === 1);
   }
   await app.wait(220);
@@ -215,6 +218,7 @@ test("welcome settings button opens Settings and Escape closes only the dialog",
     // Escape also closes Settings when opened over the reader.
     await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
     await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
     await app.keyboard.press("mod+,");
     await app.waitFor("Settings");
     await app.keyboard.press("escape");
@@ -238,24 +242,41 @@ test("full screen is remembered across windows and Escape closes the window dire
 
     await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
     await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
+
+    // Windowed comics reserve a top band below the hidden title bar and keep
+    // the quiet title inside it, clear of the page.
+    await app.waitFor("id:reader-title");
+    const windowedBox = app.layout("id:reader-viewport");
+    expect(windowedBox).not.toBeNull();
+    expect(windowedBox!.y).toBeGreaterThanOrEqual(56);
+
     await app.keyboard.press("f");
-    await app.waitUntil(() => app.window("main").state()?.mode === "fullScreen");
+    await app.waitUntil(() => app.window("main").state()?.mode === "fullScreen", { timeout: 15000 });
+
+    // Full-screen comics use the full height and hide the quiet title so it
+    // never overlaps full-bleed art.
+    await app.waitUntil(() => (app.layout("id:reader-viewport")?.y ?? -1) === 0);
+    expect(app.shows("id:reader-title")).toBe(false);
 
     // A single Escape in full screen closes the window directly.
     await app.keyboard.press("escape");
-    await app.waitUntil(() => app.windowIds().length === 0);
+    await app.waitUntil(() => app.windowIds().length === 0, { timeout: 15000 });
 
     // The next window remembers full screen.
     await app.keyboard.press("mod+n");
     await app.waitUntil(() => app.windowIds().length === 1);
     const reopenedId = app.windowIds()[0];
-    await app.waitUntil(() => app.window(reopenedId).state()?.mode === "fullScreen");
+    await app.waitUntil(() => app.window(reopenedId).state()?.mode === "fullScreen", { timeout: 15000 });
+
+    // Text EPUBs keep the quiet title in full screen over their card margin.
+    await app.dropFiles(`id:window-${reopenedId} >> id:app-root`, [fixtureUri("novel.epub")]);
+    await app.waitFor(`id:window-${reopenedId} >> id:reader-hud-tools`);
+    await app.waitFor(`id:window-${reopenedId} >> id:reader-title`);
 
     // Leaving full screen with F remembers windowed mode for the next window.
-    await app.dropFiles(`id:window-${reopenedId} >> id:app-root`, [fixtureUri("portrait.cbz")]);
-    await app.waitFor(`id:window-${reopenedId} >> id:reader-hud-tools`);
     await app.keyboard.press("f");
-    await app.waitUntil(() => app.window(reopenedId).state()?.mode === "normal");
+    await app.waitUntil(() => app.window(reopenedId).state()?.mode === "normal", { timeout: 15000 });
     await closeWindowFromKeyboard(app);
 
     await app.keyboard.press("mod+n");

@@ -2,7 +2,7 @@ import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Comic } from "kmviewer-native";
 import { useReader } from "../reader";
-import { isSettingsOpenFor, preferences } from "../store";
+import { isSettingsOpenFor, preferences, setSettingsOpen } from "../store";
 import { Button, IconButton } from "../ui/Button";
 import { enterMotion } from "../ui/Motion";
 import { curves, iconSvgUri, motion } from "../ui/tokens";
@@ -115,6 +115,7 @@ export function ReaderView(props: { windowId: string; onToggleFullScreen: () => 
         "mod+backspace": idle(r.hideCurrentPage),
         "mod+delete": idle(r.hideCurrentPage),
         "mod+i": idle(() => r.setNotesOpen(true)),
+        "mod+,": idle(() => setSettingsOpen(true)),
         "mod+f": idle(() => {
           if (r.ocrEnabled()) r.setFindOpen(true);
         }),

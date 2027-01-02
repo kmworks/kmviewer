@@ -8,6 +8,7 @@ import { rotatedAspect, rotatedSize, type Spread, visualOrder } from "../spread"
 import { type NormRect, normalizeRect, type TextPosition } from "../text";
 import { deckSlotRole, deckSlotSpread, nextCenterSlot, transitionFrame } from "../transition";
 import { motion } from "../ui/tokens";
+import { useReaderTopInset } from "../ui/WindowDragStrip";
 import { PageBadge } from "./PageBadge";
 import { PageImage } from "./PageImage";
 import { PageTextLayer } from "./PageTextLayer";
@@ -58,6 +59,7 @@ function tapDuration(style: PageTransitionStyle): number {
  * pointer, grab-to-pan when zoomed, and direction-aware edge click paging. */
 export function PagedViewport() {
   const r = useReader();
+  const topInset = useReaderTopInset();
   const viewport = signal({ width: 0, height: 0 });
   const rawPan = signal({ x: 0, y: 0 });
   const panOwner = signal("");
@@ -873,8 +875,8 @@ export function PagedViewport() {
   return (
     <View
       testID="reader-viewport"
-      class="flex-1 items-center justify-center overflow-hidden bg-transparent"
-      style={{ cursor: cursor() }}
+      class="items-center justify-center overflow-hidden bg-transparent"
+      style={{ position: "absolute", top: topInset(), left: 0, right: 0, bottom: 0, cursor: cursor() }}
       onLayout={(e) => {
         const { width, height } = e.bounds.size;
         viewport.set({ width, height });

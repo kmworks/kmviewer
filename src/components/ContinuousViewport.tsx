@@ -4,6 +4,7 @@ import { DOUBLE_CLICK_ZOOM, useReader } from "../reader";
 import { activeReaderTheme } from "../readerTheme";
 import { preferences } from "../store";
 import { rotatedAspect } from "../spread";
+import { useReaderTopInset } from "../ui/WindowDragStrip";
 import { PageBadge } from "./PageBadge";
 import { PageImage } from "./PageImage";
 import { PageTextLayer } from "./PageTextLayer";
@@ -16,6 +17,7 @@ const OVERSCAN_VIEWPORTS = 2.5;
  * desktop windows. */
 export function ContinuousViewport() {
   const r = useReader();
+  const topInset = useReaderTopInset();
   let scrollRef: ScrollRef | undefined;
   const viewport = signal({ width: 0, height: 0 });
   const scrollY = signal(0);
@@ -142,7 +144,8 @@ export function ContinuousViewport() {
   return (
     <View
       testID="reader-continuous"
-      class="flex-1 bg-transparent"
+      class="bg-transparent"
+      style={{ position: "absolute", top: topInset(), left: 0, right: 0, bottom: 0 }}
       onLayout={(e) => {
         const { width, height } = e.bounds.size;
         viewport.set({ width, height });
