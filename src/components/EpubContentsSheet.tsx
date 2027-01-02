@@ -36,7 +36,7 @@ export function EpubContentsSheet() {
   });
 
   effect(() => {
-    if (!r.isThumbnailsOpen() || tab() === "pages") return;
+    if (!r.isThumbnailsOpen() || r.isShortcutsOpen() || tab() === "pages") return;
     const count = () => (untracked(tab) === "contents" ? untracked(toc).length : untracked(bookmarks).length);
     const move = (delta: number) => {
       const n = count();

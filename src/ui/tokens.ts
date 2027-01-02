@@ -351,6 +351,17 @@ export const lucidePaths = {
     { tag: "circle", cx: "12", cy: "12", r: "10" },
     { tag: "path", d: "M12 18a6 6 0 0 0 0-12v12z" },
   ],
+  keyboard: [
+    { tag: "rect", width: "20", height: "16", x: "2", y: "4", rx: "2" },
+    { tag: "path", d: "M6 8h.001" },
+    { tag: "path", d: "M10 8h.001" },
+    { tag: "path", d: "M14 8h.001" },
+    { tag: "path", d: "M18 8h.001" },
+    { tag: "path", d: "M8 12h.001" },
+    { tag: "path", d: "M12 12h.001" },
+    { tag: "path", d: "M16 12h.001" },
+    { tag: "path", d: "M7 16h10" },
+  ],
 } as const satisfies Record<string, readonly LucideElement[]>;
 
 export type IconName = keyof typeof lucidePaths;

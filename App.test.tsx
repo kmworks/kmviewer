@@ -1095,3 +1095,115 @@ test("hidden title bar keeps a top drag strip without blocking controls", async 
     if (app.windowIds().length > 0) await closeWindowFromKeyboard(app);
   }
 });
+
+test("keyboard shortcuts overlay toggles with ? and H and unwinds before the window", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 840, platform: "macos" });
+  try {
+    await app.dropFiles("id:app-root", [fixtureUri("portrait.cbz")]);
+    await app.waitFor("id:reader-hud-tools");
+    await app.waitFor("portrait");
+    await setLayout(app, "Single");
+    await setDirection(app, "ltr");
+    await app.keyboard.press("home");
+    await app.waitFor("1 / 6");
+
+    // `?` (shift+/) opens the cheat sheet and hides the floating controls.
+    await showHud(app);
+    expect(app.viewStyle("id:reader-hud-tools")?.opacity).toBe(1);
+    await app.keyboard.press("shift+/");
+    await app.waitFor("id:shortcuts-overlay");
+    await app.waitFor("Keyboard Shortcuts");
+    await app.waitFor("Comic · Left to Right");
+    await app.waitFor("Image loupe");
+    // Direction-aware caps: in LTR, Right / D advance and Left / A go back.
+    const firstCaps = (label: string) => {
+      const texts = app.texts();
+      const start = texts.indexOf(label);
+      return start < 0 ? [] : texts.slice(start + 1).filter((t) => t !== "/").slice(0, 2);
+    };
+    expect(firstCaps("Next page")).toEqual(["→", "D"]);
+    expect(firstCaps("Previous page")).toEqual(["←", "A"]);
+    await app.waitUntil(() => app.viewStyle("id:reader-hud-tools")?.opacity === 0);
+
+    // Switching to RTL flips them: Left / A advance and Right / D go back.
+    await app.keyboard.press("h");
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+    await app.keyboard.press("r");
+    await app.keyboard.press("h");
+    await app.waitFor("Comic · Right to Left");
+    expect(firstCaps("Next page")).toEqual(["←", "A"]);
+    expect(firstCaps("Previous page")).toEqual(["→", "D"]);
+    await app.keyboard.press("h");
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+    await app.keyboard.press("r");
+    await app.keyboard.press("h");
+    await app.waitFor("Comic · Left to Right");
+
+    // Reader shortcuts stand down while the cheat sheet is open.
+    await app.keyboard.press("space");
+    await app.wait(200);
+    await app.waitFor("1 / 6");
+    expect(app.shows("id:shortcuts-overlay")).toBe(true);
+
+    // `?` toggles it closed; `H` opens it again.
+    await app.keyboard.press("shift+/");
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+    await app.keyboard.press("h");
+    await app.waitFor("id:shortcuts-overlay");
+
+    // Escape unwinds only the cheat sheet, leaving the window open.
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+    expect(app.windowIds().length).toBe(1);
+    await app.waitFor("1 / 6");
+
+    // Clicking outside the card dismisses it; the close button does too.
+    await app.keyboard.press("h");
+    await app.waitFor("id:shortcuts-overlay");
+    await app.press("id:shortcuts-backdrop", { position: { x: 12, y: 420 } });
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+    await app.keyboard.press("h");
+    await app.waitFor("id:shortcuts-overlay");
+    await app.press("Close shortcuts");
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+
+    // Pointer users reach it from the More menu.
+    await holdHud(app);
+    await app.press("More actions");
+    await app.press("Keyboard Shortcuts");
+    await app.waitFor("id:shortcuts-overlay");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+
+    // Text EPUBs list Contents & bookmarks instead of comic-only tools.
+    await app.dropFiles("id:app-root", [fixtureUri("novel.epub")]);
+    await app.waitFor("Novel EPUB");
+    await app.keyboard.press("h");
+    await app.waitFor("id:shortcuts-overlay");
+    await app.waitFor("Contents & bookmarks");
+    expect(app.shows("Image loupe")).toBe(false);
+    expect(app.shows("Zoom in / out / reset")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+
+    // Placeholder window: `H` shows the Welcome shortcuts, and Escape unwinds
+    // the overlay before a second Escape closes the window.
+    await closeWindowFromKeyboard(app);
+    await app.keyboard.press("mod+n");
+    await app.waitFor("Open a comic to start reading");
+    await app.keyboard.press("h");
+    await app.waitFor("id:shortcuts-overlay");
+    await app.waitFor("Open selected book");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:shortcuts-overlay"));
+    expect(app.windowIds().length).toBe(1);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => app.windowIds().length === 0);
+    await app.wait(350);
+  } finally {
+    while (app.windowIds().length > 0) {
+      if (app.shows("id:shortcuts-overlay")) await app.keyboard.press("escape");
+      await closeWindowFromKeyboard(app);
+    }
+  }
+});

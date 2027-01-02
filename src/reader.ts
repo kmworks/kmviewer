@@ -159,6 +159,7 @@ export function createReaderStore(host: ReaderHost) {
   const notesOpenSignal = signal(false);
   const displayOpenSignal = signal(false);
   const moreOpenSignal = signal(false);
+  const shortcutsOpenSignal = signal(false);
   const epubFootnoteSignal = signal<EpubFootnote | null>(null);
   const epubBandsSignal = signal<MediaRect[]>([]);
   const linkPreviewSignal = signal<LinkPreview | null>(null);
@@ -592,6 +593,7 @@ export function createReaderStore(host: ReaderHost) {
         loupeActiveSignal.set(false);
         displayOpenSignal.set(false);
         moreOpenSignal.set(false);
+        shortcutsOpenSignal.set(false);
         epubFootnoteSignal.set(null);
         epubChapterSignal.set("");
         epubBookmarksSignal.set([]);
@@ -1057,6 +1059,19 @@ export function createReaderStore(host: ReaderHost) {
       moreOpenSignal.set(open);
       hud.hold("top", "menu", open);
     },
+    isShortcutsOpen: () => shortcutsOpenSignal(),
+    setShortcutsOpen: (open: boolean) => {
+      if (untracked(shortcutsOpenSignal) === open) return;
+      animatePresence();
+      if (open) {
+        // No popovers or floating pills stay behind the dimmed backdrop.
+        store.setDisplayOpen(false);
+        store.setMoreOpen(false);
+        hud.hideForKeyboard();
+      }
+      shortcutsOpenSignal.set(open);
+    },
+    toggleShortcuts: () => store.setShortcutsOpen(!untracked(shortcutsOpenSignal)),
     passwordPrompt: () => passwordPromptSignal(),
     notice: () => noticeSignal(),
     reloadEpoch: () => reloadEpochSignal(),
