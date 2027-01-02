@@ -26,22 +26,22 @@ const swatchTransition = {
 } as const;
 
 const DIRECTIONS: readonly SegmentOption<ReadingDirection>[] = [
-  { value: "rtl", label: "Right to Left" },
-  { value: "ltr", label: "Left to Right" },
+  { value: "rtl", label: "Right to Left", icon: "chevronLeft" },
+  { value: "ltr", label: "Left to Right", icon: "chevronRight" },
 ];
 
 const LAYOUTS: readonly SegmentOption<LayoutMode>[] = [
-  { value: "single", label: "Single" },
-  { value: "auto", label: "Auto" },
-  { value: "double", label: "Double" },
-  { value: "continuous", label: "Scroll" },
+  { value: "single", label: "Single", icon: "file" },
+  { value: "auto", label: "Auto", icon: "sparkles" },
+  { value: "double", label: "Double", icon: "columns" },
+  { value: "continuous", label: "Scroll", icon: "scrollText" },
 ];
 
 const FITS: readonly SegmentOption<FitMode>[] = [
-  { value: "page", label: "Page" },
-  { value: "width", label: "Width" },
-  { value: "height", label: "Height" },
-  { value: "original", label: "Original" },
+  { value: "page", label: "Page", icon: "square" },
+  { value: "width", label: "Width", icon: "moveHorizontal" },
+  { value: "height", label: "Height", icon: "arrowUpDown" },
+  { value: "original", label: "Original", icon: "image" },
 ];
 
 const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
@@ -53,20 +53,20 @@ const TRANSITIONS: readonly SegmentOption<PageTransitionStyle>[] = [
 ];
 
 const PRELOAD_PROFILES: readonly SegmentOption<PreloadProfile>[] = [
-  { value: "lowMemory", label: "Low Memory" },
-  { value: "balanced", label: "Balanced" },
-  { value: "fastTurns", label: "Fast Turns" },
+  { value: "lowMemory", label: "Low Memory", icon: "minimize" },
+  { value: "balanced", label: "Balanced", icon: "sliders" },
+  { value: "fastTurns", label: "Fast Turns", icon: "zap" },
 ];
 
 const FLOWS: readonly SegmentOption<"paged" | "scroll">[] = [
-  { value: "paged", label: "Paged" },
-  { value: "scroll", label: "Scroll" },
+  { value: "paged", label: "Paged", icon: "file" },
+  { value: "scroll", label: "Scroll", icon: "scrollText" },
 ];
 
 const COLUMNS: readonly SegmentOption<"single" | "auto" | "double">[] = [
-  { value: "single", label: "Single", accessibilityLabel: "Single page per view" },
-  { value: "auto", label: "Auto", accessibilityLabel: "Auto pages per view" },
-  { value: "double", label: "Double", accessibilityLabel: "Double page per view" },
+  { value: "single", label: "Single", icon: "file", accessibilityLabel: "Single page per view" },
+  { value: "auto", label: "Auto", icon: "sparkles", accessibilityLabel: "Auto pages per view" },
+  { value: "double", label: "Double", icon: "columns", accessibilityLabel: "Double page per view" },
 ];
 
 const ALIGNS: readonly SegmentOption<"auto" | "left" | "justify">[] = [
@@ -88,15 +88,12 @@ export function SettingRow(props: { label: string; icon?: IconName; children: JS
   );
 }
 
-export function SettingSection(props: { title: string; icon?: IconName; children: JSX.Element }) {
+export function SettingSection(props: { title: string; children: JSX.Element }) {
   return (
     <View class="gap-2.5">
-      <View class="flex-row items-center gap-1.5">
-        {props.icon ? <Icon name={props.icon} size={13} tint={token("muted-foreground")} /> : null}
-        <Text role="header" accessibilityLevel={3} class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-          {props.title}
-        </Text>
-      </View>
+      <Text role="header" accessibilityLevel={3} class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {props.title}
+      </Text>
       {props.children}
     </View>
   );
@@ -154,7 +151,7 @@ export function ReaderThemePicker() {
 export function AppearanceControls() {
   return (
     <>
-      <SettingRow label="Color scheme">
+      <SettingRow label="Color scheme" icon="contrast">
         <ColorSchemeControl />
       </SettingRow>
       <SettingRow label="Theme" icon="palette">
@@ -316,7 +313,7 @@ export function ComicDisplayControls(props: { scope: "book" | "defaults" }) {
 
   return (
     <View class="gap-3.5">
-      <SettingRow label="Layout" icon="columns">
+      <SettingRow label="Layout" icon="layoutGrid">
         <SegmentedControl
           accessibilityLabel="Layout"
           value={current().layout}
@@ -406,7 +403,7 @@ export function EpubLayoutControls(props: { scope: "popover" | "settings" }) {
 
   return (
     <View class="gap-3.5">
-      <SettingRow label="Flow" icon="scrollText">
+      <SettingRow label="Flow" icon="bookOpen">
         <SegmentedControl
           accessibilityLabel="Reading flow"
           value={layout() === "continuous" ? "scroll" : "paged"}
@@ -414,7 +411,7 @@ export function EpubLayoutControls(props: { scope: "popover" | "settings" }) {
           onChange={(flow) => setLayout(flow === "scroll" ? "continuous" : "auto")}
         />
       </SettingRow>
-      <SettingRow label="Pages per view" icon="columns">
+      <SettingRow label="Pages per view" icon="layoutGrid">
         <SegmentedControl
           accessibilityLabel="Pages per view"
           disabled={layout() === "continuous"}

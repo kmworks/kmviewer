@@ -354,6 +354,10 @@ export const lucidePaths = {
     { tag: "path", d: "m7 18 6-6-6-6" },
     { tag: "path", d: "M17 6v12" },
   ],
+  contrast: [
+    { tag: "circle", cx: "12", cy: "12", r: "10" },
+    { tag: "path", d: "M12 18a6 6 0 0 0 0-12v12z" },
+  ],
 } as const satisfies Record<string, readonly LucideElement[]>;
 
 export type IconName = keyof typeof lucidePaths;

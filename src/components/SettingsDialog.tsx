@@ -90,10 +90,10 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
         <Scroll class="flex-1" contentStyle={{ gap: 18, paddingRight: 6, paddingBottom: 8 }}>
           {tab() === "general" ? (
             <>
-              <SettingSection title="Appearance" icon="palette">
+              <SettingSection title="Appearance">
                 <AppearanceControls />
               </SettingSection>
-              <SettingSection title="Windows" icon="appWindow">
+              <SettingSection title="Windows">
                 <SwitchRow
                   label="Reopen books from last session"
                   icon="history"
@@ -102,7 +102,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   onChange={(reopenWindows) => updatePreferences({ reopenWindows })}
                 />
               </SettingSection>
-              <SettingSection title="Full Screen" icon="maximize">
+              <SettingSection title="Full Screen">
                 <SwitchRow
                   label="Always show controls in full screen"
                   icon="eye"
@@ -117,7 +117,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   onChange={(hideCursorFullscreen) => updatePreferences({ hideCursorFullscreen })}
                 />
               </SettingSection>
-              <SettingSection title={platform.os === "macos" ? "Text Recognition" : "Text Selection"} icon="scanText">
+              <SettingSection title={platform.os === "macos" ? "Text Recognition" : "Text Selection"}>
                 <SwitchRow
                   label={platform.os === "macos" ? "Recognize text on pages" : "Select text in PDFs and EPUBs"}
                   icon="scanText"
@@ -133,13 +133,13 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
             </>
           ) : tab() === "comics" ? (
             <>
-              <SettingSection title="New Books" icon="bookOpen">
+              <SettingSection title="New Books">
                 <Text class="text-[11px] text-muted-foreground">
                   Defaults for comics opened for the first time; each book remembers its own settings.
                 </Text>
                 <ComicDisplayControls scope="defaults" />
               </SettingSection>
-              <SettingSection title="Page Turn" icon="layers">
+              <SettingSection title="Page Turn">
                 <PageTransitionControls showToggle={true} />
                 <SwitchRow
                   label="Two-finger swipe to turn pages"
@@ -149,7 +149,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   onChange={(swipePaging) => updatePreferences({ swipePaging })}
                 />
               </SettingSection>
-              <SettingSection title="Appearance" icon="palette">
+              <SettingSection title="Appearance">
                 <SwitchRow
                   label="Blurred backdrop"
                   icon="image"
@@ -186,7 +186,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   onChange={(controlsGradient) => updatePreferences({ controlsGradient })}
                 />
               </SettingSection>
-              <SettingSection title="Zoom" icon="zoomIn">
+              <SettingSection title="Zoom">
                 <SwitchRow
                   label="Double-click to zoom"
                   icon="mousePointer"
@@ -202,13 +202,13 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   onChange={(constrainUpscale) => updatePreferences({ constrainUpscale })}
                 />
               </SettingSection>
-              <SettingSection title="Continuous Scroll" icon="scrollText">
+              <SettingSection title="Continuous Scroll">
                 <ContinuousScrollControls />
               </SettingSection>
-              <SettingSection title="Performance" icon="gauge">
+              <SettingSection title="Performance">
                 <PreloadControls />
               </SettingSection>
-              <SettingSection title="Loupe" icon="search">
+              <SettingSection title="Loupe">
                 <SettingRow label={`Diameter · ${Math.round(prefs().loupeDiameter)} pt`} icon="zoomIn">
                   <Slider
                     tone="surface"
@@ -235,10 +235,10 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
             </>
           ) : (
             <>
-              <SettingSection title="Layout" icon="sliders">
+              <SettingSection title="Layout">
                 <EpubLayoutControls scope="settings" />
               </SettingSection>
-              <SettingSection title="Typography" icon="type">
+              <SettingSection title="Typography">
                 <Text class="text-[11px] text-muted-foreground">
                   Applies to text EPUBs. Comic EPUBs open in the paged image reader.
                 </Text>
